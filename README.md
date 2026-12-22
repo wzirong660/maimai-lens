@@ -113,7 +113,7 @@ python3 -m maimai_lens b50 --scores data/pc_records.json --level-min 14 --ridge
 
 ```bash
 python3 web/build.py                 # 从 data/features.jsonl 生成 web/data/*
-python3 web/api_server.py            # 本地 API：B50 / 分析 / 拆歌 / 焦点链（B50 需 maimai-py + rikka-extra）
+.venv311/bin/python web/api_server.py   # 本地 API：QR 绑定 / B50 / 分析 / 拆歌 / 焦点链（QR 需 rikka-extra）
 # 或纯静态预览
 python3 -m http.server 8080 --directory web
 ```

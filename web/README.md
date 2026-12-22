@@ -1,5 +1,7 @@
 # 舞萌链路 PWA
 
+> ⚠️ **2026-12-22 更新**：本文件里关于「B50 登录凭证保存 / maimai-py ArcadeProvider」的描述属于旧实现。当前实现是：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`；`GET /api/b50` 读取已保存的数据，不再每次登录；`b50_credentials.json` 已不再使用。完整说明见根目录 README 与 `docs/DATA.md`。
+
 把「maimai 谱面分析 + 训练链路 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与训练链路可离线使用**；B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
 
 - 首页：曲名 / song_id / chart_id 子串搜索，难度筛选，7095 张谱面分页列表。
