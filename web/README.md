@@ -15,6 +15,13 @@
 - 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/拆歌/焦点链永远读取实时数据；外链曲绘断网时自然走占位。
 - 算法：复刻 `maimai_lens/chain.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
 
+## 视觉与背景
+
+- 整个前端是浅色毛玻璃主题：`index.html` 里的 `.ambient` 是固定背景层，包含 3 个缓慢漂移的径向渐变色块和一个低对比度 `feTurbulence` 噪点层，模拟动态雾面。
+- `.topbar`、`.toolbar`、`.panel`、`.chart-card`、`.b50-state-card`、`.ability-chain-card` 等通过 `--glass*`、`--blur`、`--shadow-inset` 等 CSS 变量共用毛玻璃样式；顶部栏使用较高不透明度，保证滚动时导航文字不被下方内容干扰。
+- 背景动画在 `prefers-reduced-motion: reduce` 下自动停止；屏幕宽度 ≤600px 时自动降低模糊半径和色块不透明度，减少移动端 GPU 压力。
+- 主题相关资源都是纯 CSS/HTML，不加载第三方字体、图片或 CDN；改完 `index.html` / `style.css` / `manifest.webmanifest` 后照常重跑 `build.py` 更新 service worker 版本。
+
 ## 本地预览
 
 ### 只预览谱面分析与训练链路（纯静态）
