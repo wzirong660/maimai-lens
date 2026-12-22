@@ -1,0 +1,101 @@
+# maimai-lens 舞萌链路
+
+把「舞萌 DX」的一张谱拆成**难点**，再针对每个难点找一条从易到难的练习链；同时用你的 **B50 / 全部成绩 / 游玩次数（PC）** 找出真正的弱项和卡点。
+
+> 非官方项目，与 SEGA / 华立无关。谱面、曲绘、音乐版权归原作者所有；本仓库**不包含**任何游戏数据。
+
+## 功能
+
+- **拆歌**：把目标谱按时间切成 N 段，每段算 38 个细标签（交互、楼梯、滑键、双押、变速、峰值密度…），标出这段的"难点"。
+- **链路**：
+  - `chain`：DP 搜索一条从简单到难的路径（相似度 + 强度单调约束 + 定数步长）。
+  - `greedy`：从目标往下，每步找最相似的低定数谱（可限制每步最大降幅）。
+  - `focus`：在 `greedy` 基础上只挑含有指定难点标签的谱。
+  - `weak`：按你的弱项标签加权排序（需要先做 B50 分析）。
+- **B50 分析**：
+  - 细标签加权平均达成率（弱项 / 强项）
+  - KNN 四象限：真卡点 / 没练 / 强项 / 已掌握（相对同类平均达成率 + 相对 PC）
+  - 带 `log(PC)` 的 ridge 回归：每个配置的"个人系数"
+- **Web 版（PWA）**：搜索（含别名）、谱面详情、链路生成、B50 页、曲绘。`web/` 下是完整的纯静态应用。
+
+## 安装
+
+```bash
+git clone <this repo>
+cd maimai-lens
+python3 -m pip install -e .            # 只需标准库；B50 分析需要 numpy
+python3 -m pip install -e '.[stats]'   # 带 numpy
+```
+
+## 需要你自备的数据（不进仓库）
+
+| 数据 | 生成方式 |
+|---|---|
+| `data/features.jsonl` | 用 `build-features` 解析一份 simai 谱面库（如 [Neskol/Maichart-Converts](https://github.com/Neskol/Maichart-Converts)） |
+| `data/normalization.json` | 同上，自动生成 |
+| `data/aliases.json` | 从落雪（LXNS）别名库导出（`maimai-py` 的 `LXNSProvider` 可取） |
+| `data/pc_records.json` | 机台二维码 / `maimai-py` / Rikka 扩展包导出的成绩（含 pc）或水鱼全成绩 |
+| `data/chart_stats.json` | 水鱼 `chart_stats`（可选，用来看全服平均 / 拟合定数） |
+
+```bash
+# 1) 准备谱面：把 Maichart-Converts 的 maidata 放在 maicharts_full/ 下
+MAIMAI_LENS_CHARTS=$PWD MAIMAI_LENS_DATA=$PWD/data \
+  python3 -m maimai_lens build-features
+
+# 2) 可选：水鱼 chart_stats
+curl -s https://www.diving-fish.com/api/maimaidxprober/chart_stats -o data/chart_stats.json
+```
+
+## 用法
+
+```bash
+# 拆歌：8 段，每段 Top5 标签
+python3 -m maimai_lens segment --query raputa --segments 8
+
+# DP 链
+python3 -m maimai_lens chain --query raputa --difficulty Master --steps 10 --out path.md
+
+# 贪心链（限制一步最多降 0.8）
+python3 -m maimai_lens greedy --query raputa --floor 13.0 --max-drop 0.8
+
+# 焦点链：只看"楼梯/纵扫"配置
+python3 -m maimai_lens focus --query raputa --floor 13.0 --max-drop 0.8 \
+  --focus-tags "上楼梯,下楼梯,楼梯换手,16分连打" --min-focus 0.3
+
+# 弱项链（需要 data/pc_records.json）
+python3 -m maimai_lens weak --query Regulus --difficulty Master \
+  --weak-tags "16分连打,折返楼梯,顺时针交互" --min-ach 99
+
+# B50 分析
+python3 -m maimai_lens b50 --scores data/pc_records.json --level-min 14 --ridge
+```
+
+数据路径用环境变量控制：`MAIMAI_LENS_DATA`（默认 `./data`）、`MAIMAI_LENS_CHARTS`（默认仓库根）。
+
+## Web 版（PWA）
+
+```bash
+python3 web/build.py                 # 从 data/features.jsonl 生成 web/data/*
+python3 web/api_server.py            # 可选：B50 二维码登录（需要 maimai-py + rikka-extra）
+# 或纯静态预览
+python3 -m http.server 8080 --directory web
+```
+
+B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要另装 `maimai-py` / `nonebot-plugin-rikka-extra`；纯静态托管时 B50 页会提示"需要本地服务"。
+
+## 方法与已知限制
+
+见 [docs/METHOD.md](docs/METHOD.md)。重点：
+
+- 相似度是**整首**的 38 维细标签画像（0.85 加权 cosine + 0.15 Jaccard），**不是**段落级；`segment` 是按时间硬切的，切点不一定是乐句/难点边界。
+- 权重 `taxonomy.py` 是**手工设定**，不是学出来的。
+- 回归解释力很弱（13+ 的 R² ≈ 14%，带 PC），只能当粗读数；**没有**历史快照，无法验证"练了有没有涨"。
+- PC 来自机台 `GetUserMusicApi.playCount`；`maimai-py` 的 ArcadeProvider 不解析这个字段。
+
+## 致谢
+
+`maimai-py`、`nonebot-plugin-rikka-extra`、`Neskol/Maichart-Converts`、水鱼查分器、落雪查分器、MajdataPlay 等社区项目。
+
+## License
+
+MIT（仅代码）。数据与素材不在本仓库内。

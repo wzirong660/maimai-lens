@@ -1,0 +1,29 @@
+{
+  "id": "./",
+  "name": "舞萌链路",
+  "short_name": "舞萌链路",
+  "description": "离线可用的 maimai 谱面分析与训练链路生成工具；配合本地服务可读取 B50。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b0d13",
+  "theme_color": "#0d1018",
+  "categories": ["utilities", "entertainment"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

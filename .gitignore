@@ -1,0 +1,16 @@
+# game data and personal data: never commit
+data/*
+!data/.gitkeep
+web/data/
+web/covers/
+maicharts_full/
+*.jsonl
+b50_credentials.json
+pc_records.json
+chart_stats.json
+__pycache__/
+*.pyc
+.venv*/
+.DS_Store
+!data/README.md
+!data/.gitkeep

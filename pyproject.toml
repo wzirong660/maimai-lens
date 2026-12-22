@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maimai-lens"
+version = "0.1.0"
+description = "Chart segmentation, practice-chain search and B50 analysis for maimai DX"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+stats = ["numpy>=1.24"]
+pq = ["pillow"]
+
+[project.scripts]
+maimai-lens = "maimai_lens.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["maimai_lens*"]
