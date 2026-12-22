@@ -20,7 +20,7 @@
   var chartIdIndex = new Map();
   var songDiffIndex = new Map();
   var renderedRoute = null;
-  var homeScrollY = 0;
+  var chartsScrollY = 0;
   var searchTimer = null;
   var toastTimer = null;
 
@@ -36,7 +36,7 @@
   };
 
   var state = {
-    home: { query: '', difficulty: '', page: 0 },
+    charts: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     analysis: { level: '14' },
     ability: { floor: '' }
@@ -279,6 +279,7 @@
     var raw = location.hash.replace(/^#\/?/, '');
     if (!raw) return { name: 'home' };
     var parts = raw.split('/');
+    if (parts[0] === 'charts') return { name: 'charts' };
     if (parts[0] === 'b50') return { name: 'b50' };
     if (parts[0] === 'analysis') return { name: 'analysis' };
     if (parts[0] === 'ability') return { name: 'ability' };
@@ -295,8 +296,8 @@
   // ---------------------------------------------------------------- home
 
   function filteredCharts() {
-    var q = state.home.query.trim().toLowerCase();
-    var diff = state.home.difficulty;
+    var q = state.charts.query.trim().toLowerCase();
+    var diff = state.charts.difficulty;
     var out = [];
     for (var i = 0; i < charts.length; i++) {
       var c = charts[i];
@@ -329,14 +330,14 @@
     '</a>';
   }
 
-  function updateHomeList() {
+  function updateChartsList() {
     var filtered = filteredCharts();
     var total = filtered.length;
     var pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-    if (state.home.page >= pages) state.home.page = pages - 1;
-    if (state.home.page < 0) state.home.page = 0;
+    if (state.charts.page >= pages) state.charts.page = pages - 1;
+    if (state.charts.page < 0) state.charts.page = 0;
 
-    var page = state.home.page;
+    var page = state.charts.page;
     var start = page * PAGE_SIZE;
     var slice = filtered.slice(start, start + PAGE_SIZE);
 
@@ -371,16 +372,138 @@
 
   function renderHome() {
     setTitle('');
+    var suggestions = ['raputa', '系ぎて', 'QZKago Requiem'];
+    appEl.innerHTML =
+      '<section class="home-page" id="homePage">' +
+        '<header class="hero">' +
+          '<p class="eyebrow">MAIMAI LENS</p>' +
+          '<h1>找到下一首<span>该练的谱</span></h1>' +
+          '<p class="hero-sub">绑定 B50 后，看清能力短板、吃分推荐和每一步的练习链路；也可以直接搜索 ' +
+            esc(charts.length) + ' 张谱面。</p>' +
+        '</header>' +
+        '<form class="home-search" id="homeSearch" role="search">' +
+          '<input id="homeQuery" type="search" inputmode="search" autocomplete="off" ' +
+            'autocapitalize="off" spellcheck="false" enterkeyhint="search" ' +
+            'placeholder="搜索曲名、曲 ID 或别名" aria-label="搜索曲名、曲 ID 或别名">' +
+          '<button type="submit" class="primary-btn home-search-btn">搜索</button>' +
+        '</form>' +
+        '<div class="home-suggest">' +
+          '<span>试着搜：</span>' +
+          suggestions.map(function (query) {
+            return '<button type="button" data-query="' + esc(query) + '">' + esc(query) + '</button>';
+          }).join('') +
+          '<a href="#/charts" id="homeBrowseAll">浏览全部谱面 →</a>' +
+        '</div>' +
+        '<div class="home-actions">' +
+          '<a class="primary-btn" id="homePrimary" href="#/b50">B50 查分 →</a>' +
+          '<button type="button" class="ghost-btn" id="homeDemoBtn">用演示数据看看</button>' +
+        '</div>' +
+        '<p class="home-privacy">无需注册 · 成绩只保存在本机 · 每个浏览器互不可见</p>' +
+      '</section>';
+
+    var page = document.getElementById('homePage');
+    var form = page.querySelector('#homeSearch');
+    var input = page.querySelector('#homeQuery');
+    var demoBtn = page.querySelector('#homeDemoBtn');
+    if (demoBtn) demoBtn.disabled = true;
+
+    function goToCharts(query) {
+      state.charts.query = query;
+      state.charts.difficulty = '';
+      state.charts.page = 0;
+      location.hash = '#/charts';
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      goToCharts(input.value.trim());
+    });
+    page.addEventListener('click', function (event) {
+      var button = event.target.closest('button[data-query]');
+      if (!button) return;
+      goToCharts(button.getAttribute('data-query') || '');
+    });
+    var browseAll = page.querySelector('#homeBrowseAll');
+    if (browseAll) {
+      browseAll.addEventListener('click', function (event) {
+        event.preventDefault();
+        state.charts.query = '';
+        state.charts.difficulty = '';
+        state.charts.page = 0;
+        location.hash = '#/charts';
+      });
+    }
+    if (demoBtn) {
+      demoBtn.addEventListener('click', function () {
+        var original = demoBtn.textContent;
+        demoBtn.disabled = true;
+        demoBtn.textContent = '加载演示数据…';
+        fetch('/api/demo', { method: 'POST', cache: 'no-store' })
+          .then(function (response) {
+            return readApiJson(response).then(function (data) {
+              return { response: response, data: data };
+            });
+          })
+          .then(function (result) {
+            if (!pageAlive(page)) return;
+            var data = result.data;
+            if (result.response.ok && data && data.ok === true && Array.isArray(data.b35)) {
+              showToast('已进入演示模式');
+              location.hash = '#/ability';
+              return;
+            }
+            showToast((data && data.error) ? String(data.error) : '无法进入演示模式（需要本地服务）');
+            demoBtn.disabled = false;
+            demoBtn.textContent = original;
+          })
+          .catch(function () {
+            if (!pageAlive(page)) return;
+            showToast('无法进入演示模式（需要本地服务）');
+            demoBtn.disabled = false;
+            demoBtn.textContent = original;
+          });
+      });
+    }
+    fetchJsonApi('/api/me').then(function (result) {
+      if (!pageAlive(page)) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true && data.user) {
+        var isDemo = data.user_id === 'demo';
+        var primary = page.querySelector('#homePrimary');
+        if (primary) {
+          primary.href = '#/ability';
+          primary.textContent = isDemo ? '查看演示能力 →' : '查看我的能力 →';
+        }
+        if (demoBtn) demoBtn.hidden = true;
+        var heroSub = page.querySelector('.hero-sub');
+        if (heroSub) {
+          if (isDemo) {
+            heroSub.textContent = '当前浏览器正在使用演示数据。直接搜索谱面，或打开能力页查看演示分析。';
+          } else {
+            heroSub.textContent = '已绑定 · ' + (data.user.name || '玩家') + ' · Rating ' +
+              fmtRating(data.user.rating) + '。直接搜索谱面，或打开能力页查看能力与吃分推荐。';
+          }
+        }
+        return;
+      }
+      if (demoBtn) demoBtn.disabled = false;
+    }).catch(function () {
+      if (pageAlive(page) && demoBtn) demoBtn.disabled = false;
+    });
+  }
+
+  function renderCharts() {
+    setTitle('谱面库');
     var options = '<option value="">全部难度</option>';
     DIFF_NAMES.forEach(function (name) {
       options += '<option value="' + esc(name) + '">' + esc(name) + '</option>';
     });
     appEl.innerHTML =
-      '<section class="hero">' +
-        '<p class="eyebrow">MAIMAI PATHFINDER</p>' +
-        '<h1>舞萌<span>链路</span></h1>' +
-        '<p class="hero-sub">从 7095 张谱面里，找到通往目标谱的练习阶梯。</p>' +
-      '</section>' +
+      '<header class="library-head">' +
+        '<p class="eyebrow">CHART LIBRARY</p>' +
+        '<h1 class="library-title">谱面库</h1>' +
+        '<p class="library-sub">搜索全部 ' + esc(charts.length) + ' 张谱面，选择一张作为练习目标。</p>' +
+      '</header>' +
       '<section class="toolbar" id="toolbar">' +
         '<label class="field search-field">' +
           '<span class="field-label">搜索曲名 / 曲 ID / chart ID</span>' +
@@ -405,32 +528,32 @@
     var pagerEl = document.getElementById('pager');
     var listEl = document.getElementById('chartList');
 
-    searchInput.value = state.home.query;
-    difficultySelect.value = state.home.difficulty;
+    searchInput.value = state.charts.query;
+    difficultySelect.value = state.charts.difficulty;
 
     searchInput.addEventListener('input', function () {
-      state.home.query = searchInput.value;
-      state.home.page = 0;
+      state.charts.query = searchInput.value;
+      state.charts.page = 0;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(updateHomeList, 90);
+      searchTimer = setTimeout(updateChartsList, 90);
     });
     difficultySelect.addEventListener('change', function () {
-      state.home.difficulty = difficultySelect.value;
-      state.home.page = 0;
-      updateHomeList();
+      state.charts.difficulty = difficultySelect.value;
+      state.charts.page = 0;
+      updateChartsList();
     });
 
     pagerEl.addEventListener('click', function (event) {
       var btn = event.target.closest('button[data-page]');
       if (!btn || btn.disabled) return;
-      var page = state.home.page + (btn.getAttribute('data-page') === 'next' ? 1 : -1);
-      state.home.page = Math.max(0, page);
-      updateHomeList();
+      var page = state.charts.page + (btn.getAttribute('data-page') === 'next' ? 1 : -1);
+      state.charts.page = Math.max(0, page);
+      updateChartsList();
       var toolbar = document.getElementById('toolbar');
       if (toolbar) toolbar.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
-    updateHomeList();
+    updateChartsList();
   }
 
   // -------------------------------------------------------------- detail
@@ -471,7 +594,7 @@
 
     appEl.innerHTML =
       '<article class="detail">' +
-        '<a class="back-link" href="#/">← 返回列表</a>' +
+        '<a class="back-link" href="#/charts">← 返回列表</a>' +
         '<header class="detail-head detail-head-cover">' +
           '<div class="detail-cover">' + coverHtml(chart.song_id, chart.title, 'cover-lg') + '</div>' +
           '<div class="detail-head-main">' +
@@ -1761,7 +1884,7 @@
         '<pre class="b50-command">python3 web/api_server.py 8765</pre>' +
         '<div class="b50-state-actions">' +
           '<button type="button" class="ghost-btn" id="b50Retry">重新检测</button>' +
-          '<a class="ghost-btn" href="#/">返回谱面库</a>' +
+          '<a class="ghost-btn" href="#/charts">返回谱面库</a>' +
         '</div>' +
       '</div>';
     var retry = page.querySelector('#b50Retry');
@@ -2082,7 +2205,7 @@
       '<div class="empty-state page-empty">' +
         '<div class="empty-icon">?</div>' +
         '<p>找不到这张谱面，可能链接里的序号已失效。</p>' +
-        '<a class="primary-btn" href="#/">回到列表</a>' +
+        '<a class="primary-btn" href="#/charts">回到列表</a>' +
       '</div>';
   }
 
@@ -2090,7 +2213,8 @@
     var items = document.querySelectorAll('.topnav a[data-nav]');
     var activeName = route.name === 'b50' ? 'b50' :
       (route.name === 'ability' ? 'ability' :
-        (route.name === 'analysis' ? 'analysis' : 'charts'));
+        (route.name === 'analysis' ? 'analysis' :
+          ((route.name === 'charts' || route.name === 'chart' || route.name === 'path') ? 'charts' : '')));
     for (var i = 0; i < items.length; i++) {
       var active = items[i].getAttribute('data-nav') === activeName;
       items[i].classList.toggle('active', active);
@@ -2103,14 +2227,17 @@
     var next = parseRoute();
     var previous = renderedRoute;
 
-    if (previous && previous.name === 'home') {
-      homeScrollY = window.scrollY;
+    clearTimeout(searchTimer);
+    if (previous && previous.name === 'charts') {
+      chartsScrollY = window.scrollY;
     }
 
     updateNav(next);
 
     if (next.name === 'home') {
       renderHome();
+    } else if (next.name === 'charts') {
+      renderCharts();
     } else if (next.name === 'b50') {
       renderB50();
     } else if (next.name === 'analysis') {
@@ -2125,8 +2252,9 @@
     }
 
     renderedRoute = next;
-    if (next.name === 'home' && previous && previous.name !== 'home') {
-      window.scrollTo(0, homeScrollY);
+    if (next.name === 'charts' && previous &&
+        (previous.name === 'chart' || previous.name === 'path')) {
+      window.scrollTo(0, chartsScrollY);
     } else {
       window.scrollTo(0, 0);
     }

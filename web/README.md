@@ -4,14 +4,15 @@
 
 把「maimai 谱面分析 + 训练链路 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与训练链路可离线使用**；B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
 
-- 首页：曲名 / song_id / chart_id 子串搜索，难度筛选，7095 张谱面分页列表。
+- 首页 `#/`：着陆页（英雄区 + 搜索 + `B50 查分` / `用演示数据看看`）；首页搜索与示例词会跳到 `#/charts`，不在首页直接堆 7095 条列表。已绑定的浏览器会自动把主按钮改成「查看我的能力」，并隐藏演示按钮。
+- 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
 - 生成链路：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；输出路径表、每步 common/缺失 tags、相似度、Δ定数；可复制文本或导出 `.md`。
 - B50：通过同服务的 `/api/b50` 读取最近一次绑定的 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
 - 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
-- 曲绘：首页结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
+- 曲绘：谱面库结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
 - 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/拆歌/焦点链永远读取实时数据；外链曲绘断网时自然走占位。
 - 算法：复刻 `maimai_lens/chain.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
 
@@ -21,6 +22,13 @@
 - `.topbar`、`.toolbar`、`.panel`、`.chart-card`、`.b50-state-card`、`.ability-chain-card` 等通过 `--glass*`、`--blur`、`--shadow-inset` 等 CSS 变量共用毛玻璃样式；顶部栏使用较高不透明度，保证滚动时导航文字不被下方内容干扰。
 - 背景动画在 `prefers-reduced-motion: reduce` 下自动停止；屏幕宽度 ≤600px 时自动降低模糊半径和色块不透明度，减少移动端 GPU 压力。
 - 主题相关资源都是纯 CSS/HTML，不加载第三方字体、图片或 CDN；改完 `index.html` / `style.css` / `manifest.webmanifest` 后照常重跑 `build.py` 更新 service worker 版本。
+
+## 首页与谱面库
+
+- 首页 `#/` 的定位是「进站第一眼」：只保留品牌标题、价值说明、搜索框、几个示例搜索、`B50 查分` / `用演示数据看看` 两个入口和隐私说明；搜索和示例词都跳到 `#/charts`。
+- 首页加载时会请求 `/api/me`（只读、不缓存）：如果当前浏览器已经绑定，主按钮变成「查看我的能力」，演示按钮隐藏；演示会话则显示「当前浏览器正在使用演示数据」。未绑定/纯静态时不改变默认入口。
+- 谱面库 `#/charts` 保留原来的搜索 / 难度筛选 / 分页列表；顶部「谱面」、详情页「返回列表」和首页的「浏览全部谱面」都指向这里。详情页与链路页底部仍按原逻辑返回谱面库，并记住谱面库的滚动位置。
+- 首页搜索提交（空查询也可以）会清空当前难度并跳到谱面库；首页的「浏览全部谱面」会额外清空上次搜索词，避免看起来像全量但实际是上次过滤结果。
 
 ## 本地预览
 
@@ -79,7 +87,7 @@ python3 web/api_server.py 8765
 ## 曲绘
 
 - 来源顺序：本地 `web/covers/{song_id}.webp` → `https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。
-- 位置：首页结果列表 40px；详情页 180px；链路表和步骤卡 36px；B50 每行 36px；分析卡点行和焦点链行也使用小图。
+- 位置：谱面库结果列表 40px；详情页 180px；链路表和步骤卡 36px；B50 每行 36px；分析卡点行和焦点链行也使用小图。
 - B50 行优先使用标题 + 难度 + 定数匹配到的 charts `song_id` 请求曲绘（当前 50 首 B50 全部匹配成功），匹配不到时退回 API 返回的 score `id`。
 - 所有曲绘 `<img>` 使用 `loading="lazy"`、`referrerpolicy="no-referrer"`；`onerror` 里依次切换下一级源，全部失败后隐藏图片并显示占位，不留破图。
 - 本地 `covers/` 命中时是同源资源，由 Service Worker 按现有运行时逻辑缓存；未命中时才跨域请求外链，SW 对跨域请求直接放行、不预缓存、不做 runtime cache。离线且本地未命中时显示占位。
@@ -118,7 +126,7 @@ quick tunnel 的 URL 每次重启都会变化，适合临时自用；长期使�
 web/
 ├── index.html              # 页面壳
 ├── style.css               # 系统字体、移动端适配、安全区
-├── app.js                  # 首页/详情/链路/B50/分析、拆歌/焦点链、路由、复制导出
+├── app.js                  # 着陆页/谱面库/详情/链路/B50/分析、拆歌/焦点链、路由、复制导出
 ├── path.js                 # 训练链路纯算法（浏览器与 Node 共用）
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
 ├── poster.js               # 能力页一键海报：Canvas 2D 绘制导出 PNG
@@ -144,7 +152,7 @@ web/
 └── README.md
 ```
 
-详情页/链路页的 URL 参数是**数据行序号**（如 `#/chart/1975`），不是 chart_id。原因是 `features.jsonl` 中有 8 个重复 chart_id（例如 `521-5`、`11478-5` 各有两条，来源 `path` 不同、特征相同）；按行序号路由可以完整保留 7095 条记录。首页按 chart_id 搜索仍然会搜到它们。
+详情页/链路页的 URL 参数是**数据行序号**（如 `#/chart/1975`），不是 chart_id。原因是 `features.jsonl` 中有 8 个重复 chart_id（例如 `521-5`、`11478-5` 各有两条，来源 `path` 不同、特征相同）；按行序号路由可以完整保留 7095 条记录。谱面库按 chart_id 搜索仍然会搜到它们。
 
 ## 重新生成数据
 
@@ -250,7 +258,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
-- 用 headless Chromium + CDP 做了端到端冒烟：首页 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
+- 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。
 - 模拟服务停掉后，SW 下 `fetch('/api/b50')` 仍走网络并失败（证明没有被旧缓存返回），B50 页降级为本地服务提示；此时应用壳仍由 SW 离线提供。
