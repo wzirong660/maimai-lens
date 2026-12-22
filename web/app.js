@@ -15,6 +15,8 @@
   var analysisRequestSeq = 0;
   var breakdownRequestSeq = 0;
   var focusRequestSeq = 0;
+  var abilityRequestSeq = 0;
+  var abilityData = null;
   var chartIdIndex = new Map();
   var songDiffIndex = new Map();
   var renderedRoute = null;
@@ -36,7 +38,8 @@
   var state = {
     home: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
-    analysis: { level: '14' }
+    analysis: { level: '14' },
+    ability: { floor: '' }
   };
 
   function esc(value) {
@@ -278,6 +281,7 @@
     var parts = raw.split('/');
     if (parts[0] === 'b50') return { name: 'b50' };
     if (parts[0] === 'analysis') return { name: 'analysis' };
+    if (parts[0] === 'ability') return { name: 'ability' };
     if ((parts[0] === 'chart' || parts[0] === 'path') && /^\d+$/.test(parts[1] || '')) {
       return { name: parts[0], index: Number(parts[1]) };
     }
@@ -1333,6 +1337,401 @@
     loadAnalysis(page);
   }
 
+  // ------------------------------------------------------------- ability
+
+  function abilityRadarSvg(groups) {
+    var names = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+    var values = names.map(function (name) {
+      var value = Number((groups || {})[name]);
+      return Number.isFinite(value) ? value : 0;
+    });
+    var maxAbs = 1;
+    for (var i = 0; i < values.length; i++) maxAbs = Math.max(maxAbs, Math.abs(values[i]));
+    maxAbs = Math.ceil(maxAbs * 2) / 2;
+    var cx = 170;
+    var cy = 158;
+    var radius = 104;
+
+    function point(index, len) {
+      var angle = -Math.PI / 2 + index * Math.PI * 2 / names.length;
+      return [cx + Math.cos(angle) * len, cy + Math.sin(angle) * len];
+    }
+
+    function polygon(len) {
+      var parts = [];
+      for (var j = 0; j < names.length; j++) {
+        var p = point(j, len);
+        parts.push(p[0].toFixed(1) + ',' + p[1].toFixed(1));
+      }
+      return parts.join(' ');
+    }
+
+    var grid = '<polygon class="radar-ring" points="' + polygon(radius) + '"/>' +
+      '<polygon class="radar-ring radar-zero" points="' + polygon(radius * 0.5) + '"/>';
+    var spokes = '';
+    names.forEach(function (name, idx) {
+      var p = point(idx, radius);
+      spokes += '<line class="radar-spoke" x1="' + cx + '" y1="' + cy + '" x2="' +
+        p[0].toFixed(1) + '" y2="' + p[1].toFixed(1) + '"/>';
+    });
+    var shape = [];
+    var dots = '';
+    names.forEach(function (name, idx) {
+      var value = values[idx];
+      var mapped = Math.max(0.04, Math.min(1, 0.5 + 0.5 * value / maxAbs));
+      var p = point(idx, radius * mapped);
+      shape.push(p[0].toFixed(1) + ',' + p[1].toFixed(1));
+      dots += '<circle class="radar-dot" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3"/>';
+    });
+    var labels = '';
+    names.forEach(function (name, idx) {
+      var p = point(idx, radius + 24);
+      var angle = -Math.PI / 2 + idx * Math.PI * 2 / names.length;
+      var cos = Math.cos(angle);
+      var anchor = Math.abs(cos) < 0.2 ? 'middle' : (cos > 0 ? 'start' : 'end');
+      labels += '<text class="radar-label" x="' + p[0].toFixed(1) + '" y="' + (p[1] + 3).toFixed(1) +
+        '" text-anchor="' + anchor + '">' + esc(name) + '</text>';
+    });
+    var aria = names.map(function (name, idx) {
+      return name + ' ' + signedFixed(values[idx], 2);
+    }).join('，');
+    return '<svg class="ability-radar" viewBox="0 0 340 310" role="img" aria-label="能力雷达：' + esc(aria) + '">' +
+      grid + spokes +
+      '<polygon class="radar-shape" points="' + shape.join(' ') + '"/>' +
+      dots + labels +
+    '</svg>';
+  }
+
+  function abilityGroupBarsHtml(groups) {
+    var names = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+    var values = names.map(function (name) {
+      var value = Number((groups || {})[name]);
+      return Number.isFinite(value) ? value : 0;
+    });
+    var maxAbs = 1;
+    for (var i = 0; i < values.length; i++) maxAbs = Math.max(maxAbs, Math.abs(values[i]));
+    maxAbs = Math.ceil(maxAbs * 2) / 2;
+    var rows = names.map(function (name, idx) {
+      var value = values[idx];
+      var width = Math.min(50, Math.abs(value) / maxAbs * 50);
+      var left = value >= 0 ? 50 : 50 - width;
+      var tone = value >= 0 ? 'positive' : 'negative';
+      return '<div class="ability-group-row">' +
+        '<span class="ability-group-name">' + esc(name) + '</span>' +
+        '<span class="ability-group-track"><i class="' + tone + '" style="left:' +
+          left.toFixed(1) + '%;width:' + width.toFixed(1) + '%"></i></span>' +
+        '<span class="ability-group-value ' + tone + '">' + signedFixed(value, 2) + '</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="ability-group-bars">' + rows + '</div>';
+  }
+
+  function abilityTagChipsHtml(list, tone, emptyText) {
+    if (!list || !list.length) return '<p class="muted">' + esc(emptyText || '暂无足够数据。') + '</p>';
+    return '<div class="ability-chip-row">' + list.slice(0, 8).map(function (item) {
+      return '<span class="ability-chip ' + tone + '" title="权重 ' +
+        fmtFixed(item.weight, 1) + '">' + esc(item.tag) + ' <b>' +
+        signedFixed(item.res, 2) + '</b></span>';
+    }).join('') + '</div>';
+  }
+
+  function abilityB50Text(evaluation) {
+    var rates = evaluation.rates || {};
+    var pieces = [];
+    pieces.push('B50 共 ' + dashValue(evaluation.count) + ' 首：SSS+ ' + (rates['SSS+'] || 0) +
+      ' / SSS ' + (rates['SSS'] || 0) + ' / SS+ ' + (rates['SS+'] || 0) + '。');
+    if (evaluation.avg_ach !== null && evaluation.avg_ach !== undefined) {
+      pieces.push('平均达成率 ' + fmtFixed(evaluation.avg_ach, 2) + '%，平均定数 ' +
+        fmtFixed(evaluation.avg_ds, 2) + '。');
+    }
+    if (evaluation.b35_avg_rating !== null && evaluation.b15_avg_rating !== null &&
+        evaluation.b35_avg_rating !== undefined && evaluation.b15_avg_rating !== undefined) {
+      var gap = Number(evaluation.b35_avg_rating) - Number(evaluation.b15_avg_rating);
+      var gapText = Math.abs(gap).toFixed(1);
+      pieces.push('B35 平均单曲 ' + fmtFixed(evaluation.b35_avg_rating, 1) + '，B15 ' +
+        fmtFixed(evaluation.b15_avg_rating, 1) + '，' +
+        (gap > 0.05 ? 'B15 低 ' + gapText + '。' :
+          (gap < -0.05 ? 'B15 反而高 ' + gapText + '。' : '两边接近。')));
+    }
+    if (evaluation.high_144) {
+      pieces.push('14.4+ 共 ' + evaluation.high_144 + ' 首' +
+        (evaluation.high_145 ? '（14.5+ ' + evaluation.high_145 + ' 首）' : '') + '。');
+    }
+    var highSSPlus = (evaluation.ssplus || []).filter(function (entry) {
+      return Number(entry.level) >= 14.4;
+    }).slice(0, 5);
+    if (highSSPlus.length) {
+      pieces.push('14.4+ 的 SS+：' + highSSPlus.map(function (entry) {
+        return entry.title + ' ' + fmtFixed(entry.ach, 2);
+      }).join('、') + '。');
+    }
+    return pieces.join('');
+  }
+
+  function abilityRecRowHtml(row, index) {
+    var chart = chartFromApiRef(row);
+    var coverId = chart ? chart.song_id : row.song_id;
+    var gain = Number(row.gain);
+    var gainText = Number.isFinite(gain) ? (Math.abs(gain - Math.round(gain)) < 0.005 ? String(Math.round(gain)) : gain.toFixed(1)) : '—';
+    var nextGap = Number(row.next) - Number(row.ach);
+    var bucketText = (row.bucket === 'b15' ? 'B15' : 'B35') + (row.inb ? ' 内' : ' 可进');
+    return '<button type="button" class="ability-rec-row" ' +
+      'data-chart-id="' + esc(row.chart_id) + '" ' +
+      'data-song-id="' + esc(row.song_id) + '" ' +
+      'data-difficulty="' + esc(row.difficulty_name) + '">' +
+      '<span class="ability-rec-rank">' + (index + 1) + '</span>' +
+      coverHtml(coverId, row.title, 'cover-list') +
+      '<span class="ability-rec-main">' +
+        '<span class="ability-rec-title">' + esc(row.title) + '</span>' +
+        '<span class="ability-rec-meta">' + difficultyBadgeHtml(row.difficulty_name) +
+          '<span class="ability-rec-level">' + fmtFixed(row.ds, 1) + '</span>' +
+          '<span>达成 ' + fmtFixed(row.ach, 4) + '% → ' + fmtFixed(row.next, 1) + '%</span>' +
+          (nextGap > 0 ? '<span class="ability-rec-gap">差 ' + fmtFixed(nextGap, 2) + '%</span>' : '') +
+        '</span>' +
+        '<span class="ability-rec-metrics">' +
+          '<span class="ability-rec-gain">+' + esc(gainText) + ' rating</span>' +
+          '<span>' + esc(bucketText) + '</span>' +
+          '<span>PC ' + esc(dashValue(row.pc)) + '</span>' +
+        '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function abilityChainStepHtml(step) {
+    var cls = diffClass(step.difficulty_name);
+    var achText = step.ach === null || step.ach === undefined ? '未打' : fmtFixed(step.ach, 2);
+    return '<button type="button" class="ability-chain-step" ' +
+      'data-chart-id="' + esc(step.chart_id) + '" ' +
+      'data-song-id="' + esc(step.song_id) + '" ' +
+      'data-difficulty="' + esc(step.difficulty_name) + '">' +
+      '<i class="ability-chain-dot ' + cls + '"></i>' +
+      '<span class="ability-chain-diff ' + cls + '">' + esc(step.difficulty_name) + ' ' +
+        fmtFixed(step.level_num, 1) + '</span>' +
+      '<span class="ability-chain-song">' + esc(step.title) + '</span>' +
+      (step.is_target ? '<span class="ability-chain-target">目标</span>' : '') +
+      '<span class="ability-chain-ach">' + esc(achText) + '</span>' +
+    '</button>';
+  }
+
+  function abilityChainCardHtml(chain) {
+    var steps = (chain.steps || []).map(abilityChainStepHtml).join('');
+    var floor = chain.floor === null || chain.floor === undefined ? '—' : fmtFixed(chain.floor, 1);
+    var gain = Number(chain.gain);
+    var gainText = Number.isFinite(gain) ? (Math.abs(gain - Math.round(gain)) < 0.005 ? String(Math.round(gain)) : gain.toFixed(1)) : '—';
+    var bucketText = (chain.bucket === 'b15' ? 'B15' : 'B35') + (chain.inb ? ' 内' : ' 可进');
+    return '<article class="ability-chain-card">' +
+      '<button type="button" class="ability-chain-head" ' +
+        'data-chart-id="' + esc(chain.chart_id) + '" ' +
+        'data-song-id="' + esc(chain.song_id) + '" ' +
+        'data-difficulty="' + esc(chain.difficulty_name) + '">' +
+        coverHtml(chain.song_id, chain.title, 'cover-list') +
+        '<span class="ability-chain-head-main">' +
+          '<span class="ability-chain-title">' + esc(chain.title) + '</span>' +
+          '<span class="ability-chain-meta">' + difficultyBadgeHtml(chain.difficulty_name) +
+            '<span>' + fmtFixed(chain.level_num, 1) + '</span>' +
+            '<span>达成 ' + fmtFixed(chain.ach, 2) + '% · PC ' + esc(dashValue(chain.pc)) + '</span>' +
+          '</span>' +
+          '<span class="ability-chain-gain">+' + esc(gainText) + ' rating → ' +
+            fmtFixed(chain.next, 1) + '% <em>' + esc(bucketText) + '</em></span>' +
+        '</span>' +
+      '</button>' +
+      '<div class="ability-chain-label">链路 ' + floor + ' → ' + fmtFixed(chain.level_num, 1) + '</div>' +
+      '<div class="ability-chain-steps">' + steps + '</div>' +
+    '</article>';
+  }
+
+  function abilityHtml(data) {
+    var groups = data.groups || {};
+    var b50 = data.b50 || {};
+    var recs = (data.recommendations || []).slice(0, 15);
+    var chains = (data.chains && data.chains.targets) || [];
+    var floor = data.chains ? data.chains.floor : null;
+    var user = data.user || {};
+    var recHtml = recs.length ? recs.map(abilityRecRowHtml).join('') :
+      '<p class="muted">当前没有可以通过下一档获得 rating 的曲目。</p>';
+    var chainHtml = chains.length ? '<div class="ability-chain-grid">' +
+      chains.map(abilityChainCardHtml).join('') + '</div>' :
+      '<p class="muted">暂无可用的紫谱链路。</p>';
+    var rates = b50.rates || {};
+    var chips = '<span>SSS+ <b>' + (rates['SSS+'] || 0) + '</b></span>' +
+      '<span>SSS <b>' + (rates['SSS'] || 0) + '</b></span>' +
+      '<span>SS+ <b>' + (rates['SS+'] || 0) + '</b></span>' +
+      '<span>平均定数 <b>' + fmtFixed(b50.avg_ds, 2) + '</b></span>' +
+      '<span>14.4+ <b>' + (b50.high_144 || 0) + ' 首</b></span>';
+    return '<p class="analysis-summary">' + esc(user.name || '') + ' · Rating ' +
+        fmtRating(data.rating) + '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' +
+        fmtRating(data.rating_b15) + '）· 匹配 ' + esc(dashValue(data.matched)) + ' / ' +
+        esc(dashValue(data.total_scores)) + ' 条成绩</p>' +
+      '<div class="ability-top-grid">' +
+        '<section class="panel ability-radar-panel">' +
+          '<div class="analysis-section-head">' +
+            '<h2 class="section-title">能力雷达</h2>' +
+            '<span class="analysis-count">相对全服同谱平均</span>' +
+          '</div>' +
+          abilityRadarSvg(groups) +
+          abilityGroupBarsHtml(groups) +
+          '<p class="ability-note">残差 = 你的达成率 − 全服同谱平均，按标签强度加权；单位：百分点。</p>' +
+        '</section>' +
+        '<div class="ability-side">' +
+          '<section class="panel ability-tags-panel">' +
+            '<div class="ability-tag-block">' +
+              '<div class="analysis-section-head">' +
+                '<h2 class="section-title">短板标签</h2>' +
+                '<span class="analysis-count">负值越多越弱</span>' +
+              '</div>' +
+              abilityTagChipsHtml(data.weak_tags, 'weak', '没有明显的短板标签（各标签均不低于同谱平均）。') +
+            '</div>' +
+            '<div class="ability-tag-block">' +
+              '<div class="analysis-section-head">' +
+                '<h2 class="section-title">强项标签</h2>' +
+                '<span class="analysis-count">正值越多越强</span>' +
+              '</div>' +
+              abilityTagChipsHtml(data.strong_tags, 'strong', '没有明显的强项标签（各标签均不高于同谱平均）。') +
+            '</div>' +
+          '</section>' +
+          '<section class="panel ability-b50-panel">' +
+            '<div class="analysis-section-head">' +
+              '<h2 class="section-title">B50 评价</h2>' +
+              '<span class="analysis-count">当前版本 B35 + B15</span>' +
+            '</div>' +
+            '<div class="ability-b50-chips">' + chips + '</div>' +
+            '<p class="ability-b50-text">' + esc(abilityB50Text(b50)) + '</p>' +
+          '</section>' +
+        '</div>' +
+      '</div>' +
+      '<section class="panel ability-rec-panel">' +
+        '<div class="analysis-section-head">' +
+          '<h2 class="section-title">吃分推荐</h2>' +
+          '<span class="analysis-count">按下一档 rating 增量排序 · Top ' + recs.length + '</span>' +
+        '</div>' +
+        '<p class="ability-note">每首只看“下一档”：已在榜的算涨分差，不在榜的要超过所在 B35/B15 的链底才算收益。</p>' +
+        '<div class="ability-rec-list">' + recHtml + '</div>' +
+      '</section>' +
+      '<section class="panel ability-chain-panel">' +
+        '<div class="analysis-section-head">' +
+          '<h2 class="section-title">紫谱推荐 &amp; 链路</h2>' +
+          '<span class="analysis-count">链底 ' + (floor === null || floor === undefined ? '—' : fmtFixed(floor, 1)) + '</span>' +
+        '</div>' +
+        '<p class="ability-note">目标取吃分推荐中的 Master 谱；从链底往上，每一步找最相似且定数更高的谱。链底按 B50 均定自动估算，也可在上方调整。</p>' +
+        chainHtml +
+      '</section>';
+  }
+
+  function handleAbilityGet(page, body, result) {
+    var response = result.response;
+    var data = result.data;
+    if (response.ok && data && data.ok === true) {
+      abilityData = data;
+      body.innerHTML = abilityHtml(data);
+      var poster = page.querySelector('#abilityPoster');
+      if (poster) poster.disabled = false;
+      return;
+    }
+    abilityData = null;
+    if (data && data.ok === false) {
+      body.innerHTML = apiErrorCardHtml(data.error || ('HTTP ' + response.status));
+    } else {
+      body.innerHTML = localServiceCardHtml();
+    }
+    var poster = page.querySelector('#abilityPoster');
+    if (poster) poster.disabled = true;
+  }
+
+  function loadAbility(page) {
+    if (!pageAlive(page)) return;
+    var body = page.querySelector('#abilityBody');
+    if (!body) return;
+    var seq = ++abilityRequestSeq;
+    abilityData = null;
+    var poster = page.querySelector('#abilityPoster');
+    if (poster) poster.disabled = true;
+    body.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在计算能力与链路…</div>';
+    var query = state.ability.floor ? '?floor=' + encodeURIComponent(state.ability.floor) : '';
+    fetchJsonApi('/api/ability' + query)
+      .then(function (result) {
+        if (!pageAlive(page) || seq !== abilityRequestSeq) return;
+        handleAbilityGet(page, body, result);
+      })
+      .catch(function () {
+        if (!pageAlive(page) || seq !== abilityRequestSeq) return;
+        body.innerHTML = localServiceCardHtml();
+      });
+  }
+
+  function renderAbility() {
+    setTitle('能力');
+    var floors = ['', '10', '10.5', '11', '11.5', '12', '12.5', '13', '13.5', '14'];
+    var options = floors.map(function (value) {
+      var label = value === '' ? '自动' : Number(value).toFixed(1);
+      return '<option value="' + value + '"' + (state.ability.floor === value ? ' selected' : '') + '>' + label + '</option>';
+    }).join('');
+    appEl.innerHTML =
+      '<section class="ability-page" id="abilityPage">' +
+        '<header class="analysis-head">' +
+          '<p class="eyebrow">PLAYER LENS</p>' +
+          '<div class="analysis-head-row">' +
+            '<div>' +
+              '<h1 class="analysis-title">能力</h1>' +
+              '<p class="analysis-sub">相对全服同谱平均的强弱项、B50 评价、吃分推荐与紫谱链路。</p>' +
+            '</div>' +
+            '<div class="ability-controls">' +
+              '<label class="analysis-level ability-floor">' +
+                '<span class="field-label">链底</span>' +
+                '<select id="abilityFloor">' + options + '</select>' +
+              '</label>' +
+              '<button type="button" class="ghost-btn compact" id="abilityPoster" disabled>生成海报</button>' +
+            '</div>' +
+          '</div>' +
+        '</header>' +
+        '<div id="abilityBody" class="analysis-body"></div>' +
+      '</section>';
+
+    var page = document.getElementById('abilityPage');
+    var floorSelect = page.querySelector('#abilityFloor');
+    var poster = page.querySelector('#abilityPoster');
+    var body = page.querySelector('#abilityBody');
+    floorSelect.addEventListener('change', function () {
+      state.ability.floor = floorSelect.value;
+      loadAbility(page);
+    });
+    poster.addEventListener('click', function () {
+      if (!abilityData) return;
+      if (!window.MaimaiPoster || typeof window.MaimaiPoster.render !== 'function') {
+        showToast('海报模块未加载');
+        return;
+      }
+      poster.disabled = true;
+      poster.textContent = '生成中…';
+      window.MaimaiPoster.render(abilityData).then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = '能力海报_' + (abilityData.user && abilityData.user.name ? abilityData.user.name : 'player') + '.png';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+        showToast('能力海报已生成');
+      }).catch(function (err) {
+        showToast('海报生成失败：' + ((err && err.message) || err));
+      }).then(function () {
+        poster.disabled = false;
+        poster.textContent = '生成海报';
+      });
+    });
+    body.addEventListener('click', function (event) {
+      var row = event.target.closest('button[data-chart-id]');
+      if (!row) return;
+      var chart = chartFromRowElement(row);
+      if (!chart) {
+        showToast('不在谱面库');
+        return;
+      }
+      location.hash = chartLink(chart.index);
+    });
+    loadAbility(page);
+  }
+
   // ---------------------------------------------------------------- B50
 
   function pageAlive(page) {
@@ -1690,7 +2089,8 @@
   function updateNav(route) {
     var items = document.querySelectorAll('.topnav a[data-nav]');
     var activeName = route.name === 'b50' ? 'b50' :
-      (route.name === 'analysis' ? 'analysis' : 'charts');
+      (route.name === 'ability' ? 'ability' :
+        (route.name === 'analysis' ? 'analysis' : 'charts'));
     for (var i = 0; i < items.length; i++) {
       var active = items[i].getAttribute('data-nav') === activeName;
       items[i].classList.toggle('active', active);
@@ -1715,6 +2115,8 @@
       renderB50();
     } else if (next.name === 'analysis') {
       renderAnalysis();
+    } else if (next.name === 'ability') {
+      renderAbility();
     } else {
       var chart = charts[next.index];
       if (!chart) renderNotFound();

@@ -9,6 +9,7 @@
 - 生成链路：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；输出路径表、每步 common/缺失 tags、相似度、Δ定数；可复制文本或导出 `.md`。
 - B50：通过同服务的 `/api/b50` 读取最近一次绑定的 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
+- 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
 - 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
 - 曲绘：首页结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
 - 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/拆歌/焦点链永远读取实时数据；外链曲绘断网时自然走占位。
@@ -41,7 +42,7 @@ python3 web/api_server.py 8765
 
 - 登录凭证由后端保存于 `data/b50_credentials.json`（后端会 chmod 600）；前端不保存凭证，也不缓存 B50 响应。
 - 如果从未绑定，GET 会返回 404，页面显示二维码输入框；二维码文本只在同源 POST 给本地服务。
-- 同一个服务还提供 `/api/analysis`、`/api/breakdown`、`/api/focus`；前端不缓存这些响应。
+- 同一个服务还提供 `/api/analysis`、`/api/ability`、`/api/breakdown`、`/api/focus`；前端不缓存这些响应。
 - 详细 API 行为见下方「B50 功能」和「分析 / 拆歌 / 焦点链」。
 
 ## 分析 / 拆歌 / 焦点链
@@ -50,6 +51,13 @@ python3 web/api_server.py 8765
 - 详情页底部「拆歌（分段）」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
 - 「按这些难点生成链」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
 - 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、训练链路和 B50 降级页。
+
+## 能力页
+
+- 进入 `#/ability` 后请求 `GET /api/ability`（可选 `floor` 参数，如 `?floor=11.5` 覆盖链底）；需要已绑定玩家。
+- 能力雷达与分组条：`maimai_lens/ability.py` 用 `chart_stats.avg` 计算同谱残差，按细标签强度聚合到 8 个分组（`体能` 合并为 `耐力`）。
+- B50 评价、吃分推荐（下一档 rating 增量）与紫谱链路：吃分推荐按 `next threshold` 计算在榜/未在榜的增量；链路以 Master 目标调用 `greedy_chain`，链底默认 `max(9.0, floor((B50 均定 - 1) × 2) / 2)`，并排除 `宴` 谱。
+- 「生成海报」：`poster.js` 用 Canvas 2D 重绘能力雷达、评价、Top 8 吃分推荐和 4 条链路，导出 1200×宽的自适应 PNG；不请求 CDN、不把数据发给第三方。
 
 ## B50 功能
 
@@ -106,9 +114,10 @@ web/
 ├── app.js                  # 首页/详情/链路/B50/分析、拆歌/焦点链、路由、复制导出
 ├── path.js                 # 训练链路纯算法（浏览器与 Node 共用）
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
+├── poster.js               # 能力页一键海报：Canvas 2D 绘制导出 PNG
 ├── manifest.webmanifest    # PWA manifest，应用名「舞萌链路」
 ├── sw.js                   # service worker：预缓存 + 离线导航，明确绕过 /api/*
-├── api_server.py           # 现成本地服务：静态托管 + /api/b50 /analysis /breakdown /focus
+├── api_server.py           # 现成本地服务：静态托管 + /api/b50 /analysis /ability /breakdown /focus
 ├── data/
 │   ├── charts.json         # 7095 条精简谱面数据
 │   ├── charts.json.gz      # 同一份数据的预压缩副本（api_server 按 Accept-Encoding 直接返回）

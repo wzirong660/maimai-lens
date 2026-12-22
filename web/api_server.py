@@ -180,11 +180,13 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
-        if raw in ("/api/breakdown", "/api/focus", "/api/analysis"):
+        if raw in ("/api/breakdown", "/api/focus", "/api/analysis", "/api/ability"):
             try:
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 if raw == "/api/analysis":
                     return self._json(200, _api_analysis(qs, _uid_from_cookie(self)))
+                if raw == "/api/ability":
+                    return self._json(200, _api_ability(qs, _uid_from_cookie(self)))
                 if raw == "/api/breakdown":
                     return self._json(200, _api_breakdown(qs))
                 return self._json(200, _api_focus(qs, _uid_from_cookie(self)))
@@ -286,6 +288,27 @@ def _api_focus(qs, uid=None):
                           ach=round(p["achievement"], 4) if p else None,
                           pc=p["play_count"] if p else None))
     return {"ok": True, "target": _chart_brief(target), "steps": steps}
+
+
+def _api_ability(qs, uid=None):
+    from maimai_lens import ability
+    rows = _rows()
+    if not uid:
+        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+    out = ability.ability_report(raw_player, rows, _chart_stats() or {}, limit=60)
+    try:
+        floor = float(_qs(qs, "floor")) if _qs(qs, "floor") else None
+    except ValueError:
+        floor = None
+    out["chains"] = ability.purple_chains(
+        raw_player, rows, out["recommendations"], floor=floor,
+        evaluation=out["b50"],
+    )
+    out["user"] = player.build_profile(raw_player, rows)["user"]
+    return out
 
 
 def _api_analysis(qs, uid=None):

@@ -23,6 +23,7 @@
     <nav class="topnav" aria-label="主导航">
       <a href="#/" data-nav="charts" aria-current="page">谱面</a>
       <a href="#/b50" data-nav="b50">B50</a>
+      <a href="#/ability" data-nav="ability">能力</a>
       <a href="#/analysis" data-nav="analysis">分析</a>
     </nav>
     <span class="offline-badge" id="offlineBadge">纯本地</span>
@@ -37,7 +38,7 @@
 
   <footer class="footer">
     <p>谱面数据来自本地 data/features.jsonl · 谱面与音乐版权归 SEGA 所有</p>
-    <p>谱面库与训练链路可离线；B50、分析、拆歌与焦点链需本地 api_server.py。仅供个人学习研究。</p>
+    <p>谱面库与训练链路可离线；B50、分析、能力、拆歌与焦点链需本地 api_server.py。仅供个人学习研究。</p>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -49,6 +50,7 @@
   <script src="./data/taxonomy.js"></script>
   <script src="./path.js"></script>
   <script src="./b50.js"></script>
+  <script src="./poster.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
