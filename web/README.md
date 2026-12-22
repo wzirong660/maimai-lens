@@ -7,7 +7,7 @@
 - 首页 `#/`：只有品牌标题、价值说明、`B50 查分` 和隐私说明；搜索和其他功能通过绑定后的顶部导航进入。已绑定的浏览器会自动把主按钮改成「查看我的能力」。
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
-- 生成多链：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；把目标拆成 5 个左右配置，每个配置一条链，全部以目标收尾；表格显示匹配到的目标配置段和局部相似度；可复制/导出 `.md`。无分段索引时退回旧版整谱单链（结果上方有说明）。
+- 生成多链：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；把目标拆成 5 个左右配置，每个配置一条链，全部以目标收尾；表格显示匹配到的目标配置段和局部相似度；可复制/导出 `.md`，也可生成一张**树状图 PNG**（目标为根、配置为分支，节点按“靠近目标程度 × 局部相似度”放大）。无分段索引时退回旧版整谱单链（结果上方有说明）。
 - B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。首次绑定会保存长期只读凭据；页面显示「完整同步」与「自动更新」时间，自动更新后 PC / FC / FS 仍标注为最近一次完整扫码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
@@ -133,6 +133,7 @@ web/
 ├── path.js                 # 训练链路纯算法（浏览器与 Node 共用）
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
 ├── poster.js               # 能力页一键海报：Canvas 2D 绘制导出 PNG
+├── chaintree.js            # 多链训练树图：Canvas 2D 绘制导出 PNG
 ├── manifest.webmanifest    # PWA manifest，应用名「舞萌链路」
 ├── sw.js                   # service worker：预缓存 + 离线导航，明确绕过 /api/*
 ├── api_server.py           # 现成本地服务：静态托管 + /api/b50 /analysis /ability /breakdown /focus
@@ -170,7 +171,7 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 1. 精简字段并生成 `web/data/charts.json`（`vector` 保留 3 位小数，`fine_tags` 只保留 ≥0.01 的项），同时写出 `web/data/charts.json.gz`（预压缩副本，避免 api_server 读到旧压缩数据）。
 2. 从 `taxonomy.py` 导出 `VECTOR_NAMES`、`VECTOR_WEIGHTS`、`FINE_TAG_NAMES`、`FINE_GROUP_BY_TAG` 等到 `web/data/taxonomy.js`。
-3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
+3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/chaintree/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
 
 图标已经提交，只有想改设计时才需要 `python3 make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
 
@@ -226,6 +227,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 每配置用与旧链相同的定数 gap / 步数 DP，但**去掉**整谱 BPM / NPS / 峰值强度单调约束；分数由局部相似度决定。每条链都包含目标。
 - 候选池按 0.25 定数分箱保留 12 首；目标同曲的更简单难度会保留。链与链可以共享曲目；同一配置只输出一条链。
 - 目标段/候选段都是等时长切分，切点不保证是乐句边界；阈值与配置聚类是启发式。`raputa` 目标会拆出楼梯/纵扫、交互、跨手、变速、单双押等配置，楼梯链包含 Death Scythe Master。
+- 结果页的两处「生成图片」按钮调用 `chaintree.js`，在浏览器 Canvas 上生成 1800px 宽的训练树 PNG 并下载；不请求第三方服务，曲绘只读本地 `web/covers/`，缺失时用首字渐变占位。节点大小 = 局部配置相似度 × 定数进度（越靠近目标、相似度越高越大）；目标为最大根节点。树从上到下是“目标 → 更难 → 更易”，练习方向从下往上。
 
 ## 测试与验证
 
@@ -278,7 +280,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 额外做过的验证：
 
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
-- `node --check` 检查了 `app.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
+- `node --check` 检查了 `app.js`、`chaintree.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。

@@ -10,6 +10,7 @@ const APP_SHELL = [
   './path.js',
   './b50.js',
   './poster.js',
+  './chaintree.js',
   './app.js',
   './manifest.webmanifest',
   './data/charts.json',

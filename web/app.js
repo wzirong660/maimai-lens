@@ -1016,6 +1016,7 @@
           '<p class="result-summary">' + summary + '</p>' +
         '</div>' +
         '<div class="result-actions">' +
+          '<button type="button" class="ghost-btn" id="chainTreeBtn">生成图片</button>' +
           '<button type="button" class="ghost-btn" id="copyChainsBtn">复制多链</button>' +
           '<button type="button" class="ghost-btn" id="downloadChainsBtn">导出 .md</button>' +
         '</div>' +
@@ -1023,7 +1024,15 @@
       '<p class="table-hint">相似度 = 目标配置段与候选谱 8 个等分段中最佳一段的 fine-tag 加权余弦；"匹配段"就是候选谱里命中的那一小段。点击曲名可看谱面详情。</p>' +
       '<div class="chain-list">' + cards + '</div>' +
       '<p class="path-method-note">每条链只在“定数递增”和相邻 gap 上做约束，不再因为候选谱整谱 BPM / NPS 更低而排除它；所以一整首难谱会拆成多条不同配置的逆推链。' +
-      (requested ? ' 请求步数：' + requested + '。' : '') + '</p>';
+      (requested ? ' 请求步数：' + requested + '。' : '') + '</p>' +
+      '<div class="chain-poster-cta">' +
+        '<div class="chain-poster-copy">' +
+          '<p class="eyebrow">SHAREABLE TREE</p>' +
+          '<h3>把这条多链生成一张树图</h3>' +
+          '<p>目标在上、配置分支向下；越靠近目标、局部配置越相似的歌曲，节点会画得越大。生成后自动下载 PNG。</p>' +
+        '</div>' +
+        '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成训练树图 →</button>' +
+      '</div>';
 
     var text = buildMultiChainText(target, data, settings);
     var copyBtn = document.getElementById('copyChainsBtn');
@@ -1040,21 +1049,52 @@
         downloadTextFile('maimai-multichain-' + target.chart_id + '-' + chains.length + 'configs.md', text);
       });
     }
+    var treeBtn = document.getElementById('chainTreeBtn');
+    var treeBtnBottom = document.getElementById('chainTreeBtnBottom');
+    var treeBusy = false;
+    function generateTreeImage() {
+      if (treeBusy) return;
+      if (!window.MaimaiChainTree || typeof window.MaimaiChainTree.render !== 'function') {
+        showToast('图片模块未加载，请刷新页面');
+        return;
+      }
+      treeBusy = true;
+      var buttons = [treeBtn, treeBtnBottom].filter(function (button) { return !!button; });
+      var labels = buttons.map(function (button) { return button.textContent; });
+      buttons.forEach(function (button) {
+        button.disabled = true;
+        button.textContent = '生成中…';
+      });
+      window.MaimaiChainTree.render(target, data).then(function (blob) {
+        downloadBlobFile('maimai-chain-tree-' + target.chart_id + '.png', blob, '链路树图已生成');
+      }).catch(function (err) {
+        showToast('链路树图生成失败：' + ((err && err.message) || err));
+      }).then(function () {
+        treeBusy = false;
+        buttons.forEach(function (button, index) {
+          button.disabled = false;
+          button.textContent = labels[index];
+        });
+      });
+    }
+    if (treeBtn) treeBtn.addEventListener('click', generateTreeImage);
+    if (treeBtnBottom) treeBtnBottom.addEventListener('click', generateTreeImage);
   }
 
-  function downloadTextFile(filename, text) {
-    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+  function downloadBlobFile(filename, blob, message) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
-    setTimeout(function () {
-      URL.revokeObjectURL(url);
-      a.remove();
-    }, 1500);
-    showToast('已导出 Markdown');
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    showToast(message || '已下载');
+  }
+
+  function downloadTextFile(filename, text) {
+    downloadBlobFile(filename, new Blob([text], { type: 'text/markdown;charset=utf-8' }), '已导出 Markdown');
   }
 
   function copyText(text) {
