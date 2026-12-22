@@ -203,7 +203,7 @@ PASS: 12-step levels/titles match analysis/path_raputa.md
 
 测试脚本会直接解析 `analysis/path_raputa.md` 的第 2 节路径表并逐项比对标题、难度和定数，同时断言步数、tier 与平均相似度（0.761258…）。新主副本初始缺少这份基准报告，本次从旧副本补回了 `analysis/path_raputa.md`；`path.js`/`b50.js` 未改动。
 
-补充：本地服务运行时，新接口巡检结果为 `GET /api/analysis?level_min=14` → 200（count=<全成绩>、四象限 <四象限计数>），`GET /api/breakdown?query=11662&difficulty=Master&segments=8` → 200（8 段），`GET /api/focus?...` → 200（steps 数组）。
+补充：本地服务运行时，新接口巡检结果为 `GET /api/analysis?level_min=14` → 200（使用本地测试账号；count 与四象限为个人数据），`GET /api/breakdown?query=11662&difficulty=Master&segments=8` → 200（8 段），`GET /api/focus?...` → 200（steps 数组）。
 
 ### B50 API 与谱面匹配测试
 
@@ -233,11 +233,11 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - 用 headless Chromium + CDP 做了端到端冒烟：首页 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
-- 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 为 <账号当前 Rating>/<B35 合计>/<B15 合计>；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到 `#/chart/5676` 的「对应谱面」详情；人为把行改坏后点击提示「不在谱面库」。
+- 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。
 - 模拟服务停掉后，SW 下 `fetch('/api/b50')` 仍走网络并失败（证明没有被旧缓存返回），B50 页降级为本地服务提示；此时应用壳仍由 SW 离线提供。
 - 曲绘：本地 `covers/` 优先，未命中再走 diving-fish / lxns，最后占位；沿用 `loading="lazy"`、`referrerpolicy="no-referrer"`、`onerror` 逐级切换，SW 不缓存外链、`/api/*` 也始终绕过缓存。
-- headless Chromium（390px 宽）验证新界面：分析页加载 <全成绩> 条记录、四象限 <四象限计数>、弱项/强项标签、真卡点 20 行、下拉 13.0/13.5/14.0/14.4 重取；点卡点行可进入详情。详情页「拆歌（分段）」得到 8 段，默认选中 3 个标签；chips 可点选/取消；「按这些难点生成链」得到焦点链表，含 similar / 定数 / 我的 ach/PC，行可跳详情。floor=13.0/13.5/12.5、max_drop=0.6/0.8/1.0。
+- headless Chromium（390px 宽）验证新界面：分析页加载全成绩记录、四象限计数、弱项/强项标签、真卡点 20 行、下拉 13.0/13.5/14.0/14.4 重取；点卡点行可进入详情。详情页「拆歌（分段）」得到 8 段，默认选中 3 个标签；chips 可点选/取消；「按这些难点生成链」得到焦点链表，含 similar / 定数 / 我的 ach/PC，行可跳详情。floor=13.0/13.5/12.5、max_drop=0.6/0.8/1.0。
 - 静态 `http.server` 验证：分析页和详情页拆歌都显示「需要本地服务」，B50 仍显示自己的降级提示，不影响静态的搜索/详情/训练链路。
 - `python3 -m http.server` 下 `curl` 检查 `index.html / app.js / path.js / b50.js / data/charts.json / manifest / sw.js / icons` 均返回 200。
 

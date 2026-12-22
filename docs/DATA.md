@@ -1,0 +1,63 @@
+# 数据与隐私
+
+这个项目的原则是：**代码公开，玩家数据只留在本机。**
+
+## 仓库里有什么、没有什么
+
+| 内容 | 是否进 Git | 说明 |
+|---|---|---|
+| 解析 / 分析 / 链路 / Web 代码 | ✅ | MIT |
+| schema、示例配置、测试 fixture | ✅ | 合成或脱敏数据 |
+| 玩家原始响应（二维码抓到的全部 JSON） | ❌ | `data/players/<uid>/`，已忽略 |
+| 玩家头像 / 个人成绩 / PC / 段位 | ❌ | 同上 |
+| 二维码字符串、登录 token、cookie | ❌ | 只在内存里用；抓取脚本不保存 token |
+| 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
+| `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
+| 账号密码、PAT、SSH key | ❌ | 从不写入仓库 |
+
+`.gitignore` 会忽略 `data/*`、`web/data/`、`web/covers/`、`*.jsonl`、证书和 `.env`。提交前可以跑：
+
+```bash
+python3 scripts/check_no_private_data.py   # 检查 tracked 文件里有没有玩家数据 / 二维码
+```
+
+## 本地目录
+
+```
+data/                     # 全部被 .gitignore 忽略
+  players/<uid>/
+    raw.json              # 二维码全量抓取（原始响应；勿分享）
+    portrait.jpg          # 官方玩家头像
+    profile.json          # 归一化后的玩家档案（后续生成）
+    snapshots/            # 每周成绩快照（后续生成）
+  features.jsonl          # 从 simai 生成的谱面特征
+  normalization.json      # 特征缩放
+  chart_stats.json        # 可选：全服平均 / 拟合定数
+  aliases.json            # 可选：歌曲别名
+  pc_records.json         # 可选：兼容旧数据的 PC/成绩
+data.example/             # 提交到仓库的 schema 与合成示例（不含真人数据）
+```
+
+`MAIMAI_LENS_DATA`、`MAIMAI_LENS_CHARTS` 可以指向仓库外的目录；网页版 `build.py` 生成的 `web/data` 和 `web/covers` 也被忽略。
+
+## 二维码抓取
+
+`scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，**不要提交或发到公共频道**。
+
+如果要把这个项目公开部署给别人用：
+
+- 现在默认的 `web/api_server.py` 只绑定 `127.0.0.1`，并且接口没有登录鉴权；**不要把 8765 直接暴露公网**。
+- 想多人使用，需要增加账号/会话隔离、上传鉴权、删除接口；每个玩家的数据不要放在同一份共享 JSON 里。
+- 在线部署时只把代码和（可选的）合成 demo 数据放进镜像，玩家数据挂载在持久化私有卷里。
+
+## 删除自己的数据
+
+```bash
+rm -rf data/players/<你的 uid>
+```
+
+（后续会提供 `scripts/forget_player.py` 做同样的删除，并清理本地缓存。）
+
+## 第三方数据
+
+`chart_stats`（水鱼）、别名库（落雪）、谱面文件（Maichart-Converts）等属于各自作者/社区；仓库不打包它们，使用时请遵守对应来源的许可和署名要求。本项目与 SEGA / 华立官方无关，不包含官方谱面、曲绘或音乐文件。

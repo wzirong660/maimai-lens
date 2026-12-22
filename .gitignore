@@ -14,3 +14,12 @@ __pycache__/
 .DS_Store
 !data/README.md
 !data/.gitkeep
+
+# personal / runtime data added later
+.env
+.env.*
+!.env.example
+*.qr
+portrait*.jpg
+portrait*.png
+player_raw*.json

@@ -37,6 +37,8 @@ python3 -m pip install -e '.[stats]'   # 带 numpy
 | `data/pc_records.json` | 机台二维码 / `maimai-py` / Rikka 扩展包导出的成绩（含 pc）或水鱼全成绩 |
 | `data/chart_stats.json` | 水鱼 `chart_stats`（可选，用来看全服平均 / 拟合定数） |
 
+二维码的全量抓取见 `scripts/extract_player_qr.py`（需要 `nonebot-plugin-rikka-extra` 的 Python 环境），结果保存在 `data/players/<uid>/raw.json`。数据与隐私的处理方式见 [docs/DATA.md](docs/DATA.md)。
+
 ```bash
 # 1) 准备谱面：把 Maichart-Converts 的 maidata 放在 maicharts_full/ 下
 MAIMAI_LENS_CHARTS=$PWD MAIMAI_LENS_DATA=$PWD/data \
