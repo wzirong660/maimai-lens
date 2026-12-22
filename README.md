@@ -23,9 +23,28 @@
 ```bash
 git clone <this repo>
 cd maimai-lens
-python3 -m pip install -e .            # 只需标准库；B50 分析需要 numpy
-python3 -m pip install -e '.[stats]'   # 带 numpy
+# 需要 Python 3.11；完整网页功能（二维码绑定 / B50 / 分析）要装 web 依赖
+python3.11 -m venv .venv311
+.venv311/bin/pip install -e '.[web]'   # 含 numpy、rikka-extra
+# 只跑 CLI / 分析：pip install -e '.[stats]' 即可
 ```
+
+## 运行网页版（每个浏览器独立绑定）
+
+```bash
+MAIMAI_LENS_DATA="$PWD/data" MAIMAI_LENS_CHARTS="/path/to/maicharts" \
+  .venv311/bin/python web/api_server.py 8765
+```
+
+打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据（约 1 分钟），然后为该浏览器建立独立会话；数据保存在 `data/players/<uid>/`，其他浏览器看不到。
+
+小范围分享（测试服）时，建议加一个共享邀请码，并只通过 HTTPS 隧道对外：
+
+```bash
+MAIMAI_LENS_INVITE="一串随机字符" .venv311/bin/python web/api_server.py 8765
+```
+
+`MAIMAI_LENS_HOST` 默认 `127.0.0.1`；`MAIMAI_LENS_DEV_UID` 只用于本机调试（会让未绑定访客直接看到该玩家），**不要**在共享或公网服务上设置。完整的数据与隐私说明见 [docs/DATA.md](docs/DATA.md)。
 
 ## 需要你自备的数据（不进仓库）
 
@@ -83,7 +102,7 @@ python3 web/api_server.py            # 本地 API：B50 / 分析 / 拆歌 / 焦�
 python3 -m http.server 8080 --directory web
 ```
 
-B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要另装 `maimai-py` / `nonebot-plugin-rikka-extra`；纯静态托管时 B50、分析、拆歌与焦点链会提示"需要本地服务"。
+B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要 `pip install -e '.[web]'`（`nonebot-plugin-rikka-extra`）；纯静态托管时 B50、分析、拆歌与焦点链会提示"需要本地服务"。二维码只能使用一次，绑定请求约需 1 分钟（含安全登出等待）。
 
 ## 方法与已知限制
 

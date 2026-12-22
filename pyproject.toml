@@ -7,13 +7,14 @@ name = "maimai-lens"
 version = "0.1.0"
 description = "Chart segmentation, practice-chain search and B50 analysis for maimai DX"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []
 
 [project.optional-dependencies]
 stats = ["numpy>=1.24"]
 pq = ["pillow"]
+web = ["numpy>=1.24", "nonebot2>=2.0", "nonebot-plugin-rikka-extra>=0.5"]
 
 [project.scripts]
 maimai-lens = "maimai_lens.cli:main"

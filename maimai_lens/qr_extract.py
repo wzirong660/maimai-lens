@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""Read every player endpoint reachable after a CN maimai QR login.
+
+The heavy lifting uses ``nonebot-plugin-rikka-extra`` (Python 3.10/3.11).
+This module is import-safe without that dependency; it is imported lazily by
+the web API and the CLI extractor.
+
+The QR code is single-use.  ``sdgb_client`` keeps the title-server session for
+about one minute and then logs out, so a bind takes roughly 60-75 seconds.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .paths import DATA_DIR
+
+USER_ENDPOINTS = [
+    "UserExtend", "UserOption", "UserRating", "UserActivity", "UserCharge",
+    "UserRegion", "UserCharacter", "UserCourse", "UserMap", "UserFavorite",
+    "UserPortrait", "UserGhost", "UserLoginBonus", "UserRecommendRateMusic",
+    "UserRecommendSelectMusic", "UserScoreRanking", "UserFriendSeasonRanking",
+    "UserCard",
+]
+
+
+async def _call(ctx, api: str, payload: dict):
+    try:
+        raw = await ctx.maimai_client.call_api(ctx.client, api, payload, ctx.user_id)
+    except Exception as exc:
+        return None, None, f"{type(exc).__name__}: {exc}"
+    if not raw:
+        return None, None, "empty response"
+    try:
+        return json.loads(raw), ("token" if "token" in payload else "plain"), None
+    except Exception as exc:
+        return raw, None, f"non-json: {exc}"
+
+
+async def _fetch_all(ctx):
+    from nonebot_plugin_rikka_extra.score import get_all_score
+    from nonebot_plugin_rikka_extra.sdgb.configs import config
+
+    uid, token = ctx.user_id, ctx.token
+    out = {
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "user_id": uid,
+        "api": {},
+        "errors": {},
+        "payload_used": {},
+    }
+
+    for api, payload in (
+        ("GetUserDataApi", {"userId": uid}),
+        ("GetUserPreviewApi", {"userId": uid, "segaIdAuthKey": "", "token": token, "clientId": config.client_id}),
+    ):
+        data, kind, err = await _call(ctx, api, payload)
+        if data is None and api == "GetUserDataApi":
+            data, kind, err = await _call(ctx, api, {"userId": uid, "token": token})
+        out["api"][api] = data
+        out["payload_used"][api] = kind
+        if err:
+            out["errors"][api] = err
+
+    try:
+        out["api"]["GetUserMusicApi"] = await get_all_score(ctx.maimai_client, ctx.client, uid, token)
+    except Exception as exc:
+        out["errors"]["GetUserMusicApi"] = f"{type(exc).__name__}: {exc}"
+
+    for name in USER_ENDPOINTS:
+        api = f"Get{name}Api"
+        payload = {"userId": uid}
+        if name == "UserLoginBonus":
+            payload = {"userId": uid, "nextIndex": 0, "maxCount": 2000}
+        elif name in ("UserCard", "UserFriendSeasonRanking"):
+            payload = {"userId": uid, "nextIndex": 0, "maxCount": 100}
+        data, kind, err = await _call(ctx, api, payload)
+        if data is None:
+            payload2 = dict(payload, token=token)
+            data, kind, err = await _call(ctx, api, payload2)
+        out["api"][api] = data
+        out["payload_used"][api] = kind
+        if err:
+            out["errors"][api] = err
+
+    # Item inventory: the item kind is encoded in the high digits of nextIndex.
+    items = {}
+    for item_kind in range(0, 16):
+        payload = {"userId": uid, "nextIndex": item_kind * 10000000000, "maxCount": 1000}
+        data, kind, err = await _call(ctx, "GetUserItemApi", payload)
+        if data is None:
+            data, kind, err = await _call(ctx, "GetUserItemApi", dict(payload, token=token))
+        if data is not None:
+            items[str(item_kind)] = data.get("userItemList") or []
+    out["api"]["GetUserItemApi"] = items or None
+    if not items:
+        out["errors"]["GetUserItemApi"] = "no item kinds returned data"
+
+    # Favorite songs (kind=1) and favorite users (kind=2).
+    fav = {}
+    for fav_kind in (1, 2):
+        payload = {"userId": uid, "kind": fav_kind, "nextIndex": 0, "maxCount": 100,
+                   "isAllFavoriteItem": False}
+        data, kind, err = await _call(ctx, "GetUserFavoriteItemApi", payload)
+        if data is None:
+            data, kind, err = await _call(ctx, "GetUserFavoriteItemApi", dict(payload, token=token))
+        fav[str(fav_kind)] = data
+        if err and data is None:
+            out["errors"][f"GetUserFavoriteItemApi/{fav_kind}"] = err
+    out["api"]["GetUserFavoriteItemApi"] = fav
+
+    # These two endpoints return HTTP 500 in the current CN title server.
+    out["errors"].setdefault("GetUserFavoriteApi", "unsupported endpoint (HTTP 500)")
+    out["errors"].setdefault("GetUserScoreRankingApi", "unsupported endpoint (HTTP 500)")
+    return out
+
+
+async def fetch_raw(qr: str) -> dict:
+    """Log in with a fresh QR and return every API response (about a minute)."""
+    try:
+        from nonebot_plugin_rikka_extra._client import sdgb_client
+    except Exception as exc:  # pragma: no cover - depends on optional env
+        raise RuntimeError("QR 抓取需要 nonebot-plugin-rikka-extra（Python 3.10/3.11）") from exc
+    async with sdgb_client(qr) as ctx:
+        return await _fetch_all(ctx)
+
+
+def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, list[Path]]:
+    """Write raw.json and portrait(s) under data/players/<uid>/. Returns paths."""
+    root = Path(data_dir) if data_dir is not None else DATA_DIR
+    player_dir = root / "players" / str(result["user_id"])
+    player_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = player_dir / "raw.json"
+    raw_path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        raw_path.chmod(0o600)
+    except OSError:
+        pass
+
+    portraits: list[Path] = []
+    portrait = result["api"].get("GetUserPortraitApi") or {}
+    plist = portrait.get("userPortraitList") or []
+    for i, item in enumerate(plist):
+        b64 = item.get("divData")
+        if not b64:
+            continue
+        try:
+            data = base64.b64decode(b64)
+        except Exception:
+            continue
+        name = "portrait.jpg" if len(plist) == 1 else f"portrait_{i}.jpg"
+        target = player_dir / name
+        target.write_bytes(data)
+        portraits.append(target)
+    return raw_path, portraits
+
+
+def bind_sync(qr: str, data_dir: str | Path | None = None) -> dict:
+    """Synchronous helper for the web server (runs one asyncio loop)."""
+    started = time.time()
+    raw = asyncio.run(fetch_raw(qr))
+    raw_path, portraits = save_raw(raw, data_dir)
+    raw["_saved"] = {"raw": str(raw_path), "portraits": [str(p) for p in portraits],
+                     "elapsed_seconds": round(time.time() - started, 1)}
+    return raw

@@ -1,74 +1,83 @@
 # -*- coding: utf-8 -*-
-"""Static PWA server + B50 QR API (maimai-py ArcadeProvider)."""
-import asyncio, json, os, sys, threading, urllib.parse
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+"""Static PWA server + per-browser QR intake, B50 and analysis.
+
+Each browser gets an opaque session cookie; a QR bind extracts the player's
+data once (about a minute) and stores it under data/players/<uid>/.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+import urllib.parse
+from http.cookies import SimpleCookie
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
-CRED_PATH = os.path.join(os.environ.get("MAIMAI_LENS_DATA", os.path.join(HERE, "..", "data")), "b50_credentials.json")
 
-_lock = threading.Lock()
+from maimai_lens import player  # noqa: E402
+from maimai_lens.paths import DATA_DIR  # noqa: E402
+
+DATA_DIR = Path(DATA_DIR)
+PLAYERS_DIR = DATA_DIR / "players"
+SESSIONS_PATH = DATA_DIR / "sessions.json"
+INVITE_CODE = os.environ.get("MAIMAI_LENS_INVITE", "")
+# Development only: expose one local player when no cookie is present. Never
+# set this when the server is shared with other people.
+DEV_UID = os.environ.get("MAIMAI_LENS_DEV_UID", "")
+
+_bind_lock = threading.Lock()
+_session_lock = threading.Lock()
+_CACHE = {}
 
 
-def _load_cred():
+def _load_sessions() -> dict:
     try:
-        with open(CRED_PATH, "r", encoding="utf-8") as f:
-            return (json.load(f) or {}).get("credentials")
-    except Exception:
-        return None
+        data = json.loads(SESSIONS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
-def _save_cred(cred):
-    os.makedirs(os.path.dirname(CRED_PATH), exist_ok=True)
-    with open(CRED_PATH, "w", encoding="utf-8") as f:
-        json.dump({"credentials": cred}, f)
+def _save_sessions(sessions: dict) -> None:
+    SESSIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SESSIONS_PATH.write_text(json.dumps(sessions, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
-        os.chmod(CRED_PATH, 0o600)
-    except Exception:
+        SESSIONS_PATH.chmod(0o600)
+    except OSError:
         pass
 
 
-def _ser_score(s):
-    def en(v):
-        return getattr(v, "name", None) or getattr(v, "value", None) or (str(v) if v is not None else None)
-    return {
-        "id": s.id, "title": s.title, "type": en(s.type),
-        "level": s.level, "level_index": en(s.level_index),
-        "level_value": s.level_value,
-        "achievements": s.achievements, "dx_score": s.dx_score,
-        "dx_rating": s.dx_rating, "rate": en(s.rate),
-        "fc": en(s.fc), "fs": en(s.fs), "dx_star": getattr(s, "dx_star", None),
-    }
+def _new_session(uid) -> str:
+    sid = secrets.token_urlsafe(24)
+    with _session_lock:
+        sessions = _load_sessions()
+        sessions[sid] = {"uid": str(uid), "created": int(time.time())}
+        _save_sessions(sessions)
+    return sid
 
 
-async def _fetch_with_cred(cred):
-    from maimai_py import MaimaiClient, ArcadeProvider, PlayerIdentifier
-    c = MaimaiClient()
-    ident = PlayerIdentifier(credentials=cred)
-    b = await c.bests(ident, provider=ArcadeProvider())
-    return {
-        "ok": True,
-        "rating": b.rating,
-        "rating_b35": getattr(b, "rating_b35", None),
-        "rating_b15": getattr(b, "rating_b15", None),
-        "b35": [_ser_score(s) for s in b.scores_b35],
-        "b15": [_ser_score(s) for s in b.scores_b15],
-    }
-
-
-async def _login(qr):
-    from maimai_py import MaimaiClient, ArcadeProvider, PlayerIdentifier
-    c = MaimaiClient()
-    ident = await c.qrcode(qr)
-    cred = ident.credentials
-    out = await _fetch_with_cred(cred)
-    out["credentials_saved"] = True
-    return cred, out
-
-
-_CACHE = {}
+def _uid_from_cookie(handler) -> str | None:
+    cookie = SimpleCookie()
+    try:
+        cookie.load(handler.headers.get("Cookie") or "")
+    except Exception:
+        pass
+    morsel = cookie.get("ml_sid")
+    if morsel is not None:
+        with _session_lock:
+            sessions = _load_sessions()
+        uid = (sessions.get(morsel.value) or {}).get("uid")
+        if uid:
+            return str(uid)
+    return str(DEV_UID) if DEV_UID else None
 
 
 def _rows():
@@ -78,26 +87,10 @@ def _rows():
     return _CACHE["rows"]
 
 
-def _pc_map():
-    if "pcmap" not in _CACHE:
-        from maimai_lens import b50
-        m = {}
-        try:
-            recs = b50.normalize_scores(json.load(open(os.path.join(os.environ.get("MAIMAI_LENS_DATA", os.path.join(REPO_ROOT, "data")), "pc_records.json"), encoding="utf-8")))
-            for r in recs:
-                m[(str(r["song_id"]), r["difficulty"])] = r
-            _CACHE["pcrecs"] = recs
-        except Exception:
-            _CACHE["pcrecs"] = []
-        _CACHE["pcmap"] = m
-    return _CACHE["pcmap"]
-
-
 def _chart_stats():
     if "stats" not in _CACHE:
-        path = os.path.join(os.environ.get("MAIMAI_LENS_DATA", os.path.join(REPO_ROOT, "data")), "chart_stats.json")
         try:
-            _CACHE["stats"] = json.load(open(path, encoding="utf-8"))["charts"]
+            _CACHE["stats"] = json.loads((DATA_DIR / "chart_stats.json").read_text(encoding="utf-8"))["charts"]
         except Exception:
             _CACHE["stats"] = None
     return _CACHE["stats"]
@@ -109,6 +102,15 @@ def _chart_brief(c):
             "chart_id": c.get("chart_id"), "song_id": c.get("song_id")}
 
 
+def _pc_map(uid):
+    if not uid:
+        return {}
+    out = {}
+    for r in player.load_analysis_records(uid, _rows(), DATA_DIR):
+        out[(str(r["song_id"]), r["difficulty"])] = r
+    return out
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=HERE, **kw)
@@ -117,14 +119,23 @@ class Handler(SimpleHTTPRequestHandler):
         if "/api/" in (self.path or ""):
             sys.stderr.write("[api] " + (fmt % args) + "\n")
 
-    def _json(self, code, obj):
+    def _json(self, code, obj, cookie=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
+
+    def _cookie_header(self, sid):
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        parts = [f"ml_sid={sid}", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=31536000"]
+        if proto == "https":
+            parts.append("Secure")
+        return "; ".join(parts)
 
     def do_GET(self):
         raw = self.path.split("?")[0]
@@ -132,7 +143,6 @@ class Handler(SimpleHTTPRequestHandler):
         if raw.endswith(".json") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             gz = os.path.join(HERE, raw.lstrip("/") + ".gz")
             if os.path.exists(gz):
-                import gzip as _gz
                 data = open(gz, "rb").read()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -142,46 +152,75 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
+
+        if raw == "/api/config":
+            return self._json(200, {"invite_required": bool(INVITE_CODE)})
+
+        if raw == "/api/me":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            raw_player = player.load_raw(uid, DATA_DIR)
+            if not raw_player:
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+            profile = player.build_profile(raw_player, _rows())
+            return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
+
+        if raw == "/api/b50":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+            raw_player = player.load_raw(uid, DATA_DIR)
+            if not raw_player:
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+            try:
+                out = player.build_b50(raw_player, _rows())
+                out["user"] = player.build_profile(raw_player, _rows())["user"]
+                return self._json(200, out)
+            except Exception as e:
+                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
         if raw in ("/api/breakdown", "/api/focus", "/api/analysis"):
             try:
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 if raw == "/api/analysis":
-                    out = _api_analysis(qs); return self._json(200, out)
+                    return self._json(200, _api_analysis(qs, _uid_from_cookie(self)))
                 if raw == "/api/breakdown":
-                    out = _api_breakdown(qs); return self._json(200, out)
-                out = _api_focus(qs); return self._json(200, out)
+                    return self._json(200, _api_breakdown(qs))
+                return self._json(200, _api_focus(qs, _uid_from_cookie(self)))
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
-        if raw == "/api/b50":
-            if not _load_cred():
-                return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
-            try:
-                with _lock:
-                    out = asyncio.run(_fetch_with_cred(_load_cred()))
-                return self._json(200, out)
-            except Exception as e:
-                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
         return super().do_GET()
 
     def do_POST(self):
-        if self.path.split("?")[0] == "/api/b50":
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-                data = json.loads(self.rfile.read(n) or b"{}")
-                qr = (data.get("qr") or "").strip()
-                if not qr.startswith("SGWCMAID"):
-                    return self._json(400, {"ok": False, "error": "二维码应以 SGWCMAID 开头"})
-                with _lock:
-                    cred, out = asyncio.run(_login(qr))
-                    _save_cred(cred)
-                return self._json(200, out)
-            except Exception as e:
-                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
-        return self._json(404, {"ok": False, "error": "not found"})
-
-    def end_headers(self):
-        # allow service worker + manifest on HTTPS
-        super().end_headers()
+        if self.path.split("?")[0] != "/api/b50":
+            return self._json(404, {"ok": False, "error": "not found"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(n) or b"{}")
+            qr = (data.get("qr") or "").strip()
+            if not qr.startswith("SGWCMAID"):
+                return self._json(400, {"ok": False, "error": "二维码应以 SGWCMAID 开头"})
+            if INVITE_CODE and str(data.get("invite") or "") != INVITE_CODE:
+                return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
+            from maimai_lens import qr_extract
+            with _bind_lock:
+                raw_player = qr_extract.bind_sync(qr, DATA_DIR)
+            profile = player.build_profile(raw_player, _rows())
+            sid = _new_session(profile["user_id"])
+            out = {
+                "ok": True,
+                "rating": profile["rating"],
+                "rating_b35": profile["rating_b35"],
+                "rating_b15": profile["rating_b15"],
+                "b35": profile["b35"],
+                "b15": profile["b15"],
+                "user": profile["user"],
+            }
+            return self._json(200, out, cookie=self._cookie_header(sid))
+        except Exception as e:
+            return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
 
 def _qs(qs, name, default=None):
@@ -204,7 +243,7 @@ def _api_breakdown(qs):
     return {"ok": True, "target": _chart_brief(target), "segments": out}
 
 
-def _api_focus(qs):
+def _api_focus(qs, uid=None):
     from maimai_lens import chain, greedy
     rows = _rows()
     target, _ = chain.search_target(rows, _qs(qs, "query"), _qs(qs, "difficulty", "Master"), _qs(qs, "chart_id"))
@@ -218,7 +257,7 @@ def _api_focus(qs):
         min_focus=float(_qs(qs, "min_focus", 0.3)),
         focus_beta=float(_qs(qs, "beta", 0.3)),
     )
-    pm = _pc_map()
+    pm = _pc_map(uid)
     steps = []
     for r in step_rows:
         p = pm.get((str(r["song_id"]), r["difficulty"]))
@@ -229,11 +268,15 @@ def _api_focus(qs):
     return {"ok": True, "target": _chart_brief(target), "steps": steps}
 
 
-def _api_analysis(qs):
+def _api_analysis(qs, uid=None):
     from maimai_lens import b50
     rows = _rows()
-    pc = os.path.join(os.environ.get("MAIMAI_LENS_DATA", os.path.join(REPO_ROOT, "data")), "pc_records.json")
-    recs = b50.match(b50.normalize_scores(json.load(open(pc, encoding="utf-8"))), rows)
+    if not uid:
+        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+    recs = player.load_analysis_records(uid, rows, DATA_DIR)
     stats = _chart_stats()
     level_min = float(_qs(qs, "level_min", 14.0))
     weak = b50.weak_tag_table(recs)
@@ -260,8 +303,8 @@ def _api_analysis(qs):
     }
 
 
-
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-    print("serving %s on http://127.0.0.1:%d" % (HERE, port), flush=True)
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    host = os.environ.get("MAIMAI_LENS_HOST", "127.0.0.1")
+    print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
+    ThreadingHTTPServer((host, port), Handler).serve_forever()

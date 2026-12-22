@@ -1378,7 +1378,7 @@
         '<p class="eyebrow">BIND PLAYER</p>' +
         '<h2>绑定玩家二维码</h2>' +
         '<p class="muted">尚未绑定。请在 maimai 机器上打开二维码，把以 ' +
-          '<code>SGWCMAID</code> 开头的文本粘贴到下面。</p>' +
+          '<code>SGWCMAID</code> 开头的文本粘贴到下面。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。</p>' +
         (notice ? '<p class="b50-notice' + (isError ? ' error' : '') + '">' +
           esc(notice) + '</p>' : '') +
         '<form id="b50BindForm" novalidate>' +
@@ -1387,9 +1387,14 @@
             '<textarea id="b50Qr" rows="4" autocomplete="off" autocapitalize="off" ' +
               'spellcheck="false" placeholder="SGWCMAID..."></textarea>' +
           '</label>' +
+          '<label class="field" id="b50InviteWrap" hidden>' +
+            '<span class="field-label">邀请码（测试服需要时填写）</span>' +
+            '<input id="b50Invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="向分享链接的人要">' +
+          '</label>' +
           '<p class="form-hint">二维码通常几分钟内过期；过期请重新获取。</p>' +
           '<div class="form-error" id="b50BindError" role="alert"></div>' +
-          '<button type="submit" class="primary-btn wide" id="b50BindBtn">绑定并读取 B50</button>' +
+          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟）…</p>' +
+          '<button type="submit" class="primary-btn wide" id="b50BindBtn">绑定并提取全部数据</button>' +
         '</form>' +
       '</div>';
 
@@ -1397,6 +1402,12 @@
     var qrEl = page.querySelector('#b50Qr');
     var errorEl = page.querySelector('#b50BindError');
     var button = page.querySelector('#b50BindBtn');
+    var inviteWrap = page.querySelector('#b50InviteWrap');
+    var inviteEl = page.querySelector('#b50Invite');
+    var progressEl = page.querySelector('#b50BindProgress');
+    fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
+      if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
+    }).catch(function () {});
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -1408,7 +1419,8 @@
         return;
       }
       button.disabled = true;
-      button.textContent = '绑定中…';
+      button.textContent = '提取中…';
+      if (progressEl) progressEl.hidden = false;
 
       fetch('/api/b50', {
         method: 'POST',
@@ -1417,7 +1429,7 @@
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify({ qr: qr })
+        body: JSON.stringify({ qr: qr, invite: inviteEl ? inviteEl.value.trim() : '' })
       }).then(function (response) {
         return readApiJson(response).then(function (data) {
           return { response: response, data: data };
@@ -1429,7 +1441,7 @@
         if (response.ok && data && data.ok === true &&
             Array.isArray(data.b35) && Array.isArray(data.b15)) {
           renderB50Data(page, data);
-          showToast('绑定成功，已刷新 B50');
+          showToast('绑定成功，已刷新全部数据');
           return;
         }
         if (data && data.error) {
@@ -1441,12 +1453,14 @@
           errorEl.textContent = 'B50 需要本地服务（/api/b50 没有返回 JSON）';
         }
         button.disabled = false;
-        button.textContent = '绑定并读取 B50';
+        button.textContent = '绑定并提取全部数据';
+        if (progressEl) progressEl.hidden = true;
       }).catch(function () {
         if (!pageAlive(page)) return;
         errorEl.textContent = '无法连接本地 B50 服务';
         button.disabled = false;
-        button.textContent = '绑定并读取 B50';
+        button.textContent = '绑定并提取全部数据';
+        if (progressEl) progressEl.hidden = true;
       });
     });
   }
@@ -1576,7 +1590,8 @@
         '<div class="b50-head-row">' +
           '<div>' +
             '<h1 class="b50-title">B50</h1>' +
-            '<p class="b50-sub">来自本机 api_server.py · 最近一次绑定</p>' +
+            '<p class="b50-sub">来自本机 api_server.py · 最近一次绑定' +
+              (data.user && data.user.name ? ' · ' + esc(data.user.name) : '') + '</p>' +
           '</div>' +
           '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
         '</div>' +
