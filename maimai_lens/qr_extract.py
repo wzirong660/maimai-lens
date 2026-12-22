@@ -14,6 +14,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -120,8 +121,52 @@ async def _fetch_all(ctx):
     return out
 
 
+_QR_HIDDEN_RE = re.compile(r"[\ufeff\u200b-\u200f\u202a-\u202e\u2060]")
+_QR_URL_RE = re.compile(r"/qrcode/req/(MAID[A-Za-z0-9_-]+)", re.I)
+_QR_MAID_RE = re.compile(r"MAID[A-Za-z0-9_-]+", re.I)
+_QR_TOKEN_RE = re.compile(r"SGWCMAID[A-Za-z0-9_-]+", re.I)
+
+
+def normalize_qr(raw: str) -> str:
+    """Accept the two QR payloads used by the maimai machine / WeChat.
+
+    The standard payload is ``SGWCMAID<timestamp><code>``.  Some machines show
+    a WeChat URL instead, such as
+    ``https://wq.waleak.net/qrcode/req/MAID<timestamp><code>.html?...``.  The
+    URL carries the same ``MAID...`` token; prefixing it with ``SGWC`` produces
+    the standard payload used by ``sdgb_client``.  Also strip BOM/zero-width
+    characters and incidental whitespace from copied text.
+    """
+    text = str(raw or "")
+    text = _QR_HIDDEN_RE.sub("", text)
+    text = re.sub(r"\s+", "", text).strip('"\'`')
+    if not text:
+        return ""
+    match = _QR_URL_RE.search(text)
+    if match:
+        return "SGWC" + match.group(1)
+    match = _QR_TOKEN_RE.search(text)
+    if match:
+        token = match.group(0)
+        return "SGWCMAID" + token[len("SGWCMAID"):]
+    if text.upper().startswith("MAID"):
+        match = _QR_MAID_RE.match(text)
+        if match:
+            return "SGWC" + match.group(0)
+    # A few pasted links lose the /qrcode/req/ path but still contain the token.
+    match = _QR_MAID_RE.search(text)
+    if match:
+        return "SGWC" + match.group(0)
+    return ""
+
+
 async def fetch_raw(qr: str) -> dict:
     """Log in with a fresh QR and return every API response (about a minute)."""
+    qr = normalize_qr(qr)
+    if not qr:
+        raise ValueError(
+            "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"
+        )
     try:
         from nonebot_plugin_rikka_extra._client import sdgb_client
     except Exception as exc:  # pragma: no cover - depends on optional env

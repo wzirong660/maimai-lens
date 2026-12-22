@@ -255,12 +255,13 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length") or 0)
             data = json.loads(self.rfile.read(n) or b"{}")
-            qr = (data.get("qr") or "").strip()
-            if not qr.startswith("SGWCMAID"):
-                return self._json(400, {"ok": False, "error": "二维码应以 SGWCMAID 开头"})
+            from maimai_lens import qr_extract
+            qr = qr_extract.normalize_qr(data.get("qr") or "")
+            if not qr:
+                sys.stderr.write("[bind] rejected: unrecognized QR payload\n")
+                return self._json(400, {"ok": False, "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"})
             if INVITE_CODE and str(data.get("invite") or "") != INVITE_CODE:
                 return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
-            from maimai_lens import qr_extract
             with _bind_lock:
                 raw_player = qr_extract.bind_sync(qr, DATA_DIR)
             profile = player.build_profile(raw_player, _rows())
@@ -277,6 +278,7 @@ class Handler(SimpleHTTPRequestHandler):
             }
             return self._json(200, out, cookie=self._cookie_header(sid))
         except Exception as e:
+            sys.stderr.write("[bind] failed: %s: %s\n" % (type(e).__name__, e))
             return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
 

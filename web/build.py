@@ -49,6 +49,7 @@ SHELL_FILES = [
     "b50.js",
     "poster.js",
     "chaintree.js",
+    "vendor/jsqr.js",
     "app.js",
     "manifest.webmanifest",
     "sw.js",

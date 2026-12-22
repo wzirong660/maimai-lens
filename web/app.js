@@ -2150,12 +2150,56 @@
     }
   }
 
+  function decodeQrImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!window.jsQR) {
+        reject(new Error('二维码图片解析模块未加载，请刷新页面'));
+        return;
+      }
+      if (!file || (file.type && file.type.indexOf('image/') !== 0)) {
+        reject(new Error('请选择图片文件'));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('图片读取失败')); };
+      reader.onload = function () {
+        var image = new Image();
+        image.onerror = function () { reject(new Error('图片无法打开')); };
+        image.onload = function () {
+          try {
+            var maxSide = 2600;
+            var scale = Math.min(1, maxSide / Math.max(image.naturalWidth || 1, image.naturalHeight || 1));
+            var width = Math.max(1, Math.round((image.naturalWidth || 1) * scale));
+            var height = Math.max(1, Math.round((image.naturalHeight || 1) * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            var ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) {
+              reject(new Error('当前浏览器不支持 Canvas'));
+              return;
+            }
+            ctx.drawImage(image, 0, 0, width, height);
+            var pixels = ctx.getImageData(0, 0, width, height);
+            var code = window.jsQR(pixels.data, width, height, { inversionAttempts: 'attemptBoth' });
+            if (code && code.data) resolve(String(code.data));
+            else reject(new Error('没有在图片里找到二维码，请裁剪到二维码本身或换一张清晰图片'));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        image.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function showB50Bind(page, notice, isError, rebind) {
     if (!pageAlive(page)) return;
     var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
     var desc = rebind
-      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等），并顺便保存自动更新凭据。约 1 分钟，期间请不要上机。'
-      : '尚未绑定。请在 maimai 机器上打开二维码，把以 <code>SGWCMAID</code> 开头的文本粘贴到下面。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。';
+      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等），并顺便保存自动更新凭据。可粘贴二维码文本或机台/微信链接（会自动转换）。约 1 分钟，期间请不要上机。'
+      : '尚未绑定。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。';
     var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
     page.innerHTML =
       '<div class="b50-bind-card">' +
@@ -2166,10 +2210,14 @@
           esc(notice) + '</p>' : '') +
         '<form id="b50BindForm" novalidate>' +
           '<label class="field">' +
-            '<span class="field-label">二维码文本</span>' +
+            '<span class="field-label">二维码文本 / 链接</span>' +
             '<textarea id="b50Qr" rows="4" autocomplete="off" autocapitalize="off" ' +
-              'spellcheck="false" placeholder="SGWCMAID..."></textarea>' +
+              'spellcheck="false" placeholder="SGWCMAID... 或 https://.../MAID..."></textarea>' +
           '</label>' +
+          '<label class="ghost-btn wide qr-file-btn" for="b50QrFile">读取二维码图片' +
+            '<input id="b50QrFile" type="file" accept="image/*" hidden>' +
+          '</label>' +
+          '<p class="form-hint">也可以把二维码截图直接粘贴到文本框；图片只在本机浏览器解析，不上传。</p>' +
           '<label class="field" id="b50InviteWrap" hidden>' +
             '<span class="field-label">邀请码（测试服需要时填写）</span>' +
             '<input id="b50Invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="向分享链接的人要">' +
@@ -2188,6 +2236,46 @@
     var inviteWrap = page.querySelector('#b50InviteWrap');
     var inviteEl = page.querySelector('#b50Invite');
     var progressEl = page.querySelector('#b50BindProgress');
+    var fileInput = page.querySelector('#b50QrFile');
+
+    function useQrFile(file) {
+      if (!file) return;
+      errorEl.textContent = '';
+      showToast('正在读取二维码图片…');
+      decodeQrImageFile(file).then(function (code) {
+        if (!pageAlive(page)) return;
+        qrEl.value = code;
+        errorEl.textContent = '';
+        showToast('已读取二维码，请点击绑定');
+        qrEl.focus();
+      }).catch(function (err) {
+        if (!pageAlive(page)) return;
+        errorEl.textContent = '读取二维码图片失败：' + ((err && err.message) || err);
+      });
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        useQrFile(file);
+        fileInput.value = '';
+      });
+    }
+    form.addEventListener('paste', function (event) {
+      var items = event.clipboardData && event.clipboardData.items;
+      if (!items) return;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.indexOf('image/') === 0) {
+          var file = items[i].getAsFile();
+          if (file) {
+            event.preventDefault();
+            useQrFile(file);
+            return;
+          }
+        }
+      }
+    });
+
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
     }).catch(function () {});

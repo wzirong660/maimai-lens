@@ -8,7 +8,7 @@
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
 - 生成多链：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；把目标拆成 5 个左右配置，每个配置一条链，全部以目标收尾；表格显示匹配到的目标配置段和局部相似度；可复制/导出 `.md`，也可生成一张**树状图 PNG**（目标为根、配置为分支，节点按“靠近目标程度 × 局部相似度”放大）。无分段索引时退回旧版整谱单链（结果上方有说明）。
-- B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。首次绑定会保存长期只读凭据；页面显示「完整同步」与「自动更新」时间，自动更新后 PC / FC / FS 仍标注为最近一次完整扫码。
+- B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 文本、机台/微信链接（`.../qrcode/req/MAID...` 自动转 `SGWCMAID`）、上传二维码图片或直接粘贴二维码截图（本地 jsQR 解析）；按单曲 rating 降序、点击行跳转对应谱面详情。首次绑定会保存长期只读凭据；页面显示「完整同步」与「自动更新」时间，自动更新后 PC / FC / FS 仍标注为最近一次完整扫码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
 - 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
@@ -80,7 +80,7 @@ python3 web/api_server.py 8765
 
 - 进入时间：页面每次进入 `#/b50` 都 `GET /api/b50`。
 - 有绑定数据：显示 Rating / B35 / B15 三张评分卡片，以及 B35、B15 两张表。列包括曲名、难度、定数、达成率、DX 分、单曲 rating，并按 `dx_rating` 降序排序（前端再次排序）。
-- 未绑定（404 JSON）：显示二维码输入框；粘贴以 `SGWCMAID` 开头的文本后 `POST /api/b50`，成功后直接用返回数据刷新页面。二维码通常几分钟过期。
+- 未绑定（404 JSON）：显示二维码输入框；粘贴 `SGWCMAID` 文本、机台链接或二维码图片后 `POST /api/b50`，成功后直接用返回数据刷新页面。标准文本、`MAID...` 文本和 `/qrcode/req/MAID...` 链接都会在服务端归一化；二维码图片只在本地浏览器解析。二维码通常几分钟过期。
 - 绑定失败：把后端返回的 `error` 字符串原样显示在表单错误区，同时保留输入内容。
 - 点击 B50 行：用 `title + level_index + level_value` 在 `charts.json` 里匹配谱面。标题比较会做 NFKC（全半角归一）、大小写折叠，并去掉末尾 `[DX]`/`[SD]`；`ReMASTER` 与 `Re:MASTER` 视为同一难度。匹配成功后跳到 `#/chart/<行号>` 详情页；找不到时提示 **「不在谱面库」**。
 - 纯静态托管（GitHub Pages 等）：`/api/b50` 会 404（可能是 HTML），页面显示 **「B50 需要本地服务」**，不影响谱面库和链路功能。
@@ -134,6 +134,7 @@ web/
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
 ├── poster.js               # 能力页一键海报：Canvas 2D 绘制导出 PNG
 ├── chaintree.js            # 多链训练树图：Canvas 2D 绘制导出 PNG
+├── vendor/jsqr.js          # 本地上传二维码图片解码（Apache-2.0，附 LICENSE）
 ├── manifest.webmanifest    # PWA manifest，应用名「舞萌链路」
 ├── sw.js                   # service worker：预缓存 + 离线导航，明确绕过 /api/*
 ├── api_server.py           # 现成本地服务：静态托管 + /api/b50 /analysis /ability /breakdown /focus
@@ -171,7 +172,7 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 1. 精简字段并生成 `web/data/charts.json`（`vector` 保留 3 位小数，`fine_tags` 只保留 ≥0.01 的项），同时写出 `web/data/charts.json.gz`（预压缩副本，避免 api_server 读到旧压缩数据）。
 2. 从 `taxonomy.py` 导出 `VECTOR_NAMES`、`VECTOR_WEIGHTS`、`FINE_TAG_NAMES`、`FINE_GROUP_BY_TAG` 等到 `web/data/taxonomy.js`。
-3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/chaintree/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
+3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/chaintree/vendor-jsqr/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
 
 图标已经提交，只有想改设计时才需要 `python3 make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
 
@@ -232,6 +233,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 ## 测试与验证
 
 - `python3 -m unittest tests.test_multichain`: 用合成 38 维分段数据验证配置聚类、候选匹配和“每条链以目标收尾”；需要 web 依赖中的 numpy。
+- `python3 -m unittest tests.test_qr_normalize`: 验证 SGWCMAID 文本、WeChat 链接、MAID 文本和空白字符的归一化。
 
 在项目根目录：
 
@@ -271,7 +273,7 @@ base: http://127.0.0.1:8765
 GET 200: rating=<账号当前 Rating> b35=35 b15=15 b35_rating=<B35 合计> b15_rating=<B15 合计>
 PASS all 50 B50 scores match charts.json
 PASS fabricated score reports no match
-PASS POST /api/b50 route reached; raw 400 error: 二维码应以 SGWCMAID 开头
+PASS POST /api/b50 route reached; raw 400 error: 无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）
 NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatically.
 ```
 
@@ -280,7 +282,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 额外做过的验证：
 
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
-- `node --check` 检查了 `app.js`、`chaintree.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
+- `node --check` 检查了 `app.js`、`chaintree.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。

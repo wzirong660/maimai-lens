@@ -233,6 +233,10 @@ body.access-gated .topnav {
   margin-top: 26px;
 }
 
+.qr-file-btn {
+  cursor: pointer;
+}
+
 .home-actions .primary-btn {
   min-height: 46px;
   padding: 0 20px;
