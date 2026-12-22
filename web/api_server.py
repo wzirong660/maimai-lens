@@ -39,6 +39,7 @@ except ValueError:
 
 _bind_lock = threading.Lock()
 _session_lock = threading.Lock()
+_cache_lock = threading.Lock()
 _CACHE = {}
 
 
@@ -86,17 +87,21 @@ def _uid_from_cookie(handler) -> str | None:
 
 def _rows():
     if "rows" not in _CACHE:
-        from maimai_lens import b50
-        _CACHE["rows"] = b50.load_features()
+        with _cache_lock:
+            if "rows" not in _CACHE:
+                from maimai_lens import b50
+                _CACHE["rows"] = b50.load_features()
     return _CACHE["rows"]
 
 
 def _chart_stats():
     if "stats" not in _CACHE:
-        try:
-            _CACHE["stats"] = json.loads((DATA_DIR / "chart_stats.json").read_text(encoding="utf-8"))["charts"]
-        except Exception:
-            _CACHE["stats"] = None
+        with _cache_lock:
+            if "stats" not in _CACHE:
+                try:
+                    _CACHE["stats"] = json.loads((DATA_DIR / "chart_stats.json").read_text(encoding="utf-8"))["charts"]
+                except Exception:
+                    _CACHE["stats"] = None
     return _CACHE["stats"]
 
 
@@ -386,6 +391,14 @@ def _api_analysis(qs, uid=None):
     }
 
 
+class LensHTTPServer(ThreadingHTTPServer):
+    # The stdlib default listen backlog is 5. A burst of page loads from a
+    # handful of friends can overflow it and show up as "connection reset by
+    # peer" on the client. macOS allows up to 128.
+    request_queue_size = 128
+    allow_reuse_address = True
+
+
 def _auto_refresh_loop():
     if AUTO_REFRESH_MINUTES <= 0:
         return
@@ -426,4 +439,4 @@ if __name__ == "__main__":
     print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
     if AUTO_REFRESH_MINUTES > 0:
         threading.Thread(target=_auto_refresh_loop, name="arcade-auto-refresh", daemon=True).start()
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
+    LensHTTPServer((host, port), Handler).serve_forever()
