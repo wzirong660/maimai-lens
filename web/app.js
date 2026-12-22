@@ -12,6 +12,11 @@
   var b50Lib = window.MaimaiB50 || null;
   var b50Matcher = null;
   var b50RequestSeq = 0;
+  var analysisRequestSeq = 0;
+  var breakdownRequestSeq = 0;
+  var focusRequestSeq = 0;
+  var chartIdIndex = new Map();
+  var songDiffIndex = new Map();
   var renderedRoute = null;
   var homeScrollY = 0;
   var searchTimer = null;
@@ -30,7 +35,8 @@
 
   var state = {
     home: { query: '', difficulty: '', page: 0 },
-    pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 }
+    pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
+    analysis: { level: '14' }
   };
 
   function esc(value) {
@@ -192,6 +198,71 @@
     return value === null || value === undefined || value === '' ? '—' : String(value);
   }
 
+  function fetchJsonApi(url) {
+    return fetch(url, {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      return readApiJson(response).then(function (data) {
+        return { response: response, data: data };
+      });
+    });
+  }
+
+  function localServiceCardHtml() {
+    return '<div class="service-need-card">' +
+      '<p class="eyebrow">LOCAL SERVICE</p>' +
+      '<h2>需要本地服务</h2>' +
+      '<p class="muted">这个功能由本地 <code>api_server.py</code> 提供；' +
+        '纯静态托管（GitHub Pages 等）没有对应的 <code>/api/*</code> 接口。</p>' +
+      '<pre class="b50-command">python3 web/api_server.py 8765</pre>' +
+    '</div>';
+  }
+
+  function buildChartLookups() {
+    chartIdIndex = new Map();
+    songDiffIndex = new Map();
+    for (var i = 0; i < charts.length; i++) {
+      var chart = charts[i];
+      var id = String(chart.chart_id);
+      if (!chartIdIndex.has(id)) chartIdIndex.set(id, chart);
+      var diffKey = b50Lib ? b50Lib.normalizeDifficulty(chart.difficulty_name) :
+        String(chart.difficulty_name).toUpperCase();
+      var songKey = String(chart.song_id) + '|' + diffKey;
+      if (!songDiffIndex.has(songKey)) songDiffIndex.set(songKey, chart);
+    }
+  }
+
+  function chartFromApiRef(ref) {
+    if (!ref) return null;
+    if (ref.chart_id !== null && ref.chart_id !== undefined && ref.chart_id !== '') {
+      var byId = chartIdIndex.get(String(ref.chart_id));
+      if (byId) return byId;
+    }
+    var difficulty = ref.difficulty_name !== undefined ? ref.difficulty_name : ref.difficulty;
+    if (ref.song_id !== null && ref.song_id !== undefined && difficulty !== undefined) {
+      var diffKey = b50Lib ? b50Lib.normalizeDifficulty(difficulty) :
+        String(difficulty).toUpperCase();
+      var bySong = songDiffIndex.get(String(ref.song_id) + '|' + diffKey);
+      if (bySong) return bySong;
+    }
+    return null;
+  }
+
+  function chartFromRowElement(row) {
+    if (!row) return null;
+    return chartFromApiRef({
+      chart_id: row.getAttribute('data-chart-id'),
+      song_id: row.getAttribute('data-song-id'),
+      difficulty: row.getAttribute('data-difficulty')
+    });
+  }
+
+  function difficultyBadgeHtml(rawDifficulty) {
+    var name = b50Lib ? b50Lib.difficultyName(rawDifficulty) : String(rawDifficulty || '—');
+    return '<span class="badge diff-' + diffClass(name) + '">' + esc(name) + '</span>';
+  }
+
   function showToast(message) {
     toastEl.textContent = message;
     toastEl.classList.add('show');
@@ -206,6 +277,7 @@
     if (!raw) return { name: 'home' };
     var parts = raw.split('/');
     if (parts[0] === 'b50') return { name: 'b50' };
+    if (parts[0] === 'analysis') return { name: 'analysis' };
     if ((parts[0] === 'chart' || parts[0] === 'path') && /^\d+$/.test(parts[1] || '')) {
       return { name: parts[0], index: Number(parts[1]) };
     }
@@ -442,7 +514,22 @@
           '<div class="tag-bars">' + tagHtml + '</div>' +
         '</section>' +
         sameSongHtml +
+        '<section class="panel breakdown-panel" id="breakdownPanel">' +
+          '<div class="breakdown-head">' +
+            '<div>' +
+              '<h2 class="panel-title">拆歌</h2>' +
+              '<p class="breakdown-sub">分 8 段看 NPS / 峰值 / 标签，选择难点后可生成焦点链。</p>' +
+            '</div>' +
+            '<button type="button" class="primary-btn compact" id="breakdownBtn">拆歌（分段）</button>' +
+          '</div>' +
+          '<div id="breakdownResult" class="breakdown-result"></div>' +
+        '</section>' +
       '</article>';
+
+    var breakdownButton = document.getElementById('breakdownBtn');
+    if (breakdownButton) {
+      breakdownButton.addEventListener('click', function () { loadBreakdown(chart); });
+    }
   }
 
   // ---------------------------------------------------------------- path
@@ -763,7 +850,7 @@
     });
     lines.push('');
     lines.push('> 候选约束：' + result.tierLabel + '。相似度 = 0.85 × 加权余弦 + 0.15 × ' +
-      'active_tags Jaccard；强度惩罚与 step gap 规则均与 analysis/path.py 一致。');
+      'active_tags Jaccard；强度惩罚与 step gap 规则均与 maimai_lens/chain.py 一致。');
     lines.push('> 实际步长约束：' + fmtFixed(result.minGap, 2) + '–' + fmtFixed(result.maxGap, 2) +
       '；平均相似度（不含目标）：' + fmtFixed(result.averageSimilarity, 3) + '。');
     lines.push('');
@@ -796,6 +883,456 @@
     return lines.join('\n');
   }
 
+  // ---------------------------------------------------------- breakdown
+
+  function defaultFocusTags(segments) {
+    var best = new Map();
+    segments.forEach(function (seg, si) {
+      (seg.tags || []).forEach(function (tag, ti) {
+        if (!tag || !tag.tag) return;
+        var strength = Number(tag.strength) || 0;
+        var current = best.get(tag.tag);
+        if (!current) {
+          best.set(tag.tag, { tag: tag.tag, strength: strength, first: si * 100 + ti });
+        } else if (strength > current.strength) {
+          current.strength = strength;
+        }
+      });
+    });
+    var list = [];
+    best.forEach(function (entry) { list.push(entry); });
+    list.sort(function (a, b) {
+      if (b.strength !== a.strength) return b.strength - a.strength;
+      return a.first - b.first;
+    });
+    return list.slice(0, 3).map(function (entry) { return entry.tag; });
+  }
+
+  function segmentTableHtml(segments, selected) {
+    var rows = segments.map(function (seg) {
+      var chips = (seg.tags || []).map(function (tag) {
+        var on = selected.has(tag.tag);
+        return '<button type="button" class="segment-chip' + (on ? ' selected' : '') + '" ' +
+          'data-tag="' + esc(tag.tag) + '" aria-pressed="' + (on ? 'true' : 'false') + '" ' +
+          'title="strength ' + fmtFixed(tag.strength, 2) + '">' + esc(tag.tag) + '</button>';
+      }).join('');
+      return '<tr>' +
+        '<td class="seg-time">' + fmtFixed(seg.t0, 1) + '–' + fmtFixed(seg.t1, 1) + 's</td>' +
+        '<td class="seg-nps">' + fmtFixed(seg.nps, 2) + '</td>' +
+        '<td class="seg-peak">' + esc(dashValue(seg.peak)) + '</td>' +
+        '<td class="seg-tags"><div class="segment-tags">' +
+          (chips || '<span class="tag-empty">—</span>') +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    return '<div class="segment-table-wrap">' +
+      '<table class="segment-table">' +
+        '<thead><tr>' +
+          '<th>时间</th><th class="seg-nps">NPS</th><th class="seg-peak">峰值</th>' +
+          '<th>Top 标签</th>' +
+        '</tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+      '</table>' +
+    '</div>';
+  }
+
+  function focusChainHtml(chart, data) {
+    var steps = Array.isArray(data.steps) ? data.steps : [];
+    if (!steps.length) {
+      return '<p class="muted">没有生成有效焦点链，可调整已选标签或 floor / max_drop 后重试。</p>';
+    }
+    var rows = steps.map(function (step) {
+      var isTarget = String(step.chart_id) === String(chart.chart_id);
+      var ach = step.ach === null || step.ach === undefined ? null : fmtFixed(step.ach, 4) + '%';
+      var pc = step.pc === null || step.pc === undefined ? null : 'PC ' + step.pc;
+      var achPc = [ach, pc].filter(Boolean).join(' · ') || '—';
+      return '<tr class="focus-row' + (isTarget ? ' is-target' : '') + '" tabindex="0" role="link" ' +
+        'data-chart-id="' + esc(step.chart_id) + '" ' +
+        'data-song-id="' + esc(step.song_id) + '" ' +
+        'data-difficulty="' + esc(step.difficulty_name) + '">' +
+        '<td class="focus-title-cell"><span class="title-with-cover">' +
+          coverHtml(step.song_id, step.title, 'cover-sm') +
+          '<span class="focus-title-text">' +
+            '<span class="focus-title">' + esc(step.title) + '</span>' +
+            difficultyBadgeHtml(step.difficulty_name) +
+          '</span>' +
+        '</span></td>' +
+        '<td class="num">' + fmtFixed(step.level, 1) + '</td>' +
+        '<td class="num">' + fmtFixed(step.sim, 3) + '</td>' +
+        '<td class="num focus-ach">' + esc(achPc) + '</td>' +
+      '</tr>';
+    }).join('');
+    return '<div class="focus-result-head">' +
+        '<h3 class="focus-heading">焦点链</h3>' +
+        '<span class="analysis-count">' + steps.length + ' 步 · 从易到难</span>' +
+      '</div>' +
+      '<div class="focus-table-wrap">' +
+        '<table class="focus-table">' +
+          '<thead><tr>' +
+            '<th>谱名</th><th class="num">定数</th><th class="num">similarity</th>' +
+            '<th class="num">你的 ach/PC</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table>' +
+      '</div>' +
+      '<p class="table-hint">点击任意一行查看谱面详情。</p>';
+  }
+
+  function renderBreakdown(chart, data) {
+    var resultEl = document.getElementById('breakdownResult');
+    if (!resultEl) return;
+    var segments = Array.isArray(data.segments) ? data.segments : [];
+    if (!segments.length) {
+      resultEl.innerHTML = '<p class="muted">没有分段数据。</p>';
+      return;
+    }
+    var selected = new Set(defaultFocusTags(segments));
+    var selectedText = selected.size
+      ? '已选标签：' + Array.from(selected).join('、')
+      : '请至少选择一个标签';
+    var floorOptions = ['13.0', '13.5', '12.5'].map(function (v) {
+      return '<option value="' + v + '"' + (v === '13.0' ? ' selected' : '') + '>' + v + '</option>';
+    }).join('');
+    var maxDropOptions = ['0.6', '0.8', '1.0'].map(function (v) {
+      return '<option value="' + v + '"' + (v === '0.8' ? ' selected' : '') + '>' + v + '</option>';
+    }).join('');
+    resultEl.innerHTML =
+      '<p class="breakdown-summary">拆成 ' + segments.length +
+        ' 段 · 默认选中强度最高的 ' + selected.size + ' 个标签，可点选/取消。</p>' +
+      segmentTableHtml(segments, selected) +
+      '<div class="focus-controls">' +
+        '<p class="focus-selected" id="focusSelected">' + esc(selectedText) + '</p>' +
+        '<div class="focus-control-fields">' +
+          '<label class="field"><span class="field-label">floor</span>' +
+            '<select id="focusFloor">' + floorOptions + '</select></label>' +
+          '<label class="field"><span class="field-label">max_drop</span>' +
+            '<select id="focusMaxDrop">' + maxDropOptions + '</select></label>' +
+        '</div>' +
+        '<button type="button" class="primary-btn wide" id="focusBtn"' +
+          (selected.size === 0 ? ' disabled' : '') + '>按这些难点生成链</button>' +
+      '</div>' +
+      '<div id="focusResult" class="focus-result"></div>';
+
+    var focusBtn = resultEl.querySelector('#focusBtn');
+    var focusSelected = resultEl.querySelector('#focusSelected');
+    var focusResult = resultEl.querySelector('#focusResult');
+    var floorSelect = resultEl.querySelector('#focusFloor');
+    var maxDropSelect = resultEl.querySelector('#focusMaxDrop');
+
+    function clearFocusResult() {
+      focusRequestSeq++;
+      if (focusResult) focusResult.innerHTML = '';
+    }
+
+    function syncSelectionUi() {
+      var chips = resultEl.querySelectorAll('.segment-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var on = selected.has(chips[i].getAttribute('data-tag'));
+        chips[i].classList.toggle('selected', on);
+        chips[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      if (focusSelected) {
+        focusSelected.textContent = selected.size
+          ? '已选标签：' + Array.from(selected).join('、')
+          : '请至少选择一个标签';
+      }
+      if (focusBtn) focusBtn.disabled = selected.size === 0;
+    }
+
+    resultEl.onclick = function (event) {
+      var chip = event.target.closest('.segment-chip');
+      if (chip) {
+        var tag = chip.getAttribute('data-tag');
+        if (selected.has(tag)) selected.delete(tag);
+        else selected.add(tag);
+        syncSelectionUi();
+        clearFocusResult();
+        return;
+      }
+      var row = event.target.closest('tr.focus-row');
+      if (row) {
+        var chartForRow = chartFromRowElement(row);
+        if (!chartForRow) {
+          showToast('不在谱面库');
+          return;
+        }
+        location.hash = chartLink(chartForRow.index);
+      }
+    };
+    resultEl.onkeydown = function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      var row = event.target.closest('tr.focus-row');
+      if (!row) return;
+      event.preventDefault();
+      var chartForRow = chartFromRowElement(row);
+      if (!chartForRow) {
+        showToast('不在谱面库');
+        return;
+      }
+      location.hash = chartLink(chartForRow.index);
+    };
+    if (focusBtn) {
+      focusBtn.addEventListener('click', function () {
+        requestFocus(chart, resultEl, selected);
+      });
+    }
+    [floorSelect, maxDropSelect].forEach(function (select) {
+      if (select) select.addEventListener('change', clearFocusResult);
+    });
+  }
+
+  function requestFocus(chart, resultEl, selected) {
+    var focusResult = resultEl.querySelector('#focusResult');
+    var floorSelect = resultEl.querySelector('#focusFloor');
+    var maxDropSelect = resultEl.querySelector('#focusMaxDrop');
+    if (!focusResult || !floorSelect || !maxDropSelect || selected.size === 0) return;
+    var seq = ++focusRequestSeq;
+    focusResult.innerHTML =
+      '<div class="loading-inline"><span class="spinner"></span>正在生成焦点链…</div>';
+    var url = '/api/focus?query=' + encodeURIComponent(chart.song_id) +
+      '&difficulty=' + encodeURIComponent(chart.difficulty_name) +
+      '&focus_tags=' + encodeURIComponent(Array.from(selected).join(',')) +
+      '&floor=' + encodeURIComponent(floorSelect.value) +
+      '&max_drop=' + encodeURIComponent(maxDropSelect.value) +
+      '&min_focus=0.3&beta=0.3&max_steps=12';
+    fetchJsonApi(url).then(function (result) {
+      if (!pageAlive(focusResult) || seq !== focusRequestSeq) return;
+      var response = result.response;
+      var data = result.data;
+      if (response.ok && data && data.ok === true) {
+        focusResult.innerHTML = focusChainHtml(chart, data);
+        return;
+      }
+      if (data && data.ok === false) {
+        focusResult.innerHTML = apiErrorCardHtml(data.error || ('HTTP ' + response.status));
+        return;
+      }
+      focusResult.innerHTML = localServiceCardHtml();
+    }).catch(function () {
+      if (!pageAlive(focusResult) || seq !== focusRequestSeq) return;
+      focusResult.innerHTML = localServiceCardHtml();
+    });
+  }
+
+  function loadBreakdown(chart) {
+    var button = document.getElementById('breakdownBtn');
+    var resultEl = document.getElementById('breakdownResult');
+    if (!resultEl) return;
+    var seq = ++breakdownRequestSeq;
+    focusRequestSeq++;
+    if (button) {
+      button.disabled = true;
+      button.textContent = '拆歌中…';
+    }
+    resultEl.innerHTML =
+      '<div class="loading-inline"><span class="spinner"></span>正在拆歌…</div>';
+    var url = '/api/breakdown?query=' + encodeURIComponent(chart.song_id) +
+      '&difficulty=' + encodeURIComponent(chart.difficulty_name) + '&segments=8';
+    fetchJsonApi(url).then(function (result) {
+      if (!pageAlive(resultEl) || seq !== breakdownRequestSeq) return;
+      var response = result.response;
+      var data = result.data;
+      if (response.ok && data && data.ok === true) {
+        renderBreakdown(chart, data);
+      } else if (data && data.ok === false) {
+        resultEl.innerHTML = apiErrorCardHtml(data.error || ('HTTP ' + response.status));
+      } else {
+        resultEl.innerHTML = localServiceCardHtml();
+      }
+      if (pageAlive(button)) {
+        button.disabled = false;
+        button.textContent = '拆歌（分段）';
+      }
+    }).catch(function () {
+      if (!pageAlive(resultEl) || seq !== breakdownRequestSeq) return;
+      resultEl.innerHTML = localServiceCardHtml();
+      if (pageAlive(button)) {
+        button.disabled = false;
+        button.textContent = '拆歌（分段）';
+      }
+    });
+  }
+
+  // ------------------------------------------------------------- analysis
+
+  function apiErrorCardHtml(message) {
+    return '<div class="service-need-card">' +
+      '<h2>读取失败</h2>' +
+      '<p class="b50-notice error">' + esc(message) + '</p>' +
+    '</div>';
+  }
+
+  function analysisTagStatsHtml(list, emptyText) {
+    if (!list || !list.length) return '<p class="muted">' + esc(emptyText) + '</p>';
+    return '<div class="tag-stat-list">' + list.map(function (item) {
+      return '<div class="tag-stat-row">' +
+        '<span class="tag-stat-name">' + esc(item.tag) + '</span>' +
+        '<span class="tag-stat-avg">avg ' + fmtFixed(item.avg, 2) + '%</span>' +
+        '<span class="tag-stat-weight">weight ' + fmtFixed(item.weight, 1) + '</span>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function analysisStuckRowHtml(row) {
+    var chart = chartFromApiRef({
+      chart_id: row.chart_id,
+      song_id: row.song_id,
+      difficulty: row.difficulty
+    });
+    var coverId = chart ? chart.song_id : row.song_id;
+    var achText = row.ach === null || row.ach === undefined ? '—' :
+      fmtFixed(row.ach, 4) + '%';
+    var relText = row.rel_ach === null || row.rel_ach === undefined ? '—' :
+      signedFixed(row.rel_ach, 2);
+    var relClass = Number(row.rel_ach) < 0 ? ' negative' : '';
+    return '<button type="button" class="stuck-row" ' +
+      'data-chart-id="' + esc(row.chart_id) + '" ' +
+      'data-song-id="' + esc(row.song_id) + '" ' +
+      'data-difficulty="' + esc(row.difficulty) + '">' +
+      coverHtml(coverId, row.title, 'cover-list') +
+      '<span class="stuck-main">' +
+        '<span class="stuck-title">' + esc(row.title) + '</span>' +
+        '<span class="stuck-meta">' +
+          difficultyBadgeHtml(row.difficulty) +
+          '<span class="stuck-level">' + fmtFixed(row.level, 1) + '</span>' +
+        '</span>' +
+        '<span class="stuck-metrics">' +
+          '<span class="stuck-metric">达成 <b>' + esc(achText) + '</b></span>' +
+          '<span class="stuck-metric' + relClass + '">rel_ach <b>' + esc(relText) + '</b></span>' +
+          '<span class="stuck-metric">PC <b>' + esc(dashValue(row.pc)) + '</b></span>' +
+        '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function analysisHtml(data) {
+    var quadrantDefs = [
+      ['真卡点', 'quadrant-true', '低达成 · 高PC'],
+      ['没练', 'quadrant-nopractice', '低达成 · 低PC'],
+      ['强项', 'quadrant-strong', '高达成 · 低PC'],
+      ['已掌握', 'quadrant-mastered', '高达成 · 高PC']
+    ];
+    var quadrants = data.quadrants || {};
+    var quadrantHtml = quadrantDefs.map(function (def) {
+      return '<div class="quadrant-card ' + def[1] + '">' +
+        '<span class="quadrant-label">' + def[0] + '</span>' +
+        '<b class="quadrant-value">' + esc(dashValue(quadrants[def[0]])) + '</b>' +
+        '<span class="quadrant-sub">' + def[2] + '</span>' +
+      '</div>';
+    }).join('');
+    var strongList = Array.isArray(data.strong) ? data.strong.slice().sort(function (a, b) {
+      return Number(b.avg) - Number(a.avg);
+    }) : [];
+    var stuck = Array.isArray(data.stuck) ? data.stuck.slice(0, 20) : [];
+    var stuckHtml = stuck.length
+      ? stuck.map(analysisStuckRowHtml).join('')
+      : '<p class="muted">当前没有真卡点。</p>';
+    return '<p class="analysis-summary">基于 ' + esc(dashValue(data.count)) +
+        ' 条成绩记录 · 定数下限 ' + fmtFixed(data.level_min, 1) + '</p>' +
+      '<div class="quadrant-grid">' + quadrantHtml + '</div>' +
+      '<div class="analysis-columns">' +
+        '<section class="panel analysis-panel">' +
+          '<div class="analysis-section-head">' +
+            '<h2 class="section-title">弱项标签</h2>' +
+            '<span class="analysis-count">avg 越低越弱</span>' +
+          '</div>' +
+          analysisTagStatsHtml(data.weak, '暂无弱项标签数据。') +
+        '</section>' +
+        '<section class="panel analysis-panel">' +
+          '<div class="analysis-section-head">' +
+            '<h2 class="section-title">强项</h2>' +
+            '<span class="analysis-count">avg 越高越强</span>' +
+          '</div>' +
+          analysisTagStatsHtml(strongList, '暂无强项标签数据。') +
+        '</section>' +
+      '</div>' +
+      '<section class="panel analysis-panel">' +
+        '<div class="analysis-section-head">' +
+          '<h2 class="section-title">真卡点 Top 20</h2>' +
+          '<span class="analysis-count">共 ' + esc(dashValue(quadrants['真卡点'])) +
+            ' 个 · 展示 ' + stuck.length + ' 行</span>' +
+        '</div>' +
+        '<div class="stuck-list">' + stuckHtml + '</div>' +
+      '</section>';
+  }
+
+  function handleAnalysisGet(body, result) {
+    var response = result.response;
+    var data = result.data;
+    if (response.ok && data && data.ok === true) {
+      body.innerHTML = analysisHtml(data);
+      return;
+    }
+    if (data && data.ok === false) {
+      body.innerHTML = apiErrorCardHtml(data.error || ('HTTP ' + response.status));
+      return;
+    }
+    body.innerHTML = localServiceCardHtml();
+  }
+
+  function loadAnalysis(page) {
+    if (!pageAlive(page)) return;
+    var body = page.querySelector('#analysisBody');
+    if (!body) return;
+    var seq = ++analysisRequestSeq;
+    body.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在读取分析…</div>';
+    var level = state.analysis.level;
+    fetchJsonApi('/api/analysis?level_min=' + encodeURIComponent(level))
+      .then(function (result) {
+        if (!pageAlive(page) || seq !== analysisRequestSeq) return;
+        handleAnalysisGet(body, result);
+      })
+      .catch(function () {
+        if (!pageAlive(page) || seq !== analysisRequestSeq) return;
+        body.innerHTML = localServiceCardHtml();
+      });
+  }
+
+  function renderAnalysis() {
+    setTitle('分析');
+    var levels = [['13', '13.0'], ['13.5', '13.5'], ['14', '14.0'], ['14.4', '14.4']];
+    var options = levels.map(function (item) {
+      return '<option value="' + item[0] + '"' +
+        (state.analysis.level === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
+    }).join('');
+    appEl.innerHTML =
+      '<section class="analysis-page" id="analysisPage">' +
+        '<header class="analysis-head">' +
+          '<p class="eyebrow">PLAYER LENS</p>' +
+          '<div class="analysis-head-row">' +
+            '<div>' +
+              '<h1 class="analysis-title">分析</h1>' +
+              '<p class="analysis-sub">用 B50 / PC 记录找出真正的卡点、没练和强项。</p>' +
+            '</div>' +
+            '<label class="analysis-level">' +
+              '<span class="field-label">定数下限</span>' +
+              '<select id="analysisLevel">' + options + '</select>' +
+            '</label>' +
+          '</div>' +
+        '</header>' +
+        '<div id="analysisBody" class="analysis-body"></div>' +
+      '</section>';
+
+    var page = document.getElementById('analysisPage');
+    var select = page.querySelector('#analysisLevel');
+    var body = page.querySelector('#analysisBody');
+    select.addEventListener('change', function () {
+      state.analysis.level = select.value;
+      loadAnalysis(page);
+    });
+    body.addEventListener('click', function (event) {
+      var row = event.target.closest('button.stuck-row');
+      if (!row) return;
+      var chart = chartFromRowElement(row);
+      if (!chart) {
+        showToast('不在谱面库');
+        return;
+      }
+      location.hash = chartLink(chart.index);
+    });
+    loadAnalysis(page);
+  }
+
   // ---------------------------------------------------------------- B50
 
   function pageAlive(page) {
@@ -822,7 +1359,7 @@
           '纯静态托管（GitHub Pages 等）没有 <code>/api/b50</code>，因此无法读取 B50。</p>' +
         (detail ? '<p class="b50-notice error">' + esc(detail) + '</p>' : '') +
         '<p class="muted">启动示例：</p>' +
-        '<pre class="b50-command">python3 pwa/api_server.py 8765</pre>' +
+        '<pre class="b50-command">python3 web/api_server.py 8765</pre>' +
         '<div class="b50-state-actions">' +
           '<button type="button" class="ghost-btn" id="b50Retry">重新检测</button>' +
           '<a class="ghost-btn" href="#/">返回谱面库</a>' +
@@ -1110,7 +1647,8 @@
 
   function updateNav(route) {
     var items = document.querySelectorAll('.topnav a[data-nav]');
-    var activeName = route.name === 'b50' ? 'b50' : 'charts';
+    var activeName = route.name === 'b50' ? 'b50' :
+      (route.name === 'analysis' ? 'analysis' : 'charts');
     for (var i = 0; i < items.length; i++) {
       var active = items[i].getAttribute('data-nav') === activeName;
       items[i].classList.toggle('active', active);
@@ -1133,6 +1671,8 @@
       renderHome();
     } else if (next.name === 'b50') {
       renderB50();
+    } else if (next.name === 'analysis') {
+      renderAnalysis();
     } else {
       var chart = charts[next.index];
       if (!chart) renderNotFound();
@@ -1182,7 +1722,7 @@
         '<h2>加载失败</h2>' +
         '<p>' + esc(message) + '</p>' +
         '<p class="muted">请通过本地 HTTP 服务器或 HTTPS 打开，例如：</p>' +
-        '<pre>python3 -m http.server 8080 -d pwa</pre>' +
+        '<pre>python3 -m http.server 8080 -d web</pre>' +
       '</div>';
     setTitle('加载失败');
   }
@@ -1200,6 +1740,7 @@
     }).then(function (rows) {
       charts = engine.decodeCharts(rows);
       b50Matcher = b50Lib.createMatcher(charts);
+      buildChartLookups();
       return fetch('./data/aliases.json').then(function (r) {
         return r.ok ? r.json() : {};
       }).catch(function () { return {}; });

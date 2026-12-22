@@ -10,6 +10,43 @@ def sim(a, b, weights):
     return P.SIM_COS_WEIGHT * P.weighted_cosine(a["vector"], b["vector"], weights) + P.SIM_JACCARD_WEIGHT * P.jaccard(a["active_tags"], b["active_tags"])
 
 
+def greedy_chain(target, rows, floor=13.0, max_drop=1.0, max_steps=12,
+                 focus=None, min_focus=0.35, focus_beta=0.3, weights=None):
+    """Greedy nearest-neighbour chain (hard -> easy). Returns list of row dicts."""
+    if weights is None:
+        weights = [0.0 if n in P.SUPPRESS_TAGS else P.VECTOR_WEIGHTS[n] for n in P.VECTOR_NAMES]
+    used = {target["chart_id"]}
+    chain = [target]
+    cur = target
+    while len(chain) < max_steps:
+        cands = [r for r in rows
+                 if r["chart_id"] not in used
+                 and r["level_num"] >= floor
+                 and cur["level_num"] - 1e-9 > r["level_num"] >= cur["level_num"] - max_drop]
+        if not cands:
+            break
+        if focus:
+            cands = [r for r in cands
+                     if sum(r["fine_tags"].get(t, 0.0) for t in focus) / len(focus) >= min_focus]
+            if not cands:
+                break
+            best = max(cands, key=lambda r: sim(cur, r, weights)
+                       + focus_beta * (sum(r["fine_tags"].get(t, 0.0) for t in focus) / len(focus)))
+        else:
+            best = max(cands, key=lambda r: sim(cur, r, weights))
+        if sim(cur, best, weights) < 0.55:
+            break
+        used.add(best["chart_id"])
+        chain.append(best)
+        cur = best
+    chain.reverse()
+    for r in chain:
+        r["_sim"] = sim(target, r, weights)
+        if focus:
+            r["_weak"] = sum(r["fine_tags"].get(t, 0.0) for t in focus) / len(focus)
+    return chain
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--query", required=True)

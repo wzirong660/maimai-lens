@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0d1018">
-  <meta name="description" content="舞萌链路：离线可用的 maimai 谱面分析与训练链路生成工具；配合本地服务可读取 B50。">
+  <meta name="description" content="舞萌链路：离线可用的 maimai 谱面分析、训练链路、拆歌与焦点链工具；配合本地服务可读取 B50 与分析。">
   <meta name="format-detection" content="telephone=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -23,6 +23,7 @@
     <nav class="topnav" aria-label="主导航">
       <a href="#/" data-nav="charts" aria-current="page">谱面</a>
       <a href="#/b50" data-nav="b50">B50</a>
+      <a href="#/analysis" data-nav="analysis">分析</a>
     </nav>
     <span class="offline-badge" id="offlineBadge">纯本地</span>
   </header>
@@ -35,8 +36,8 @@
   </main>
 
   <footer class="footer">
-    <p>谱面数据来自本地 analysis/features.jsonl · 谱面与音乐版权归 SEGA 所有</p>
-    <p>谱面分析完全静态；B50 仅在配合本地 api_server.py 时可用，仅供个人学习研究。</p>
+    <p>谱面数据来自本地 data/features.jsonl · 谱面与音乐版权归 SEGA 所有</p>
+    <p>谱面库与训练链路可离线；B50、分析、拆歌与焦点链需本地 api_server.py。仅供个人学习研究。</p>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

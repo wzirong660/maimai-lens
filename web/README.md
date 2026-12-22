@@ -1,43 +1,53 @@
 # 舞萌链路 PWA
 
-把「maimai 谱面分析 + 训练链路 + 本地 B50 + 曲绘」做成了移动端可用的 PWA。**谱面分析与链路部分纯静态，代码/字体/图标不依赖第三方 CDN**（曲绘是可选的第三方外链，失败自动回退到本地占位），下载整包后可在 iPhone 上离线使用；B50 页需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
+把「maimai 谱面分析 + 训练链路 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与训练链路可离线使用**；B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
 
 - 首页：曲名 / song_id / chart_id 子串搜索，难度筛选，7095 张谱面分页列表。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
 - 生成链路：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；输出路径表、每步 common/缺失 tags、相似度、Δ定数；可复制文本或导出 `.md`。
 - B50：通过同服务的 `/api/b50` 读取最近一次绑定的 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。
-- 曲绘：首页结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；先试 diving-fish，再试 lxns，失败显示本地 CSS 渐变 + 曲名首字占位。外链不进入 SW 离线缓存。
-- 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50 永远读取实时数据；曲绘断网时自然走占位。
-- 算法：复刻 `analysis/path.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
+- 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
+- 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
+- 曲绘：首页结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
+- 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/拆歌/焦点链永远读取实时数据；外链曲绘断网时自然走占位。
+- 算法：复刻 `maimai_lens/chain.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
 
 ## 本地预览
 
 ### 只预览谱面分析与训练链路（纯静态）
 
-在项目根目录（`舞萌/`）执行：
+在项目根目录（`maimai-lens/`）执行：
 
 ```bash
-python3 -m http.server 8080 -d pwa
+python3 -m http.server 8080 -d web
 # 浏览器打开 http://localhost:8080
 ```
 
-注意：直接双击 `index.html` 以 `file://` 打开时，浏览器会阻止 `fetch('./data/charts.json')`，因此必须通过 HTTP/HTTPS 访问。也可以在 `pwa/` 目录内运行 `python3 -m http.server 8080`，效果相同。
+注意：直接双击 `index.html` 以 `file://` 打开时，浏览器会阻止 `fetch('./data/charts.json')`，因此必须通过 HTTP/HTTPS 访问。也可以在 `web/` 目录内运行 `python3 -m http.server 8080`，效果相同。
 
-这种纯静态预览下打开 B50 页会显示 **「B50 需要本地服务」**，这是预期行为。`python3 -m http.server` 不会自动压缩；`api_server.py` 会在客户端支持 gzip 时直接返回预压缩的 `data/charts.json.gz`。
+这种纯静态预览下打开 B50 页会显示 **「B50 需要本地服务」**，打开分析页/点击拆歌会显示 **「需要本地服务」**，这是预期行为。`python3 -m http.server` 不会自动压缩；`api_server.py` 会在客户端支持 gzip 时直接返回预压缩的 `data/charts.json.gz`。
 
-### 启用 B50（本地服务）
+### 启用本地服务（B50 / 分析 / 拆歌 / 焦点链）
 
-B50 接口由现成的 `pwa/api_server.py` 提供，它同时托管 `pwa/` 静态文件：
+上述接口由现成的 `web/api_server.py` 提供，它同时托管 `web/` 静态文件：
 
 ```bash
 cd /path/to/maimai-lens
-python3 pwa/api_server.py 8765
+python3 web/api_server.py 8765
 # 浏览器打开 http://127.0.0.1:8765/
 ```
 
-- 登录凭证由后端保存于 `analysis/b50_credentials.json`（后端会 chmod 600）；前端不保存凭证，也不缓存 B50 响应。
+- 登录凭证由后端保存于 `data/b50_credentials.json`（后端会 chmod 600）；前端不保存凭证，也不缓存 B50 响应。
 - 如果从未绑定，GET 会返回 404，页面显示二维码输入框；二维码文本只在同源 POST 给本地服务。
-- 详细 API 行为见下方「B50 功能」。
+- 同一个服务还提供 `/api/analysis`、`/api/breakdown`、`/api/focus`；前端不缓存这些响应。
+- 详细 API 行为见下方「B50 功能」和「分析 / 拆歌 / 焦点链」。
+
+## 分析 / 拆歌 / 焦点链
+
+- 分析页 `#/analysis`：`GET /api/analysis?level_min=14`；下拉可切换 13.0 / 13.5 / 14.0 / 14.4。展示四象限、弱项标签（avg + weight）、强项标签和真卡点 Top 20。点击卡点行按 `chart_id` 或 `song_id + 难度` 找到 `charts.json` 行号并跳到详情。
+- 详情页底部「拆歌（分段）」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
+- 「按这些难点生成链」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
+- 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、训练链路和 B50 降级页。
 
 ## B50 功能
 
@@ -47,16 +57,16 @@ python3 pwa/api_server.py 8765
 - 绑定失败：把后端返回的 `error` 字符串原样显示在表单错误区，同时保留输入内容。
 - 点击 B50 行：用 `title + level_index + level_value` 在 `charts.json` 里匹配谱面。标题比较会做 NFKC（全半角归一）、大小写折叠，并去掉末尾 `[DX]`/`[SD]`；`ReMASTER` 与 `Re:MASTER` 视为同一难度。匹配成功后跳到 `#/chart/<行号>` 详情页；找不到时提示 **「不在谱面库」**。
 - 纯静态托管（GitHub Pages 等）：`/api/b50` 会 404（可能是 HTML），页面显示 **「B50 需要本地服务」**，不影响谱面库和链路功能。
-- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `analysis/b50_credentials.json` 或由后端未来补充接口。
+- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/b50_credentials.json` 或由后端未来补充接口。
 
 ## 曲绘
 
-- 来源顺序：`https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。
-- 位置：首页结果列表 40px；详情页 180px；链路表和步骤卡 36px；B50 每行 36px。
+- 来源顺序：本地 `web/covers/{song_id}.webp` → `https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。
+- 位置：首页结果列表 40px；详情页 180px；链路表和步骤卡 36px；B50 每行 36px；分析卡点行和焦点链行也使用小图。
 - B50 行优先使用标题 + 难度 + 定数匹配到的 charts `song_id` 请求曲绘（当前 50 首 B50 全部匹配成功），匹配不到时退回 API 返回的 score `id`。
-- 所有曲绘 `<img>` 使用 `loading="lazy"`、`referrerpolicy="no-referrer"`；`onerror` 里依次切换下一级源，两级都失败后隐藏图片并显示占位，不留破图。
-- 曲绘是跨域外链：Service Worker 对跨域请求直接放行，不预缓存、不做 runtime cache；离线或断网时自然失败并显示占位。曲绘首次加载需要联网，不随包发布。
-- 第三方曲绘的可访问性会变化（当前抽样里也有一部分 song_id 两个源都没有图）；占位始终可用。
+- 所有曲绘 `<img>` 使用 `loading="lazy"`、`referrerpolicy="no-referrer"`；`onerror` 里依次切换下一级源，全部失败后隐藏图片并显示占位，不留破图。
+- 本地 `covers/` 命中时是同源资源，由 Service Worker 按现有运行时逻辑缓存；未命中时才跨域请求外链，SW 对跨域请求直接放行、不预缓存、不做 runtime cache。离线且本地未命中时显示占位。
+- 本地 `covers/` 是数据生成物（当前约 1743 个 webp），不属于 SW 的预缓存版本哈希；第三方源的可访问性会变化，占位始终可用。
 
 ## 添加到 iPhone 主屏幕
 
@@ -67,7 +77,7 @@ Service worker / 离线缓存需要 **HTTPS**（`localhost` 是浏览器唯一�
 ```bash
 # 终端 1
 cd /path/to/maimai-lens
-python3 -m http.server 8080 -d pwa
+python3 -m http.server 8080 -d web
 
 # 终端 2（需要安装 cloudflared：brew install cloudflared）
 cloudflared tunnel --url http://localhost:8080
@@ -79,37 +89,39 @@ cloudflared tunnel --url http://localhost:8080
 2. 名称会取 manifest 的 `short_name`：**舞萌链路**。
 3. 首次联网打开完成后，可开飞行模式验证离线；或直接从主屏幕图标启动。
 
-quick tunnel 的 URL 每次重启都会变化，适合临时自用；长期使用建议任意静态托管（Cloudflare Pages / Netlify / GitHub Pages / 自己的 HTTPS 服务器），把整个 `pwa/` 目录原样上传即可，无需构建服务端。
+quick tunnel 的 URL 每次重启都会变化，适合临时自用；长期使用建议任意静态托管（Cloudflare Pages / Netlify / GitHub Pages / 自己的 HTTPS 服务器），把整个 `web/` 目录原样上传即可，无需构建服务端。
 
 注意：iPhone 上请用 Safari 的「添加到主屏幕」；Chrome for iOS 的行为可能不同。若系统长时间不打开，iOS 可能回收离线缓存，联网再打开一次会重新缓存。
 
-> **安全提示（B50）**：`pwa/api_server.py` 的 `/api/b50` 没有额外鉴权，且会把二维码 POST 到本机。**不要把 8765 服务直接通过 cloudflared/公网 tunnel 暴露**，否则拿到 URL 的人可以读取你的 B50 或覆盖绑定。iPhone 上使用 B50 时，请限制在可信本机/局域网，或在隧道/反向代理前增加 Cloudflare Access 等认证。上方 cloudflared 方案只建议暴露纯静态的 `python3 -m http.server`。iPhone 通过局域网 HTTP 可以打开 B50，但因非 HTTPS 不会注册 service worker 离线缓存。
+> **安全提示（B50 / 分析）**：`web/api_server.py` 的 `/api/b50`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有额外鉴权，B50 还会把二维码 POST 到本机。**不要把 8765 服务直接通过 cloudflared/公网 tunnel 暴露**，否则拿到 URL 的人可以读取你的 B50 / 游玩数据或覆盖绑定。iPhone 上使用这些功能时，请限制在可信本机/局域网，或在隧道/反向代理前增加 Cloudflare Access 等认证。上方 cloudflared 方案只建议暴露纯静态的 `python3 -m http.server`。iPhone 通过局域网 HTTP 可以打开 B50 / 分析，但因非 HTTPS 不会注册 service worker 离线缓存。
 
 ## 目录结构
 
 ```text
-pwa/
+web/
 ├── index.html              # 页面壳
 ├── style.css               # 系统字体、移动端适配、安全区
-├── app.js                  # 首页/详情/链路/B50 页、路由、复制导出
+├── app.js                  # 首页/详情/链路/B50/分析、拆歌/焦点链、路由、复制导出
 ├── path.js                 # 训练链路纯算法（浏览器与 Node 共用）
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
 ├── manifest.webmanifest    # PWA manifest，应用名「舞萌链路」
 ├── sw.js                   # service worker：预缓存 + 离线导航，明确绕过 /api/*
-├── api_server.py           # 现成本地服务：静态托管 + /api/b50（本次未修改）
+├── api_server.py           # 现成本地服务：静态托管 + /api/b50 /analysis /breakdown /focus
 ├── data/
 │   ├── charts.json         # 7095 条精简谱面数据
 │   ├── charts.json.gz      # 同一份数据的预压缩副本（api_server 按 Accept-Encoding 直接返回）
 │   ├── taxonomy.js         # VECTOR_NAMES / VECTOR_WEIGHTS / 标签分组等
+│   ├── aliases.json        # 曲名别名（搜索用，来自 MAIMAI_LENS_DATA）
 │   └── version.js          # 由数据 + app shell 内容哈希生成的 SW 缓存版本
+├── covers/                 # 本地曲绘缓存（webp，按 song_id 命名）
 ├── icons/
 │   ├── icon-192.png
 │   ├── icon-512.png
 │   ├── apple-touch-icon.png
 │   └── favicon-32.png
-├── build.py                # 从 analysis/ 重建 data/ 并刷新 SW 版本的可重跑脚本
+├── build.py                # 从 MAIMAI_LENS_DATA 重建 data/ 并刷新 SW 版本的可重跑脚本
 ├── make_icons.py           # 重新生成图标（可选，需要 Pillow/numpy）
-├── test_path.js            # 与 analysis/path_raputa.md 的 Node 比对测试
+├── test_path.js            # 与仓库 analysis/path_raputa.md 的 Node 比对测试
 ├── test_b50.js             # B50 实时 API + 全量谱面匹配冒烟测试
 └── README.md
 ```
@@ -118,20 +130,20 @@ pwa/
 
 ## 重新生成数据
 
-只读取 `analysis/features.jsonl` 与 `analysis/taxonomy.py`，不会修改 `analysis/` 或 `maicharts_full/`：
+读取 `MAIMAI_LENS_DATA` 指向的 `features.jsonl`（默认 `data/features.jsonl`）与 `maimai_lens/taxonomy.py`，只写 `web/data/`：
 
 ```bash
-cd /path/to/maimai-lens
-python3 pwa/build.py
+cd /Users/gugugaga/Desktop/maimai-lens/web
+MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 ```
 
 脚本会：
 
-1. 精简字段并生成 `pwa/data/charts.json`（`vector` 保留 3 位小数，`fine_tags` 只保留 ≥0.01 的项），同时写出 `pwa/data/charts.json.gz`（预压缩副本，避免 api_server 读到旧压缩数据）。
-2. 从 `taxonomy.py` 导出 `VECTOR_NAMES`、`VECTOR_WEIGHTS`、`FINE_TAG_NAMES`、`FINE_GROUP_BY_TAG` 等到 `pwa/data/taxonomy.js`。
-3. 用 `charts.json + taxonomy.js + app shell`（index/style/path/b50/app/manifest/sw/图标）的 SHA-256 生成 `pwa/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
+1. 精简字段并生成 `web/data/charts.json`（`vector` 保留 3 位小数，`fine_tags` 只保留 ≥0.01 的项），同时写出 `web/data/charts.json.gz`（预压缩副本，避免 api_server 读到旧压缩数据）。
+2. 从 `taxonomy.py` 导出 `VECTOR_NAMES`、`VECTOR_WEIGHTS`、`FINE_TAG_NAMES`、`FINE_GROUP_BY_TAG` 等到 `web/data/taxonomy.js`。
+3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
 
-图标已经提交，只有想改设计时才需要 `python3 pwa/make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
+图标已经提交，只有想改设计时才需要 `python3 make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
 
 ## 本次数据体积
 
@@ -141,13 +153,14 @@ python3 pwa/build.py
 |---|---:|---:|
 | `data/charts.json` | 8,580,958 bytes（约 8.58 MB） | 1,465,459 bytes（约 1.47 MB） |
 | `data/charts.json.gz` | 1,465,459 bytes（随包携带的预压缩副本） | — |
-| 整个 `pwa/`（含图标、源码、两份数据） | 约 10.36 MB（8.58 MB 原始数据 + 1.47 MB 预压缩副本） | 网络传输数据约 1.47 MB + 代码/图标 |
+| `covers/`（1743 个本地 webp） | 约 10.74 MB | 按需加载，SW 运行时缓存 |
+| 整个 `web/`（含 data / covers / 源码） | 约 21.2 MB | 首次网络数据约 1.47 MB + 代码/图标 |
 
 纯静态托管开启 gzip / brotli 后，首次下载约 1.5 MB。`python3 -m http.server` **不会**自动 gzip，所以本地直接用 Python 静态服务会传输约 8.6 MB；使用 `api_server.py` 时浏览器会拿到约 1.47 MB 的 `charts.json.gz`。
 
-## 算法（与 `analysis/path.py` 对齐）
+## 算法（与 `maimai_lens/chain.py` 对齐）
 
-实现位于 `pwa/path.js`，核心逻辑：
+实现位于 `web/path.js`，核心逻辑：
 
 1. **相似度**  
    `0.85 × weighted_cosine(vector, target.vector, weights) + 0.15 × Jaccard(active_tags)`。  
@@ -167,14 +180,14 @@ python3 pwa/build.py
 
 ### 关于 common / 缺失标签的阈值
 
-`analysis/path.py` 定义了 `MISSING_TAG_THRESHOLD = 0.15`，但 `make_path_doc()` 实际用 `REPORT_COMMON_TAG_THRESHOLD = 0.25` 同时判断 common 与 missing。为了与 `analysis/path_raputa.md` 完全一致，本 PWA 也使用 **0.25 作为两者的分界**，并同样隐藏 `持续时间`。如果按 0.15 判断 missing，raputa 第 1 步的「峰值密度（0.217）」会从缺失标签中消失，与参考报告不一致，因此这里选择复刻实际行为。
+`maimai_lens/chain.py` 定义了 `MISSING_TAG_THRESHOLD = 0.15`，但 `make_path_doc()` 实际用 `REPORT_COMMON_TAG_THRESHOLD = 0.25` 同时判断 common 与 missing。为了与 `analysis/path_raputa.md` 完全一致，本 PWA 也使用 **0.25 作为两者的分界**，并同样隐藏 `持续时间`。如果按 0.15 判断 missing，raputa 第 1 步的「峰值密度（0.217）」会从缺失标签中消失，与参考报告不一致，因此这里选择复刻实际行为。
 
 ## 测试与验证
 
 在项目根目录：
 
 ```bash
-node pwa/test_path.js
+node web/test_path.js
 ```
 
 当前结果（Node v26.14.0）：
@@ -188,16 +201,18 @@ titles: おても☆Yan[SD] | planet dancer[SD] | GO!!![SD] | READY STEADY GO[SD
 PASS: 12-step levels/titles match analysis/path_raputa.md
 ```
 
-测试脚本会直接解析 `analysis/path_raputa.md` 的第 2 节路径表并逐项比对标题、难度和定数，同时断言步数、tier 与平均相似度（0.761258…）。
+测试脚本会直接解析 `analysis/path_raputa.md` 的第 2 节路径表并逐项比对标题、难度和定数，同时断言步数、tier 与平均相似度（0.761258…）。新主副本初始缺少这份基准报告，本次从旧副本补回了 `analysis/path_raputa.md`；`path.js`/`b50.js` 未改动。
+
+补充：本地服务运行时，新接口巡检结果为 `GET /api/analysis?level_min=14` → 200（count=<全成绩>、四象限 <四象限计数>），`GET /api/breakdown?query=11662&difficulty=Master&segments=8` → 200（8 段），`GET /api/focus?...` → 200（steps 数组）。
 
 ### B50 API 与谱面匹配测试
 
-本地服务运行时（`python3 pwa/api_server.py 8765`）：
+本地服务运行时（`python3 web/api_server.py 8765`）：
 
 ```bash
-node pwa/test_b50.js
+node web/test_b50.js
 # 或指定服务地址
-node pwa/test_b50.js http://127.0.0.1:8765
+node web/test_b50.js http://127.0.0.1:8765
 ```
 
 本次实测结果：
@@ -221,25 +236,28 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 为 <账号当前 Rating>/<B35 合计>/<B15 合计>；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到 `#/chart/5676` 的「对应谱面」详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。
 - 模拟服务停掉后，SW 下 `fetch('/api/b50')` 仍走网络并失败（证明没有被旧缓存返回），B50 页降级为本地服务提示；此时应用壳仍由 SW 离线提供。
-- 曲绘 headless 验证：首页 80 个 `<img>`（`loading=lazy`、`referrerpolicy=no-referrer`、主源 diving-fish、备份 lxns）；raputa 搜索封面真实加载；详情封面 180×180；链路表和步骤卡各 10 张；B50 50 行；`無敵We are one!!`（song_id 461）从 diving-fish 404 自动切到 lxns 并加载；`CiRCLE CAMPAiGN`（11880）两个源都失败后隐藏图片显示占位；离线详情同样走占位；SW 缓存不含任何跨域曲绘或 `/api/*`。
+- 曲绘：本地 `covers/` 优先，未命中再走 diving-fish / lxns，最后占位；沿用 `loading="lazy"`、`referrerpolicy="no-referrer"`、`onerror` 逐级切换，SW 不缓存外链、`/api/*` 也始终绕过缓存。
+- headless Chromium（390px 宽）验证新界面：分析页加载 <全成绩> 条记录、四象限 <四象限计数>、弱项/强项标签、真卡点 20 行、下拉 13.0/13.5/14.0/14.4 重取；点卡点行可进入详情。详情页「拆歌（分段）」得到 8 段，默认选中 3 个标签；chips 可点选/取消；「按这些难点生成链」得到焦点链表，含 similar / 定数 / 我的 ach/PC，行可跳详情。floor=13.0/13.5/12.5、max_drop=0.6/0.8/1.0。
+- 静态 `http.server` 验证：分析页和详情页拆歌都显示「需要本地服务」，B50 仍显示自己的降级提示，不影响静态的搜索/详情/训练链路。
 - `python3 -m http.server` 下 `curl` 检查 `index.html / app.js / path.js / b50.js / data/charts.json / manifest / sw.js / icons` 均返回 200。
 
 ## 已知限制
 
 - **向量精度**：按任务要求 `vector` 存入 JSON 时保留 3 位小数（原始特征约 6 位）。对参考目标与 75 组差分配置没有造成路径差异，但理论上极边缘的相似度并列可能不同；如需完全逐位一致，可把 `build.py` 中的 `round(float(v), 3)` 改回全精度后重建。
 - **fine_tags 截断**：只存 ≥0.01 的细标签；算法报告阈值为 0.25/0.30，因此不会影响候选过滤与 common/missing 判断；详情页 Top 15 也只显示正强度标签。
-- **数据字段**：为控制体积未打包 `bpm`、`coarse_class_confidence`、原始 `fine_raw_vector` 等字段；页面 BPM 使用 `bpm_max`，变速信息使用 `bpm_changes`。原始数据仍在 `analysis/features.jsonl`。
+- **数据字段**：为控制体积未打包 `bpm`、`coarse_class_confidence`、原始 `fine_raw_vector` 等字段；页面 BPM 使用 `bpm_max`，变速信息使用 `bpm_changes`。原始数据仍在 `data/features.jsonl`。
 - **重复 chart_id**：8 个重复 chart_id 的谱面全部保留；链接使用行序号而不是 chart_id。
 - **低定数目标**：默认 10 步在部分低等级目标上可能无解，页面会提示「未找到可行链路：可尝试减少步数或降低最低定数。」并保留表单；这与 `path.py` 的无解判定一致。
 - **B50 依赖本地服务**：`/api/b50` 不在纯静态包里，必须和 `api_server.py` 同源运行；纯静态托管只显示降级提示。前端按“标题 + 难度 + 定数”严格匹配，当前 B50 的 50 首全部可匹配；若未来谱面库缺歌或改名，会提示「不在谱面库」。
-- **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。绑定凭证在后端 `analysis/b50_credentials.json`，前端不缓存 B50 响应，也不接触凭证文件。
-- **B50 安全**：`/api/b50` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码，自动化测试只验证了 POST 路由与错误返回同 UI 的成功刷新路径（模拟接口）。
+- **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。绑定凭证在后端 `data/b50_credentials.json`，前端不缓存 B50 响应，也不接触凭证文件。
+- **B50 / 分析接口安全**：`/api/b50`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码，自动化测试只验证了 POST 路由与错误返回同 UI 的成功刷新路径（模拟接口）。
+- **分析 / 拆歌 / 焦点链依赖本地服务**：`/api/analysis`、`/api/breakdown`、`/api/focus` 不在纯静态包里，纯静态托管只能显示「需要本地服务」。分析页强项按 avg 降序展示；默认 focus tags 取跨分段最高强度、首次出现顺序的前 3 个。
+- **曲绘**：diving-fish / lxns 可能对部分 song_id 没有图、限流或不可达；此时显示本地渐变占位。本地 `covers/` 为生成物且被 gitignore，未命中时首次显示需要联网。
 - **离线与 iOS**：service worker 只能在 HTTPS/localhost 下启用；iPhone 从局域网 IP 的 HTTP 打开不会离线（B50 页面仍可在局域网 HTTP 下工作，但无离线壳）。iOS 可能回收长期未使用站点的存储；quick tunnel 地址不固定。剪贴板/文件下载在 iOS 独立 PWA 中受系统权限影响；复制失败时会退回 `execCommand('copy')`，导出通过 Blob 下载，若系统拦截可改用复制文本。
 - **字体/图标**：界面只用系统字体，无图标字体、无 CDN。图标由本地系统字体栅格化生成，不依赖网络。
-- **曲绘外链**：diving-fish / lxns 可能对部分 song_id 没有图、限流或不可达；此时显示本地渐变占位，不影响功能。曲绘是可选外链，不随包发布；首次显示需要联网，离线只显示占位。
 
 ## 数据来源与版权
 
-- 谱面特征来自本仓库只读数据 `analysis/features.jsonl`，由 `analysis/extract_features.py` 与 `analysis/taxonomy.py` 分析产出。
-- **maimai / 舞萌的谱面、音乐及相关素材版权归 SEGA 所有**；曲绘同样归其权利人所有。本工具仅做特征分析与练习路径推荐，不包含音频、谱面文件或任何可替代官方游玩的资源，也不随包分发曲绘；仅供个人学习、研究自用，请勿再分发相关素材或用于商业用途。曲绘通过页面按需从第三方站点（diving-fish / lxns）外链读取。
-- 谱面分析、链路与后端没有统计；曲绘是唯一的外链请求，使用 `referrerpolicy="no-referrer"`。B50 成绩通过本机 `api_server.py` 使用 maimai-py/ArcadeProvider 读取；`analysis/b50_credentials.json` 仅由后端读写，前端不会收到或持久化登录凭证，请勿把该文件或带 B50 API 的服务暴露给不受信的人。
+- 谱面特征来自本仓库只读数据 `data/features.jsonl`，由 `maimai_lens/extract_features.py` 与 `maimai_lens/taxonomy.py` 分析产出。
+- **maimai / 舞萌的谱面、音乐及相关素材版权归 SEGA 所有**；曲绘同样归其权利人所有。本工具仅做特征分析与练习路径推荐，不包含音频、谱面文件或任何可替代官方游玩的资源；本地 `covers/` 为曲绘缓存、被 gitignore，仓库不随包提交曲绘；仅供个人学习、研究自用，请勿再分发相关素材或用于商业用途。曲绘未命中本地缓存时从第三方站点（diving-fish / lxns）外链读取。
+- 谱面分析、链路与后端没有统计；外链曲绘请求使用 `referrerpolicy="no-referrer"`。B50 成绩通过本机 `api_server.py` 使用 maimai-py/ArcadeProvider 读取；`data/b50_credentials.json` 仅由后端读写，前端不会收到或持久化登录凭证，请勿把该文件或带 B50 / 分析 API 的服务暴露给不受信的人。

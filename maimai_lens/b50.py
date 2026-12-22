@@ -178,6 +178,7 @@ def quadrants(records: Sequence[dict], features: Sequence[dict],
             nbr_pc = 0.0
         rows.append({
             "title": chart["title"], "difficulty": DIFF_NAMES[r["difficulty"] - 1],
+            "song_id": chart["song_id"], "chart_id": chart.get("chart_id"),
             "level": chart["level_num"], "ach": r["achievement"], "pc": r["play_count"],
             "nbr_pop": float(nbr_pop), "nbr_pc": float(nbr_pc),
             "rel_ach": float(r["achievement"] - nbr_pop),

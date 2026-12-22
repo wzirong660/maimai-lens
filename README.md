@@ -16,7 +16,7 @@
   - 细标签加权平均达成率（弱项 / 强项）
   - KNN 四象限：真卡点 / 没练 / 强项 / 已掌握（相对同类平均达成率 + 相对 PC）
   - 带 `log(PC)` 的 ridge 回归：每个配置的"个人系数"
-- **Web 版（PWA）**：搜索（含别名）、谱面详情、链路生成、B50 页、曲绘。`web/` 下是完整的纯静态应用。
+- **Web 版（PWA）**：搜索（含别名）、谱面详情、链路生成、B50 页、分析页（四象限 / 弱项 / 真卡点）、详情页拆歌与焦点链、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
 
 ## 安装
 
@@ -76,12 +76,12 @@ python3 -m maimai_lens b50 --scores data/pc_records.json --level-min 14 --ridge
 
 ```bash
 python3 web/build.py                 # 从 data/features.jsonl 生成 web/data/*
-python3 web/api_server.py            # 可选：B50 二维码登录（需要 maimai-py + rikka-extra）
+python3 web/api_server.py            # 本地 API：B50 / 分析 / 拆歌 / 焦点链（B50 需 maimai-py + rikka-extra）
 # 或纯静态预览
 python3 -m http.server 8080 --directory web
 ```
 
-B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要另装 `maimai-py` / `nonebot-plugin-rikka-extra`；纯静态托管时 B50 页会提示"需要本地服务"。
+B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要另装 `maimai-py` / `nonebot-plugin-rikka-extra`；纯静态托管时 B50、分析、拆歌与焦点链会提示"需要本地服务"。
 
 ## 方法与已知限制
 
