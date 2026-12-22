@@ -42,6 +42,16 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 
 `MAIMAI_LENS_DATA`、`MAIMAI_LENS_CHARTS` 可以指向仓库外的目录；网页版 `build.py` 生成的 `web/data` 和 `web/covers` 也被忽略。
 
+## 分段索引
+
+`data/segments.jsonl.gz` 是多链路径使用的谱面派生数据：每张谱 8 个等时段的 38 维 fine-tag 向量、NPS 与 2 秒峰值。它不含玩家数据，但需要本地 simai 谱面文件才能生成：
+
+```bash
+MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
+```
+
+没有这个文件时，`/api/chains` 会返回 503，网页自动退回整谱单链，不影响 B50 与分析。
+
 ## 二维码抓取
 
 `scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；但网页绑定会同时保存从二维码解析出的长期只读凭据（`arcade_credential.json`），用于后台自动更新。抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，凭据文件与玩家目录都**不要提交或发到公共频道**。`arcade_credential.json` 与 `raw.json` 的权限都应为 600；如果不再需要自动更新，删除该文件即可，后台线程会跳过。

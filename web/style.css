@@ -837,6 +837,114 @@ select {
   scroll-margin-top: 80px;
 }
 
+.path-intro {
+  max-width: 760px;
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.path-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(224, 154, 43, 0.3);
+  border-radius: 12px;
+  background: rgba(224, 154, 43, 0.1);
+  color: #765500;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chain-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+
+.chain-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chain-head-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.chain-head .eyebrow {
+  margin-bottom: 6px;
+}
+
+.chain-title {
+  margin: 0 0 7px;
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.chain-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.chain-ranges {
+  margin-top: 2px;
+  color: var(--faint);
+}
+
+.chain-stats {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.chain-badge {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass-soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chain-avg {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chain-table {
+  min-width: 760px;
+}
+
+.path-method-note {
+  margin: 16px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
 .loading-inline {
   display: flex;
   align-items: center;
@@ -2852,5 +2960,20 @@ select {
 @media (max-width: 600px) {
   .home-actions {
     margin-top: 22px;
+  }
+}
+
+@media (max-width: 600px) {
+  .chain-card {
+    padding: 13px;
+  }
+
+  .chain-head {
+    gap: 8px;
+  }
+
+  .chain-stats {
+    flex-direction: row;
+    align-items: center;
   }
 }

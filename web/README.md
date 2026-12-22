@@ -2,12 +2,12 @@
 
 > **2026-12-22 更新（轻量自动更新）**：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`。首次绑定（或在已绑定 B50 页点「扫码更新」）会同时用 `maimai-ffi` 保存长期只读凭据 `data/players/<uid>/arcade_credential.json`（chmod 600，不进入 Git）；本地服务默认每 30 分钟更新达成率 / DX 分并重算 B50。二维码本身只在内存中使用，不落盘；PC / FC / FS 仍来自最近一次完整扫码。
 
-把「maimai 谱面分析 + 训练链路 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与训练链路可离线使用**；B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
+把「maimai 谱面分析 + 分段多链 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与整谱单链可离线使用**；分段多链需要本地 `/api/chains` 和 `data/segments.jsonl.gz`，B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py`；没有索引或纯静态托管时会退回整谱单链。
 
 - 首页 `#/`：只有品牌标题、价值说明、`B50 查分` 和隐私说明；搜索和其他功能通过绑定后的顶部导航进入。已绑定的浏览器会自动把主按钮改成「查看我的能力」。
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
-- 生成链路：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；输出路径表、每步 common/缺失 tags、相似度、Δ定数；可复制文本或导出 `.md`。
+- 生成多链：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；把目标拆成 5 个左右配置，每个配置一条链，全部以目标收尾；表格显示匹配到的目标配置段和局部相似度；可复制/导出 `.md`。无分段索引时退回旧版整谱单链（结果上方有说明）。
 - B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。首次绑定会保存长期只读凭据；页面显示「完整同步」与「自动更新」时间，自动更新后 PC / FC / FS 仍标注为最近一次完整扫码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
@@ -45,7 +45,7 @@ python3 -m http.server 8080 -d web
 
 这种纯静态预览下打开 B50 页会显示 **「B50 需要本地服务」**，打开分析页/点击拆歌会显示 **「需要本地服务」**，这是预期行为。`python3 -m http.server` 不会自动压缩；`api_server.py` 会在客户端支持 gzip 时直接返回预压缩的 `data/charts.json.gz`。
 
-### 启用本地服务（B50 / 分析 / 拆歌 / 焦点链）
+### 启用本地服务（B50 / 分段多链 / 分析 / 拆歌 / 焦点链）
 
 上述接口由现成的 `web/api_server.py` 提供，它同时托管 `web/` 静态文件：
 
@@ -66,7 +66,8 @@ python3 web/api_server.py 8765
 - 分析页 `#/analysis`：`GET /api/analysis?level_min=14`；下拉可切换 13.0 / 13.5 / 14.0 / 14.4。展示四象限、弱项标签（avg + weight）、强项标签和真卡点 Top 20。点击卡点行按 `chart_id` 或 `song_id + 难度` 找到 `charts.json` 行号并跳到详情。
 - 详情页底部「拆歌（分段）」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
 - 「按这些难点生成链」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
-- 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、训练链路和 B50 降级页。
+- 分段多链：`GET /api/chains?chart_id=<chart_id>&steps=10&min_level=0&min_gap=0.45&max_gap=1.10`。返回目标 8 段、按段相似度聚出的配置，以及每个配置一条从易到难并以目标收尾的链；每步包含候选谱中命中的那一段、时间和局部相似度。需要先运行 `scripts/build_segments.py` 生成 `data/segments.jsonl.gz`；没有索引时接口返回 503，页面退回整谱单链。
+- 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、整谱链路和 B50 降级页。
 
 ## 能力页
 
@@ -173,6 +174,14 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 图标已经提交，只有想改设计时才需要 `python3 make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
 
+分段多链索引不随 `build.py` 生成；有本地 simai 谱面文件时单独运行：
+
+```bash
+MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
+```
+
+默认写入 `data/segments.jsonl.gz`。没有该文件时 `/api/chains` 返回 503，前端自动回退到整谱单链。
+
 ## 本次数据体积
 
 在 macOS / Python 3.9 上由 `build.py` 生成：
@@ -188,7 +197,7 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 ## 算法（与 `maimai_lens/chain.py` 对齐）
 
-实现位于 `web/path.js`，核心逻辑：
+旧版整谱单链仍实现于 `web/path.js`，核心逻辑：
 
 1. **相似度**  
    `0.85 × weighted_cosine(vector, target.vector, weights) + 0.15 × Jaccard(active_tags)`。  
@@ -210,7 +219,17 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 `maimai_lens/chain.py` 定义了 `MISSING_TAG_THRESHOLD = 0.15`，但 `make_path_doc()` 实际用 `REPORT_COMMON_TAG_THRESHOLD = 0.25` 同时判断 common 与 missing。为了与 `analysis/path_raputa.md` 完全一致，本 PWA 也使用 **0.25 作为两者的分界**，并同样隐藏 `持续时间`。如果按 0.15 判断 missing，raputa 第 1 步的「峰值密度（0.217）」会从缺失标签中消失，与参考报告不一致，因此这里选择复刻实际行为。
 
+## 分段多链（/api/chains）
+
+- 目标按 8 等时间段拆开，每个段是 38 维 fine-tag 向量；段间加权 cosine ≥ 0.80 的合并为同一“配置”。
+- 每个配置选 NPS 最高的段作代表；候选池是定数低于目标、且与代表段局部相似度 ≥ threshold 的谱面，取每张谱 8 段中的最高相似段。
+- 每配置用与旧链相同的定数 gap / 步数 DP，但**去掉**整谱 BPM / NPS / 峰值强度单调约束；分数由局部相似度决定。每条链都包含目标。
+- 候选池按 0.25 定数分箱保留 12 首；目标同曲的更简单难度会保留。链与链可以共享曲目；同一配置只输出一条链。
+- 目标段/候选段都是等时长切分，切点不保证是乐句边界；阈值与配置聚类是启发式。`raputa` 目标会拆出楼梯/纵扫、交互、跨手、变速、单双押等配置，楼梯链包含 Death Scythe Master。
+
 ## 测试与验证
+
+- `python3 -m unittest tests.test_multichain`: 用合成 38 维分段数据验证配置聚类、候选匹配和“每条链以目标收尾”；需要 web 依赖中的 numpy。
 
 在项目根目录：
 

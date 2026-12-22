@@ -608,7 +608,7 @@
           '<div class="note-item"><span>break</span><b>' + esc(chart.break) + '</b></div>' +
         '</div>' +
         '<div class="actions">' +
-          '<a class="primary-btn" href="#/path/' + chart.index + '">生成链路 →</a>' +
+          '<a class="primary-btn" href="#/path/' + chart.index + '">生成多链 →</a>' +
         '</div>' +
         '<section class="panel">' +
           '<h2 class="panel-title">细标签 Top 15（强度 ≥ 0.01）</h2>' +
@@ -636,23 +636,24 @@
   // ---------------------------------------------------------------- path
 
   function renderPath(chart) {
-    setTitle('生成链路 · ' + chart.title);
+    setTitle('生成多链 · ' + chart.title);
     var s = state.pathSettings;
     appEl.innerHTML =
       '<section class="path-page">' +
         '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
         '<header class="path-head">' +
-          '<p class="eyebrow">TRAINING PATH</p>' +
+          '<p class="eyebrow">SEGMENTED TRAINING PATH</p>' +
           '<h1 class="path-title">' + esc(chart.title) + '</h1>' +
           '<div class="detail-badges">' + badgeHtml(chart) +
             '<span class="level-big">' + esc(levelText(chart)) + '</span>' +
             '<span class="chart-id">目标 · ' + esc(chart.chart_id) + '</span>' +
           '</div>' +
         '</header>' +
+        '<p class="path-intro">先拆目标段落，得到不同的局部配置；再拿每种配置去更简单的谱面里找相似段，分别逆推一条链，最后全部回到目标。</p>' +
         '<form class="config-card" id="pathForm" novalidate>' +
           '<div class="form-grid">' +
             '<label class="field">' +
-              '<span class="field-label">步数（含目标，2–14）</span>' +
+              '<span class="field-label">步数（每条链含目标，2–14）</span>' +
               '<input id="pathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(s.steps) + '">' +
             '</label>' +
             '<label class="field">' +
@@ -672,10 +673,10 @@
                 '<input id="pathMaxGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(s.maxGap) + '">' +
               '</label>' +
             '</div>' +
-            '<p class="form-hint">找不到时自动放宽到 0.35–1.30 与 0.30–1.60。</p>' +
+            '<p class="form-hint">每条链找不到时自动放宽到 0.35–1.30 与 0.30–1.60。</p>' +
           '</details>' +
           '<div class="form-error" id="pathError" role="alert"></div>' +
-          '<button class="primary-btn wide" id="generatePath" type="submit">生成链路</button>' +
+          '<button class="primary-btn wide" id="generatePath" type="submit">生成多链</button>' +
         '</form>' +
         '<div id="pathResult" class="path-result"></div>' +
       '</section>';
@@ -692,6 +693,15 @@
 
     function setError(message) {
       errorEl.textContent = message || '';
+    }
+
+    function prependPathNotice(message) {
+      var el = document.getElementById('pathResult');
+      if (!el) return;
+      var note = document.createElement('div');
+      note.className = 'path-notice';
+      note.textContent = message;
+      el.insertBefore(note, el.firstChild);
     }
 
     function readSettings() {
@@ -716,6 +726,26 @@
       return { steps: steps, minLevel: minLevel, minGap: minGap, maxGap: maxGap };
     }
 
+    function fallbackToWholePath(token, isAuto, reason, settings) {
+      if (token !== generation || !document.body.contains(resultEl)) return;
+      try {
+        var fallback = engine.findPath(chart, charts, settings);
+        if (token !== generation || !document.body.contains(resultEl)) return;
+        renderPathResult(chart, fallback, settings);
+        prependPathNotice('分段多链暂不可用，已退回整谱相似度单链' +
+          (reason ? '（' + reason + '）' : '') + '。');
+        if (!isAuto) resultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (err) {
+        if (token !== generation || !document.body.contains(resultEl)) return;
+        resultEl.innerHTML = '';
+        var message = (err && err.message) || '生成失败';
+        if (message === 'no feasible training path found') {
+          message = '未找到可行链路：可尝试减少步数或降低最低定数。';
+        }
+        setError(message);
+      }
+    }
+
     function generate(isAuto) {
       setError('');
       var settings = readSettings();
@@ -723,32 +753,37 @@
       state.pathSettings = settings;
       var token = ++generation;
       button.disabled = true;
-      button.textContent = '计算中…';
-      resultEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在计算链路…</div>';
-
-      setTimeout(function () {
-        try {
-          var result = engine.findPath(chart, charts, settings);
-          if (token !== generation) return;
-          renderPathResult(chart, result, settings);
+      button.textContent = '拆配置中…';
+      resultEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在拆目标段落并生成多链…</div>';
+      var params = [
+        'chart_id=' + encodeURIComponent(chart.chart_id),
+        'steps=' + settings.steps,
+        'min_level=' + settings.minLevel,
+        'min_gap=' + settings.minGap,
+        'max_gap=' + settings.maxGap
+      ].join('&');
+      fetchJsonApi('/api/chains?' + params).then(function (result) {
+        if (token !== generation || !document.body.contains(resultEl)) return;
+        var response = result.response;
+        var data = result.data;
+        if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {
+          renderMultiChainResult(chart, data, settings);
           if (!isAuto) {
             resultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
-        } catch (err) {
-          if (token !== generation) return;
-          resultEl.innerHTML = '';
-          var message = (err && err.message) || '生成失败';
-          if (message === 'no feasible training path found') {
-            message = '未找到可行链路：可尝试减少步数或降低最低定数。';
-          }
-          setError(message);
-        } finally {
-          if (token === generation) {
-            button.disabled = false;
-            button.textContent = '生成链路';
-          }
+          return;
         }
-      }, 30);
+        var reason = (data && data.error) ? String(data.error) : '服务没有提供多链接口';
+        fallbackToWholePath(token, isAuto, reason, settings);
+      }).catch(function () {
+        if (token !== generation || !document.body.contains(resultEl)) return;
+        fallbackToWholePath(token, isAuto, '无法连接本地服务', settings);
+      }).then(function () {
+        if (token === generation) {
+          button.disabled = false;
+          button.textContent = '生成多链';
+        }
+      });
     }
 
     form.addEventListener('submit', function (event) {
@@ -874,6 +909,154 @@
     });
   }
 
+  function fmtSegRange(t0, t1) {
+    var a = Number(t0);
+    var b = Number(t1);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return '—';
+    return Math.round(a) + '–' + Math.round(b) + 's';
+  }
+
+  function chainStepIndex(step, target) {
+    if (step.is_target) return target.index;
+    var chart = chartFromApiRef(step);
+    if (chart) return chart.index;
+    return step.index;
+  }
+
+  function chainRowHtml(step, index, prevStep, target) {
+    var isTarget = !!step.is_target;
+    var levelNum = Number(step.level_num);
+    var prevLevel = prevStep ? Number(prevStep.level_num) : NaN;
+    var deltaPrev = prevStep && Number.isFinite(prevLevel) && Number.isFinite(levelNum)
+      ? signedFixed(levelNum - prevLevel, 2) : '—';
+    var targetLevel = Number(target.level_num);
+    var deltaTarget = Number.isFinite(levelNum) && Number.isFinite(targetLevel)
+      ? signedFixed(targetLevel - levelNum, 2) : '—';
+    var similarity = isTarget ? '—' : fmtFixed(step.similarity, 3);
+    var matched = '—';
+    if (isTarget) matched = '目标';
+    else if (step.match_segment) matched = fmtSegRange(step.match_segment.t0, step.match_segment.t1);
+    var stepIndex = chainStepIndex(step, target);
+    var title = esc(step.title || '');
+    var titleHtml = '<span class="title-text">' + title + '</span>';
+    if (stepIndex !== undefined && stepIndex !== null) {
+      titleHtml = '<a href="' + chartLink(stepIndex) + '">' + title + '</a>';
+    }
+    return '<tr' + (isTarget ? ' class="is-target"' : '') + '>' +
+      '<td class="num">' + (index + 1) + '</td>' +
+      '<td class="title-cell"><span class="title-with-cover">' +
+        coverHtml(step.song_id, step.title, 'cover-sm') + titleHtml +
+      '</span></td>' +
+      '<td class="nowrap">' + esc(step.difficulty_name || '—') + ' / ' + esc(levelText(step)) + '</td>' +
+      '<td class="num">' + deltaPrev + '</td>' +
+      '<td class="num">' + deltaTarget + '</td>' +
+      '<td class="num">' + similarity + '</td>' +
+      '<td class="nowrap">' + esc(matched) + '</td>' +
+    '</tr>';
+  }
+
+  function renderMultiChainResult(target, data, settings) {
+    var chains = Array.isArray(data.chains) ? data.chains : [];
+    var resultEl = document.getElementById('pathResult');
+    if (!resultEl || !chains.length) return;
+    var cards = chains.map(function (chain, ci) {
+      var path = Array.isArray(chain.path) ? chain.path : [];
+      var rows = path.map(function (step, i) {
+        return chainRowHtml(step, i, i > 0 ? path[i - 1] : null, target);
+      }).join('');
+      var ranges = (chain.segments || []).map(function (seg) {
+        return fmtSegRange(seg.t0, seg.t1);
+      }).join(' / ');
+      var rep = chain.representative || {};
+      var actualSteps = Number(chain.steps || path.length);
+      var requestedSteps = Number(chain.requested_steps || actualSteps);
+      var stepLabel = actualSteps + ' 步' +
+        (requestedSteps && requestedSteps !== actualSteps ? '（请求 ' + requestedSteps + '）' : '');
+      var meta = [];
+      if (rep.nps !== undefined) meta.push('NPS ' + fmtFixed(rep.nps, 2));
+      if (rep.peak !== undefined) meta.push('2s峰值 ' + esc(rep.peak));
+      meta.push('代表段 ' + fmtSegRange(rep.t0, rep.t1));
+      return '<article class="chain-card">' +
+        '<header class="chain-head">' +
+          '<div class="chain-head-main">' +
+            '<p class="eyebrow">CONFIG ' + (ci + 1) + ' / ' + chains.length + '</p>' +
+            '<h2 class="chain-title">' + esc(chain.label || '配置') + '</h2>' +
+            '<p class="chain-meta">' + meta.join(' · ') + '</p>' +
+            '<p class="chain-meta chain-ranges">同配置目标段：' + esc(ranges || '—') + '</p>' +
+          '</div>' +
+          '<div class="chain-stats">' +
+            '<span class="chain-badge">' + esc(stepLabel) + '</span>' +
+            '<span class="chain-avg">均值 ' + fmtFixed(chain.average_similarity, 3) + '</span>' +
+          '</div>' +
+        '</header>' +
+        '<div class="table-wrap">' +
+          '<table class="path-table chain-table">' +
+            '<thead><tr>' +
+              '<th>#</th><th>曲名</th><th>难度 / 定数</th>' +
+              '<th>Δ上一步</th><th>Δ目标</th><th>配置相似度</th><th>匹配段</th>' +
+            '</tr></thead>' +
+            '<tbody>' + rows + '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+    var skipped = Array.isArray(data.skipped) ? data.skipped.length : 0;
+    var requested = Number(data.settings && data.settings.steps);
+    var mismatch = chains.some(function (chain) {
+      return Number(chain.requested_steps) !== Number(chain.steps);
+    });
+    var summary = '共 ' + chains.length + ' 条配置链 · 每条链都从简到难并以目标收尾 · ' +
+      '按目标配置段 NPS 从高到低排列' +
+      (mismatch ? ' · 部分链实际步数与请求不同' : '') +
+      (skipped ? ' · ' + skipped + ' 个配置未找到可行链' : '');
+    resultEl.innerHTML =
+      '<div class="result-head">' +
+        '<div>' +
+          '<h2 class="section-title">拆配置训练链</h2>' +
+          '<p class="result-summary">' + summary + '</p>' +
+        '</div>' +
+        '<div class="result-actions">' +
+          '<button type="button" class="ghost-btn" id="copyChainsBtn">复制多链</button>' +
+          '<button type="button" class="ghost-btn" id="downloadChainsBtn">导出 .md</button>' +
+        '</div>' +
+      '</div>' +
+      '<p class="table-hint">相似度 = 目标配置段与候选谱 8 个等分段中最佳一段的 fine-tag 加权余弦；"匹配段"就是候选谱里命中的那一小段。点击曲名可看谱面详情。</p>' +
+      '<div class="chain-list">' + cards + '</div>' +
+      '<p class="path-method-note">每条链只在“定数递增”和相邻 gap 上做约束，不再因为候选谱整谱 BPM / NPS 更低而排除它；所以一整首难谱会拆成多条不同配置的逆推链。' +
+      (requested ? ' 请求步数：' + requested + '。' : '') + '</p>';
+
+    var text = buildMultiChainText(target, data, settings);
+    var copyBtn = document.getElementById('copyChainsBtn');
+    var downloadBtn = document.getElementById('downloadChainsBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        copyText(text).then(function (ok) {
+          showToast(ok ? '已复制多链文本' : '复制失败，请长按选择文本');
+        });
+      });
+    }
+    if (downloadBtn) {
+      downloadBtn.addEventListener('click', function () {
+        downloadTextFile('maimai-multichain-' + target.chart_id + '-' + chains.length + 'configs.md', text);
+      });
+    }
+  }
+
+  function downloadTextFile(filename, text) {
+    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 1500);
+    showToast('已导出 Markdown');
+  }
+
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(text).then(
@@ -980,6 +1163,64 @@
     lines.push('- 步数：请求 ' + settings.steps + ' 步，实际 ' + result.steps + ' 步（含目标）。');
     lines.push('- 最低定数：' + settings.minLevel + '。');
     lines.push('- 数据来源：analysis/features.jsonl；谱面与音乐版权归 SEGA 所有，本工具仅供个人学习。');
+    lines.push('');
+    return lines.join('\n');
+  }
+
+  function buildMultiChainText(target, data, settings) {
+    var chains = Array.isArray(data.chains) ? data.chains : [];
+    var lines = [];
+    lines.push('# 拆配置多链：' + mdEscape(target.title));
+    lines.push('');
+    lines.push('> 目标：`' + target.title + '`，' + target.difficulty_name + ' ' +
+      levelText(target) + '，chart_id `' + target.chart_id + '`。');
+    lines.push('> 先把目标拆成不同配置段，再到更简单的谱面里匹配局部相似段；每条链都从简到难，最后回到目标。');
+    lines.push('');
+    chains.forEach(function (chain, ci) {
+      var path = Array.isArray(chain.path) ? chain.path : [];
+      var rep = chain.representative || {};
+      var ranges = (chain.segments || []).map(function (seg) {
+        return fmtSegRange(seg.t0, seg.t1);
+      }).join(' / ');
+      lines.push('## 配置 ' + (ci + 1) + '：' + mdEscape(chain.label || '配置'));
+      lines.push('');
+      if (chain.tags && chain.tags.length) {
+        lines.push('- 配置标签：' + chain.tags.map(function (tag) {
+          return mdEscape(tag.name) + ' ' + fmtFixed(tag.value, 2);
+        }).join('、'));
+      }
+      lines.push('- 代表段：' + fmtSegRange(rep.t0, rep.t1) +
+        (rep.nps !== undefined ? '，NPS ' + fmtFixed(rep.nps, 2) : '') +
+        (rep.peak !== undefined ? '，2s 峰值 ' + rep.peak : ''));
+      lines.push('- 同配置目标段：' + (ranges || '—'));
+      lines.push('- 实际步数：' + (chain.steps || path.length) + '（含目标）；配置均值：' +
+        fmtFixed(chain.average_similarity, 3));
+      lines.push('');
+      lines.push('| # | 曲名 | 难度 / 定数 | 与上一步 Δ定数 | 与目标 Δ定数 | 配置相似度 | 匹配段 |');
+      lines.push('|---:|---|---|---:|---:|---:|---|');
+      path.forEach(function (step, i) {
+        var prev = i > 0 ? path[i - 1] : null;
+        var isTarget = !!step.is_target;
+        var sim = isTarget ? '—' : fmtFixed(step.similarity, 3);
+        var match = isTarget ? '目标' : (step.match_segment
+          ? fmtSegRange(step.match_segment.t0, step.match_segment.t1) : '—');
+        lines.push('| ' + (i + 1) + ' | ' + mdEscape(step.title || '') + ' | ' +
+          (step.difficulty_name || '—') + ' / ' + levelText(step) + ' | ' +
+          (prev ? signedFixed(Number(step.level_num) - Number(prev.level_num), 2) : '—') + ' | ' +
+          signedFixed(Number(target.level_num) - Number(step.level_num), 2) + ' | ' +
+          sim + ' | ' + match + ' |');
+      });
+      lines.push('');
+    });
+    lines.push('## 说明');
+    lines.push('');
+    lines.push('- 相似度：目标配置段与候选谱 8 个等分段中最佳一段的 fine-tag 加权余弦；' +
+      '它不是整谱相似度。');
+    lines.push('- 每条链只约束定数递增和相邻 gap，不因候选谱整谱 BPM / NPS 更低而剔除局部相似段。');
+    lines.push('- 生成参数：步数 ' + (settings && settings.steps) + '，最低定数 ' +
+      (settings && settings.minLevel) + '，gap ' + (settings && settings.minGap) + '–' +
+      (settings && settings.maxGap) + '。');
+    lines.push('- 数据来源：本地 features 与分段索引；谱面与音乐版权归 SEGA 所有，仅供个人学习。');
     lines.push('');
     return lines.join('\n');
   }

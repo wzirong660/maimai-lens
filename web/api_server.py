@@ -202,6 +202,16 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
+        if raw == "/api/chains":
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                return self._json(200, _api_chains(qs))
+            except Exception as e:
+                from maimai_lens import multichain
+                code = "segments_unavailable" if isinstance(e, multichain.SegmentsUnavailable) else "chains_error"
+                status = 503 if code == "segments_unavailable" else 400
+                return self._json(status, {"ok": False, "error": str(e), "code": code})
+
         if raw in ("/api/breakdown", "/api/focus", "/api/analysis", "/api/ability"):
             try:
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -273,6 +283,43 @@ class Handler(SimpleHTTPRequestHandler):
 def _qs(qs, name, default=None):
     v = qs.get(name)
     return v[0] if v else default
+
+
+def _segment_index():
+    from maimai_lens import multichain
+    if "segment_index" not in _CACHE:
+        with _cache_lock:
+            if "segment_index" not in _CACHE:
+                _CACHE["segment_index"] = multichain.load_segment_index(
+                    DATA_DIR / multichain.SEGMENT_INDEX_NAME
+                )
+    return _CACHE["segment_index"]
+
+
+def _api_chains(qs):
+    from maimai_lens import chain, multichain
+    rows = _rows()
+    try:
+        target, _ = chain.search_target(
+            rows, _qs(qs, "query", ""), _qs(qs, "difficulty", "Master"), _qs(qs, "chart_id")
+        )
+    except SystemExit as exc:
+        raise ValueError(str(exc))
+    try:
+        steps = int(_qs(qs, "steps", 10))
+        min_level = float(_qs(qs, "min_level", 0.0) or 0.0)
+        min_gap = float(_qs(qs, "min_gap", 0.45) or 0.45)
+        max_gap = float(_qs(qs, "max_gap", 1.10) or 1.10)
+    except (TypeError, ValueError):
+        raise ValueError("步数 / 最低定数 / gap 参数格式不正确")
+    if steps < 2 or steps > 14:
+        raise ValueError("步数必须在 2–14 之间")
+    if min_level < 0 or min_gap <= 0 or max_gap < min_gap:
+        raise ValueError("最低定数或 gap 参数不合法")
+    return multichain.build_multichain(
+        rows, target, _segment_index(),
+        steps=steps, min_level=min_level, min_gap=min_gap, max_gap=max_gap,
+    )
 
 
 def _api_breakdown(qs):
