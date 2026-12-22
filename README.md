@@ -23,7 +23,7 @@
   - 吃分推荐（只看下一档，按 rating 增量排序）
   - 紫谱推荐 + 链路（以吃分推荐中的 Master 谱为目标，从链底向上生成贪心链）
   - 一键生成能力海报 PNG（浏览器 Canvas 绘制，不依赖外部服务或 CDN）
-- **Web 版（PWA）**：首页着陆页（搜索、B50 / 演示入口）、谱面库（搜索含别名，独立于首页）、谱面详情、链路生成、B50 页、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页拆歌与焦点链、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
+- **Web 版（PWA）**：首页只保留 B50 查分入口（绑定后才显示能力 / 谱面 / 分析导航）、谱面库（搜索含别名）、谱面详情、链路生成、B50 页、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页拆歌与焦点链、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
 - **轻量自动更新**：一次二维码绑定同时保存长期只读凭据，之后本地服务定时拉取达成率 / DX 分并重算 B50，无需反复粘贴二维码；完整扫码（如「扫码更新」）仍用于更新 PC / FC / FS。详见下方「自动更新」。
 - **浅色毛玻璃界面**：网页使用浅色主题与 `backdrop-filter` 毛玻璃面板；固定背景层有缓慢漂移的雾面渐变色块和细颗粒纹理，遵循 `prefers-reduced-motion`，不需要外部图片或字体。
 
@@ -39,7 +39,7 @@ cd maimai-lens
 bash scripts/install.sh
 ```
 
-脚本会：建 `.venv311` → 安装 `.[web,arcade]`（含自动更新依赖）→ 下载共享数据包（[Release data-v1](https://github.com/wzirong660/maimai-lens/releases/tag/data-v1)，约 16 MB，含 features / chart_stats / 别名 / 曲绘 / 合成演示玩家）→ 生成 `web/data` 和 demo 玩家。数据包**不含任何玩家数据**；如果 GitHub 下载太慢，可以先手动下载，再用 `MAIMAI_LENS_DATA_PACK=/path/to/maimai-lens-data-v1.zip bash scripts/install.sh`。
+脚本会：建 `.venv311` → 安装 `.[web,arcade]`（含自动更新依赖）→ 下载共享数据包（[Release data-v1](https://github.com/wzirong660/maimai-lens/releases/tag/data-v1)，约 16 MB，含 features / chart_stats / 别名 / 曲绘）→ 生成 `web/data`。数据包**不含任何玩家数据**；如果 GitHub 下载太慢，可以先手动下载，再用 `MAIMAI_LENS_DATA_PACK=/path/to/maimai-lens-data-v1.zip bash scripts/install.sh`。
 
 ### 手动安装（自备数据）
 
@@ -58,7 +58,7 @@ python3.11 -m venv .venv311
 MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 ```
 
-打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码；或点 **「没有二维码？用演示数据看看」** 进入合成演示模式。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据（约 1 分钟），然后为该浏览器建立独立会话；数据保存在 `data/players/<uid>/`，其他浏览器看不到。
+打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码（首次约 1 分钟）。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据，然后为该浏览器建立独立会话；之后顶部才会出现谱面 / B50 / 能力 / 分析导航。数据保存在 `data/players/<uid>/`，其他浏览器看不到。
 
 ### 自动更新
 
@@ -90,7 +90,7 @@ MAIMAI_LENS_INVITE="一串随机字符" .venv311/bin/python web/api_server.py 87
 | `data/pc_records.json` | （旧数据）CLI 分析用；网页版现在直接使用 `data/players/<uid>/raw.json` |
 | `data/chart_stats.json` | 水鱼 `chart_stats`（可选，用来看全服平均 / 拟合定数） |
 
-> 不自己准备也行：Release 的共享数据包包含以上文件与曲绘（不含玩家数据）。演示玩家由 `scripts/make_demo.py` 合成。
+> 不自己准备也行：Release 的共享数据包包含以上文件与曲绘（不含玩家数据）。
 
 二维码的全量抓取见 `scripts/extract_player_qr.py`（需要 `nonebot-plugin-rikka-extra` 的 Python 环境），结果保存在 `data/players/<uid>/raw.json`。数据与隐私的处理方式见 [docs/DATA.md](docs/DATA.md)。
 

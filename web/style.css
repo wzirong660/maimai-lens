@@ -145,6 +145,10 @@ button {
   color: var(--text);
 }
 
+body.access-gated .topnav {
+  display: none;
+}
+
 .offline-badge {
   padding: 4px 9px;
   border: 1px solid var(--line);
@@ -221,70 +225,6 @@ button {
   min-height: calc(100dvh - 220px);
 }
 
-.home-search {
-  display: flex;
-  gap: 10px;
-  width: 100%;
-  max-width: 720px;
-  margin: 24px auto 0;
-}
-
-.home-search input[type="search"] {
-  flex: 1 1 auto;
-  height: 56px;
-  padding: 0 18px;
-  border-color: var(--glass-border);
-  border-radius: 18px;
-  background-color: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 10px 28px rgba(82, 62, 145, 0.08);
-  font-size: 16px;
-}
-
-.home-search .home-search-btn {
-  flex: 0 0 auto;
-  min-height: 56px;
-  padding: 0 22px;
-  border-radius: 18px;
-  font-size: 14px;
-}
-
-.home-suggest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 760px;
-  margin: 14px auto 0;
-  color: var(--faint);
-  font-size: 12px;
-}
-
-.home-suggest button {
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--glass-soft);
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.home-suggest button:active {
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.home-suggest a {
-  margin-left: 4px;
-  padding-bottom: 1px;
-  border-bottom: 1px dashed rgba(73, 60, 108, 0.28);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .home-actions {
   display: flex;
   flex-wrap: wrap;
@@ -293,8 +233,7 @@ button {
   margin-top: 26px;
 }
 
-.home-actions .primary-btn,
-.home-actions .ghost-btn {
+.home-actions .primary-btn {
   min-height: 46px;
   padding: 0 20px;
   border-radius: 15px;
@@ -2910,27 +2849,7 @@ select {
   }
 }
 
-@media (hover: hover) {
-  .home-suggest button:hover {
-    border-color: var(--line-strong);
-    background: rgba(255, 255, 255, 0.72);
-    color: var(--text);
-  }
-
-  .home-suggest a:hover {
-    color: var(--pink);
-  }
-}
-
 @media (max-width: 600px) {
-  .home-search {
-    margin-top: 20px;
-  }
-
-  .home-suggest {
-    margin-top: 12px;
-  }
-
   .home-actions {
     margin-top: 22px;
   }

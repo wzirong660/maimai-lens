@@ -3,7 +3,7 @@
 # - creates a Python 3.11 virtualenv
 # - installs the web extras (numpy + nonebot-plugin-rikka-extra)
 # - downloads the shared data pack from the GitHub release
-# - builds web/data and generates the synthetic demo player
+# - builds web/data
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,7 +43,7 @@ else
   fi
 fi
 
-# 2) Shared data pack (features / stats / aliases / covers / demo player)
+# 2) Shared data pack (features / stats / aliases / covers)
 if [ ! -f data/features.jsonl ]; then
   if [ -n "$DATA_PACK" ]; then
     log "Extracting local data pack: $DATA_PACK"
@@ -57,14 +57,9 @@ fi
 [ -f data/features.jsonl ] || { echo "数据包解压失败：缺少 data/features.jsonl" >&2; exit 1; }
 mkdir -p data/players
 
-# 3) Static data + synthetic demo player (no QR required)
+# 3) Static data (no QR required)
 log "Building web data…"
 MAIMAI_LENS_DATA="$ROOT/data" "$VENV/bin/python" web/build.py
-if [ ! -f data/players/demo/raw.json ]; then
-  log "Generating synthetic demo player…"
-  "$VENV/bin/python" scripts/make_demo.py
-fi
-
 log "Installation complete."
 cat <<EOF
 
@@ -75,5 +70,4 @@ Then open http://127.0.0.1:8765 on this machine.
 For a friend-facing trial, add a shared invite code and put it behind an HTTPS tunnel:
   MAIMAI_LENS_INVITE="choose-a-secret" MAIMAI_LENS_DATA="$ROOT/data" $VENV/bin/python web/api_server.py 8765
 
-No QR? Open the B50 page and press "用演示数据看看".
 EOF

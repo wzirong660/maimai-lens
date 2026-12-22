@@ -17,6 +17,7 @@
   var focusRequestSeq = 0;
   var abilityRequestSeq = 0;
   var abilityData = null;
+  var accessPromise = null;
   var chartIdIndex = new Map();
   var songDiffIndex = new Map();
   var renderedRoute = null;
@@ -245,6 +246,34 @@
     });
   }
 
+  function setAccessGate(bound) {
+    document.body.classList.toggle('access-gated', !bound);
+  }
+
+  function checkAccess() {
+    if (accessPromise) return accessPromise;
+    accessPromise = fetchJsonApi('/api/me').then(function (result) {
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true && data.user) {
+        setAccessGate(true);
+        return result;
+      }
+      if (result.response.status === 404) {
+        setAccessGate(false);
+      }
+      return result;
+    }).catch(function () {
+      accessPromise = null;
+      return null;
+    });
+    return accessPromise;
+  }
+
+  function markAccessBound() {
+    accessPromise = null;
+    setAccessGate(true);
+  }
+
   function localServiceCardHtml() {
     return '<div class="service-need-card">' +
       '<p class="eyebrow">LOCAL SERVICE</p>' +
@@ -405,124 +434,36 @@
 
   function renderHome() {
     setTitle('');
-    var suggestions = ['raputa', '系ぎて', 'QZKago Requiem'];
     appEl.innerHTML =
       '<section class="home-page" id="homePage">' +
         '<header class="hero">' +
           '<p class="eyebrow">MAIMAI LENS</p>' +
           '<h1>找到下一首<span>该练的谱</span></h1>' +
-          '<p class="hero-sub">绑定 B50 后，看清能力短板、吃分推荐和每一步的练习链路；也可以直接搜索 ' +
-            esc(charts.length) + ' 张谱面。</p>' +
+          '<p class="hero-sub">先查 B50，再看清能力短板、吃分推荐和每一步的练习链路。</p>' +
         '</header>' +
-        '<form class="home-search" id="homeSearch" role="search">' +
-          '<input id="homeQuery" type="search" inputmode="search" autocomplete="off" ' +
-            'autocapitalize="off" spellcheck="false" enterkeyhint="search" ' +
-            'placeholder="搜索曲名、曲 ID 或别名" aria-label="搜索曲名、曲 ID 或别名">' +
-          '<button type="submit" class="primary-btn home-search-btn">搜索</button>' +
-        '</form>' +
-        '<div class="home-suggest">' +
-          '<span>试着搜：</span>' +
-          suggestions.map(function (query) {
-            return '<button type="button" data-query="' + esc(query) + '">' + esc(query) + '</button>';
-          }).join('') +
-          '<a href="#/charts" id="homeBrowseAll">浏览全部谱面 →</a>' +
-        '</div>' +
         '<div class="home-actions">' +
           '<a class="primary-btn" id="homePrimary" href="#/b50">B50 查分 →</a>' +
-          '<button type="button" class="ghost-btn" id="homeDemoBtn">用演示数据看看</button>' +
         '</div>' +
         '<p class="home-privacy">无需注册 · 成绩只保存在本机 · 每个浏览器互不可见</p>' +
       '</section>';
 
     var page = document.getElementById('homePage');
-    var form = page.querySelector('#homeSearch');
-    var input = page.querySelector('#homeQuery');
-    var demoBtn = page.querySelector('#homeDemoBtn');
-    if (demoBtn) demoBtn.disabled = true;
-
-    function goToCharts(query) {
-      state.charts.query = query;
-      state.charts.difficulty = '';
-      state.charts.page = 0;
-      location.hash = '#/charts';
-    }
-
-    form.addEventListener('submit', function (event) {
-      event.preventDefault();
-      goToCharts(input.value.trim());
-    });
-    page.addEventListener('click', function (event) {
-      var button = event.target.closest('button[data-query]');
-      if (!button) return;
-      goToCharts(button.getAttribute('data-query') || '');
-    });
-    var browseAll = page.querySelector('#homeBrowseAll');
-    if (browseAll) {
-      browseAll.addEventListener('click', function (event) {
-        event.preventDefault();
-        state.charts.query = '';
-        state.charts.difficulty = '';
-        state.charts.page = 0;
-        location.hash = '#/charts';
-      });
-    }
-    if (demoBtn) {
-      demoBtn.addEventListener('click', function () {
-        var original = demoBtn.textContent;
-        demoBtn.disabled = true;
-        demoBtn.textContent = '加载演示数据…';
-        fetch('/api/demo', { method: 'POST', cache: 'no-store' })
-          .then(function (response) {
-            return readApiJson(response).then(function (data) {
-              return { response: response, data: data };
-            });
-          })
-          .then(function (result) {
-            if (!pageAlive(page)) return;
-            var data = result.data;
-            if (result.response.ok && data && data.ok === true && Array.isArray(data.b35)) {
-              showToast('已进入演示模式');
-              location.hash = '#/ability';
-              return;
-            }
-            showToast((data && data.error) ? String(data.error) : '无法进入演示模式（需要本地服务）');
-            demoBtn.disabled = false;
-            demoBtn.textContent = original;
-          })
-          .catch(function () {
-            if (!pageAlive(page)) return;
-            showToast('无法进入演示模式（需要本地服务）');
-            demoBtn.disabled = false;
-            demoBtn.textContent = original;
-          });
-      });
-    }
-    fetchJsonApi('/api/me').then(function (result) {
-      if (!pageAlive(page)) return;
+    checkAccess().then(function (result) {
+      if (!result || !pageAlive(page)) return;
       var data = result.data;
       if (result.response.ok && data && data.ok === true && data.user) {
-        var isDemo = data.user_id === 'demo';
         var primary = page.querySelector('#homePrimary');
         if (primary) {
           primary.href = '#/ability';
-          primary.textContent = isDemo ? '查看演示能力 →' : '查看我的能力 →';
+          primary.textContent = '查看我的能力 →';
         }
-        if (demoBtn) demoBtn.hidden = true;
         var heroSub = page.querySelector('.hero-sub');
         if (heroSub) {
-          if (isDemo) {
-            heroSub.textContent = '当前浏览器正在使用演示数据。直接搜索谱面，或打开能力页查看演示分析。';
-          } else {
-            heroSub.textContent = '已绑定 · ' + (data.user.name || '玩家') + ' · Rating ' +
-              fmtRating(data.user.rating) + '。直接搜索谱面，或打开能力页查看能力与吃分推荐。';
-          }
+          heroSub.textContent = '已绑定 · ' + (data.user.name || '玩家') + ' · Rating ' +
+            fmtRating(data.user.rating) + '。打开能力页查看能力与吃分推荐。';
         }
-        return;
       }
-      if (demoBtn) demoBtn.disabled = false;
-    }).catch(function () {
-      if (pageAlive(page) && demoBtn) demoBtn.disabled = false;
-    });
+    }).catch(function () {});
   }
 
   function renderCharts() {
@@ -1957,7 +1898,6 @@
           '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟）…</p>' +
           '<button type="submit" class="primary-btn wide" id="b50BindBtn">' + submitLabel + '</button>' +
         '</form>' +
-        (rebind ? '' : '<button type="button" class="ghost-btn wide" id="b50DemoBtn">没有二维码？用演示数据看看</button>') +
       '</div>';
 
     var form = page.querySelector('#b50BindForm');
@@ -1967,32 +1907,6 @@
     var inviteWrap = page.querySelector('#b50InviteWrap');
     var inviteEl = page.querySelector('#b50Invite');
     var progressEl = page.querySelector('#b50BindProgress');
-    var demoBtn = page.querySelector('#b50DemoBtn');
-    if (demoBtn) {
-      demoBtn.addEventListener('click', function () {
-        demoBtn.disabled = true;
-        demoBtn.textContent = '加载演示数据…';
-        fetch('/api/demo', { method: 'POST', cache: 'no-store' }).then(function (response) {
-          return readApiJson(response).then(function (data) { return { response: response, data: data }; });
-        }).then(function (result) {
-          if (!pageAlive(page)) return;
-          var data = result.data;
-          if (result.response.ok && data && data.ok === true && Array.isArray(data.b35)) {
-            renderB50Data(page, data);
-            showToast('已进入演示模式');
-            return;
-          }
-          errorEl.textContent = (data && data.error) ? String(data.error) : ('HTTP ' + result.response.status);
-          demoBtn.disabled = false;
-          demoBtn.textContent = '没有二维码？用演示数据看看';
-        }).catch(function () {
-          if (!pageAlive(page)) return;
-          errorEl.textContent = '无法连接本地服务';
-          demoBtn.disabled = false;
-          demoBtn.textContent = '没有二维码？用演示数据看看';
-        });
-      });
-    }
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
     }).catch(function () {});
@@ -2028,6 +1942,7 @@
         var data = result.data;
         if (response.ok && data && data.ok === true &&
             Array.isArray(data.b35) && Array.isArray(data.b15)) {
+          markAccessBound();
           renderB50Data(page, data);
           showToast(rebind ? '完整同步完成' : '绑定成功，已刷新全部数据');
           return;
@@ -2063,7 +1978,7 @@
     if (data && data.ok === false) {
       var error = data.error ? String(data.error) : ('HTTP ' + response.status);
       var unbound = response.status === 404 && /未绑定/.test(error);
-      showB50Bind(page, error, !unbound);
+      showB50Bind(page, unbound ? '' : error, !unbound);
       return;
     }
     if (response.status === 404 || response.status === 200) {
@@ -2410,6 +2325,7 @@
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
       handleRoute();
+      checkAccess();
       setupServiceWorker();
     }).catch(function (err) {
       showFatal('无法读取 data/charts.json：' + ((err && err.message) || err));
