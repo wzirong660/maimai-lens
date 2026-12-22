@@ -10,6 +10,6 @@
 | `aliases.json` | 曲目别名：`{song_id: [别名, ...]}`（落雪/社区别名库） |
 | `pc_records.json` | 成绩列表，字段 `musicId/level/achievement/playCount` 或 `id/level_index/achievements/play_count` |
 | `chart_stats.json` | 可选：水鱼 `chart_stats`（`{"charts": {...}}`） |
-| `b50_credentials.json` | 旧版凭证，当前实现不再使用；不要提交 |
+| `players/<uid>/arcade_credential.json` | 自动更新用的长期只读加密 userId（首次扫码后生成；不要提交） |
 
 环境变量：`MAIMAI_LENS_DATA` 指向本目录（默认 `./data`）。

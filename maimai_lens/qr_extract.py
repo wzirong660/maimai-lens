@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,8 +126,19 @@ async def fetch_raw(qr: str) -> dict:
         from nonebot_plugin_rikka_extra._client import sdgb_client
     except Exception as exc:  # pragma: no cover - depends on optional env
         raise RuntimeError("QR 抓取需要 nonebot-plugin-rikka-extra（Python 3.10/3.11）") from exc
+    credential = None
+    try:
+        # Resolving the QR to the long-lived encrypted id does not consume the
+        # QR; the actual title-server login below still consumes it normally.
+        from . import arcade_sync
+        credential = await asyncio.wait_for(arcade_sync.capture_credential(qr), timeout=8)
+    except Exception:
+        credential = None
     async with sdgb_client(qr) as ctx:
-        return await _fetch_all(ctx)
+        raw = await _fetch_all(ctx)
+    if credential:
+        raw["_arcade_credential"] = credential
+    return raw
 
 
 def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, list[Path]]:
@@ -135,11 +147,27 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
     player_dir = root / "players" / str(result["user_id"])
     player_dir.mkdir(parents=True, exist_ok=True)
     raw_path = player_dir / "raw.json"
-    raw_path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    credential = result.pop("_arcade_credential", None)
+    fetched = result.get("fetched_at")
+    result["data_meta"] = {
+        "full_scan_at": fetched,
+        "last_updated_at": fetched,
+        "source": "full_scan",
+        "pc_stale": False,
+    }
+    tmp = raw_path.with_name("raw.json.tmp")
+    tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
-        raw_path.chmod(0o600)
+        tmp.chmod(0o600)
     except OSError:
         pass
+    os.replace(tmp, raw_path)
+    if credential:
+        try:
+            from . import arcade_sync
+            arcade_sync.save_credential(result["user_id"], credential, root)
+        except Exception:
+            pass
 
     portraits: list[Path] = []
     portrait = result["api"].get("GetUserPortraitApi") or {}

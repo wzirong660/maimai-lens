@@ -147,6 +147,16 @@ def build_profile(raw: dict, rows: Iterable[dict]) -> dict:
     }
 
 
+def data_meta(raw: dict) -> dict:
+    """Return the local data timestamps used by the web UI."""
+    meta = dict(raw.get("data_meta") or {})
+    fetched = raw.get("fetched_at")
+    if fetched:
+        meta.setdefault("full_scan_at", fetched)
+        meta.setdefault("last_updated_at", fetched)
+    return meta
+
+
 def load_raw(uid, data_dir: str | Path | None = None) -> Optional[dict]:
     root = Path(data_dir) if data_dir is not None else DATA_DIR
     path = root / "players" / str(uid) / "raw.json"

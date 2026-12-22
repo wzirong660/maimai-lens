@@ -22,7 +22,10 @@ if command -v uv >/dev/null 2>&1; then
     uv venv --python 3.11 "$VENV"
   fi
   log "Installing dependencies (uv)…"
-  uv pip install --python "$VENV/bin/python" -e '.[web]'
+  if ! uv pip install --python "$VENV/bin/python" -e '.[web,arcade]'; then
+    log "自动更新依赖（maimai-ffi）安装失败，退回到不含自动更新的 web 环境。"
+    uv pip install --python "$VENV/bin/python" -e '.[web]'
+  fi
 else
   if ! command -v python3.11 >/dev/null 2>&1; then
     echo "需要 Python 3.11（或先安装 uv：https://docs.astral.sh/uv/）。" >&2
@@ -34,7 +37,10 @@ else
   fi
   log "Installing dependencies…"
   "$VENV/bin/python" -m pip install --upgrade pip >/dev/null
-  "$VENV/bin/python" -m pip install -e '.[web]'
+  if ! "$VENV/bin/python" -m pip install -e '.[web,arcade]'; then
+    log "自动更新依赖（maimai-ffi）安装失败，退回到不含自动更新的 web 环境。"
+    "$VENV/bin/python" -m pip install -e '.[web]'
+  fi
 fi
 
 # 2) Shared data pack (features / stats / aliases / covers / demo player)

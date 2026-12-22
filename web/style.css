@@ -1230,9 +1230,22 @@ select {
 
 .b50-head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+
+.b50-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.b50-head .data-meta {
+  margin: 4px 0 0;
 }
 
 .b50-sub {
@@ -1580,6 +1593,13 @@ select {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.data-meta {
+  margin: 0 0 12px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .quadrant-grid {

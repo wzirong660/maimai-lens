@@ -9,7 +9,7 @@ from pathlib import Path
 
 PRIVATE_DIRS = ("data/", "web/data/", "web/covers/")
 ALLOWED = {"data/.gitkeep", "data/README.md", "data.example/README.md"}
-PRIVATE_NAMES = {"b50_credentials.json", "pc_records.json", "chart_stats.json", "aliases.json"}
+PRIVATE_NAMES = {"b50_credentials.json", "arcade_credential.json", "pc_records.json", "chart_stats.json", "aliases.json"}
 PRIVATE_SUFFIXES = {".jsonl", ".qr", ".pem", ".key"}
 QR_RE = re.compile(r"SGWCMAID[0-9A-F]{30,}")
 PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")

@@ -197,6 +197,39 @@
     return Number.isFinite(n) ? String(Math.round(n)) : '—';
   }
 
+  function fmtDateTime(value) {
+    if (!value) return '—';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  function dataMetaText(meta) {
+    if (!meta) return '';
+    var parts = [];
+    if (meta.pc_stale) {
+      parts.push('达成率 / B50 自动更新于 ' + fmtDateTime(meta.last_updated_at));
+      if (meta.full_scan_at) {
+        parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 的完整扫码');
+      }
+      if (meta.pc_unknown) {
+        parts.push('另有 ' + meta.pc_unknown + ' 首新成绩的 PC 尚未同步');
+      }
+    } else if (meta.last_updated_at) {
+      parts.push('完整同步于 ' + fmtDateTime(meta.last_updated_at));
+    }
+    if (meta.auto_refresh_available === false) {
+      parts.push('自动更新组件未安装');
+    } else if (meta.auto_refresh_enabled === true) {
+      parts.push('自动更新已启用');
+    } else if (meta.auto_refresh_enabled === false) {
+      parts.push('自动更新未启用（重新扫码一次）');
+    }
+    return parts.join(' · ');
+  }
+
   function dashValue(value) {
     return value === null || value === undefined || value === '' ? '—' : String(value);
   }
@@ -1676,6 +1709,7 @@
       chains.map(abilityChainCardHtml).join('') + '</div>' :
       '<p class="muted">暂无可用的紫谱链路。</p>';
     var rates = b50.rates || {};
+    var metaText = dataMetaText(data.meta);
     var chips = '<span>SSS+ <b>' + (rates['SSS+'] || 0) + '</b></span>' +
       '<span>SSS <b>' + (rates['SSS'] || 0) + '</b></span>' +
       '<span>SS+ <b>' + (rates['SS+'] || 0) + '</b></span>' +
@@ -1685,6 +1719,7 @@
         fmtRating(data.rating) + '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' +
         fmtRating(data.rating_b15) + '）· 匹配 ' + esc(dashValue(data.matched)) + ' / ' +
         esc(dashValue(data.total_scores)) + ' 条成绩</p>' +
+      (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
       '<div class="ability-top-grid">' +
         '<section class="panel ability-radar-panel">' +
           '<div class="analysis-section-head">' +
@@ -1893,14 +1928,18 @@
     }
   }
 
-  function showB50Bind(page, notice, isError) {
+  function showB50Bind(page, notice, isError, rebind) {
     if (!pageAlive(page)) return;
+    var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
+    var desc = rebind
+      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等），并顺便保存自动更新凭据。约 1 分钟，期间请不要上机。'
+      : '尚未绑定。请在 maimai 机器上打开二维码，把以 <code>SGWCMAID</code> 开头的文本粘贴到下面。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。';
+    var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
     page.innerHTML =
       '<div class="b50-bind-card">' +
-        '<p class="eyebrow">BIND PLAYER</p>' +
-        '<h2>绑定玩家二维码</h2>' +
-        '<p class="muted">尚未绑定。请在 maimai 机器上打开二维码，把以 ' +
-          '<code>SGWCMAID</code> 开头的文本粘贴到下面。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。</p>' +
+        '<p class="eyebrow">' + (rebind ? 'RE-SCAN' : 'BIND PLAYER') + '</p>' +
+        '<h2>' + title + '</h2>' +
+        '<p class="muted">' + desc + '</p>' +
         (notice ? '<p class="b50-notice' + (isError ? ' error' : '') + '">' +
           esc(notice) + '</p>' : '') +
         '<form id="b50BindForm" novalidate>' +
@@ -1916,9 +1955,9 @@
           '<p class="form-hint">二维码通常几分钟内过期；过期请重新获取。</p>' +
           '<div class="form-error" id="b50BindError" role="alert"></div>' +
           '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟）…</p>' +
-          '<button type="submit" class="primary-btn wide" id="b50BindBtn">绑定并提取全部数据</button>' +
+          '<button type="submit" class="primary-btn wide" id="b50BindBtn">' + submitLabel + '</button>' +
         '</form>' +
-        '<button type="button" class="ghost-btn wide" id="b50DemoBtn">没有二维码？用演示数据看看</button>' +
+        (rebind ? '' : '<button type="button" class="ghost-btn wide" id="b50DemoBtn">没有二维码？用演示数据看看</button>') +
       '</div>';
 
     var form = page.querySelector('#b50BindForm');
@@ -1990,7 +2029,7 @@
         if (response.ok && data && data.ok === true &&
             Array.isArray(data.b35) && Array.isArray(data.b15)) {
           renderB50Data(page, data);
-          showToast('绑定成功，已刷新全部数据');
+          showToast(rebind ? '完整同步完成' : '绑定成功，已刷新全部数据');
           return;
         }
         if (data && data.error) {
@@ -2002,13 +2041,13 @@
           errorEl.textContent = 'B50 需要本地服务（/api/b50 没有返回 JSON）';
         }
         button.disabled = false;
-        button.textContent = '绑定并提取全部数据';
+        button.textContent = submitLabel;
         if (progressEl) progressEl.hidden = true;
       }).catch(function () {
         if (!pageAlive(page)) return;
         errorEl.textContent = '无法连接本地 B50 服务';
         button.disabled = false;
-        button.textContent = '绑定并提取全部数据';
+        button.textContent = submitLabel;
         if (progressEl) progressEl.hidden = true;
       });
     });
@@ -2129,20 +2168,60 @@
     location.hash = chartLink(chart.index);
   }
 
+  function syncB50(page) {
+    var button = page.querySelector('#b50Sync');
+    if (!button) return;
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = '同步中…';
+    fetch('/api/refresh', { method: 'POST', cache: 'no-store' })
+      .then(function (response) {
+        return readApiJson(response).then(function (data) {
+          return { response: response, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!pageAlive(page)) return;
+        var data = result.data;
+        if (result.response.ok && data && data.ok === true) {
+          showToast('成绩已同步');
+          loadB50(page);
+          return;
+        }
+        showToast((data && data.error) || ('同步失败（HTTP ' + result.response.status + '）'));
+        button.disabled = false;
+        button.textContent = label;
+      })
+      .catch(function () {
+        if (!pageAlive(page)) return;
+        showToast('无法连接本地服务');
+        button.disabled = false;
+        button.textContent = label;
+      });
+  }
+
   function renderB50Data(page, data) {
     if (!pageAlive(page)) return;
     var b35 = b50SortScores(data.b35);
     var b15 = b50SortScores(data.b15);
+    var metaText = dataMetaText(data.meta);
+    var syncEnabled = !!(data.meta && data.meta.auto_refresh_enabled === true &&
+      data.meta.auto_refresh_available === true);
     page.innerHTML =
       '<header class="b50-head">' +
         '<p class="eyebrow">BEST 50</p>' +
         '<div class="b50-head-row">' +
           '<div>' +
             '<h1 class="b50-title">B50</h1>' +
-            '<p class="b50-sub">来自本机 api_server.py · 最近一次绑定' +
+            '<p class="b50-sub">来自本机 api_server.py' +
               (data.user && data.user.name ? ' · ' + esc(data.user.name) : '') + '</p>' +
+            (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
           '</div>' +
-          '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
+          '<div class="b50-head-actions">' +
+            (syncEnabled ? '<button type="button" class="ghost-btn" id="b50Sync">同步成绩</button>' : '') +
+            '<button type="button" class="ghost-btn" id="b50Scan">扫码更新</button>' +
+            '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
+          '</div>' +
         '</div>' +
       '</header>' +
       '<div class="rating-grid">' +
@@ -2180,6 +2259,16 @@
     var refresh = page.querySelector('#b50Refresh');
     if (refresh) {
       refresh.addEventListener('click', function () { loadB50(page); });
+    }
+    var scan = page.querySelector('#b50Scan');
+    if (scan) {
+      scan.addEventListener('click', function () {
+        showB50Bind(page, '', false, true);
+      });
+    }
+    var sync = page.querySelector('#b50Sync');
+    if (sync) {
+      sync.addEventListener('click', function () { syncB50(page); });
     }
     var tables = page.querySelector('#b50Tables');
     if (tables) {

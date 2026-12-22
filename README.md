@@ -24,6 +24,7 @@
   - 紫谱推荐 + 链路（以吃分推荐中的 Master 谱为目标，从链底向上生成贪心链）
   - 一键生成能力海报 PNG（浏览器 Canvas 绘制，不依赖外部服务或 CDN）
 - **Web 版（PWA）**：首页着陆页（搜索、B50 / 演示入口）、谱面库（搜索含别名，独立于首页）、谱面详情、链路生成、B50 页、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页拆歌与焦点链、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
+- **轻量自动更新**：一次二维码绑定同时保存长期只读凭据，之后本地服务定时拉取达成率 / DX 分并重算 B50，无需反复粘贴二维码；完整扫码（如「扫码更新」）仍用于更新 PC / FC / FS。详见下方「自动更新」。
 - **浅色毛玻璃界面**：网页使用浅色主题与 `backdrop-filter` 毛玻璃面板；固定背景层有缓慢漂移的雾面渐变色块和细颗粒纹理，遵循 `prefers-reduced-motion`，不需要外部图片或字体。
 
 ## 安装
@@ -38,7 +39,7 @@ cd maimai-lens
 bash scripts/install.sh
 ```
 
-脚本会：建 `.venv311` → 安装 `.[web]` → 下载共享数据包（[Release data-v1](https://github.com/wzirong660/maimai-lens/releases/tag/data-v1)，约 16 MB，含 features / chart_stats / 别名 / 曲绘 / 合成演示玩家）→ 生成 `web/data` 和 demo 玩家。数据包**不含任何玩家数据**；如果 GitHub 下载太慢，可以先手动下载，再用 `MAIMAI_LENS_DATA_PACK=/path/to/maimai-lens-data-v1.zip bash scripts/install.sh`。
+脚本会：建 `.venv311` → 安装 `.[web,arcade]`（含自动更新依赖）→ 下载共享数据包（[Release data-v1](https://github.com/wzirong660/maimai-lens/releases/tag/data-v1)，约 16 MB，含 features / chart_stats / 别名 / 曲绘 / 合成演示玩家）→ 生成 `web/data` 和 demo 玩家。数据包**不含任何玩家数据**；如果 GitHub 下载太慢，可以先手动下载，再用 `MAIMAI_LENS_DATA_PACK=/path/to/maimai-lens-data-v1.zip bash scripts/install.sh`。
 
 ### 手动安装（自备数据）
 
@@ -46,7 +47,8 @@ bash scripts/install.sh
 git clone https://github.com/wzirong660/maimai-lens.git
 cd maimai-lens
 python3.11 -m venv .venv311
-.venv311/bin/pip install -e '.[web]'   # 含 numpy、rikka-extra
+.venv311/bin/pip install -e '.[web,arcade]'   # 含 numpy、rikka-extra、自动更新依赖
+# 不需要自动更新时用 .[web]；只需 CLI / 分析时用 .[stats]
 # 只跑 CLI / 分析：pip install -e '.[stats]' 即可
 ```
 
@@ -57,6 +59,16 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 ```
 
 打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码；或点 **「没有二维码？用演示数据看看」** 进入合成演示模式。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据（约 1 分钟），然后为该浏览器建立独立会话；数据保存在 `data/players/<uid>/`，其他浏览器看不到。
+
+### 自动更新
+
+首次绑定（或在已绑定的 B50 页点「扫码更新」重新扫码）时，服务端会同时用 `maimai-ffi` 把这个二维码解析成一个长期只读的加密 userId，保存在 `data/players/<uid>/arcade_credential.json`（chmod 600，不进入 Git）。之后本地服务默认每 30 分钟拉取一次最新达成率 / DX 分，重算 B50 与 Rating，并更新能力页、吃分推荐和紫谱链路；不需要再粘贴二维码。
+
+- 想立即更新：B50 页出现「同步成绩」按钮后可手动触发一次；没有该按钮时先点「扫码更新」完成那次一次性绑定。
+- 完整扫码：只有完整扫码会更新 **PC / FC / FS**。自动更新后的页面会标明「达成率 / B50 自动更新于 … · PC / FC / FS 来自 … 完整扫码」；自动更新新增的曲目会先以 PC=0 进入分析，并提示「另有 N 首新成绩的 PC 尚未同步」，下次完整扫码时补齐。
+- 定时器：`MAIMAI_LENS_AUTO_REFRESH_MINUTES` 默认 `30`；设为 `0` 可关闭后台自动更新（仍可手动同步）。代理可用 `MAIMAI_LENS_ARCADE_PROXY` 或兼容的 `arcade_provider_http_proxy`。
+- 依赖：`pip install -e '.[arcade]'`（或重跑一键安装脚本）；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」。
+- 官方没有公开的长期成绩 API；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；当前规则下已与官方 B50 逐首核对一致，规则变化或 AP 加成仍以完整扫码为准。
 
 小范围分享（测试服）时，建议加一个共享邀请码，并只通过 HTTPS 隧道对外：
 
@@ -124,7 +136,7 @@ python3 web/build.py                 # 从 data/features.jsonl 生成 web/data/*
 python3 -m http.server 8080 --directory web
 ```
 
-B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要 `pip install -e '.[web]'`（`nonebot-plugin-rikka-extra`）；纯静态托管时 B50、分析、能力、拆歌与焦点链会提示"需要本地服务"。二维码只能使用一次，绑定请求约需 1 分钟（含安全登出等待）。
+B50 的二维码登录是服务端能力（浏览器无法直接调官方接口），需要 `pip install -e '.[web]'`（`nonebot-plugin-rikka-extra`）；自动更新另需 `pip install -e '.[arcade]'`（`maimai-ffi`）。纯静态托管时 B50、分析、能力、拆歌与焦点链会提示"需要本地服务"。二维码只能使用一次，绑定请求约需 1 分钟（含安全登出等待）；但一次绑定即可换到长期只读凭据，后续自动更新不需要再扫码。
 
 ### 能力页（#/ability）
 
@@ -144,7 +156,7 @@ B50 的二维码登录是服务端能力（浏览器无法直接调官方接口�
 - 相似度是**整首**的 38 维细标签画像（0.85 加权 cosine + 0.15 Jaccard），**不是**段落级；`segment` 是按时间硬切的，切点不一定是乐句/难点边界。
 - 权重 `taxonomy.py` 是**手工设定**，不是学出来的。
 - 回归解释力很弱（13+ 的 R² ≈ 14%，带 PC），只能当粗读数；**没有**历史快照，无法验证"练了有没有涨"。
-- PC 来自机台 `GetUserMusicApi.playCount`；`maimai-py` 的 ArcadeProvider 不解析这个字段。
+- PC / FC / FS 来自完整扫码的 `GetUserMusicApi`；自动更新使用的 Arcade 简化成绩接口不返回这些字段，所以它们停留在最近一次完整扫码。自动更新后的 B50 是本地按当前达成率重算的结果。
 
 ## 致谢
 

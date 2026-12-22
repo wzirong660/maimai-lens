@@ -15,6 +15,7 @@ dependencies = []
 stats = ["numpy>=1.24"]
 pq = ["pillow"]
 web = ["numpy>=1.24", "nonebot2>=2.0", "nonebot-plugin-rikka-extra>=0.5"]
+arcade = ["maimai-ffi>=0.7.2", "cryptography>=38.0", "httpx>=0.28.0"]
 
 [project.scripts]
 maimai-lens = "maimai_lens.cli:main"

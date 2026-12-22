@@ -66,6 +66,10 @@ similarity      = 0.85 × weighted_cosine + 0.15 × Jaccard(active_tags)
 - 稳定的弱项：16分连打；次一级：折返楼梯/反手倾向/双押带滑（13+）、折线滑/短滑（14+）。
 - 因为总分是整首混合、没有分段数据，只能做粗读数。
 
+### 自动更新里的 B50 重算
+
+轻量 Arcade 接口只返回达成率和 DX 分。自动更新时以当前 B15 版本集合筛选谱面，按单曲 rating 取 B35 前 35 首、B15 前 15 首；同 rating 先按达成率降序（与官方当前数据核对一致），再重算 B35 / B15 / 总 Rating。PC / FC / FS 保留最近一次完整扫码的值，不参与重算。
+
 ## 4.5 能力页
 
 能力页把 B50 分析进一步拆成"能力画像 + 收益建议"：
@@ -84,6 +88,6 @@ similarity      = 0.85 × weighted_cosine + 0.15 × Jaccard(active_tags)
 ## 6. 已知限制
 
 - 没有游玩历史：无法验证"练了之后有没有涨"（只能对比 B50 快照）。
-- `maimai-py` 的 ArcadeProvider 丢掉 `playCount`；PC 走 `nonebot-plugin-rikka-extra` 的 `score.run_workflow(qr)` 才能拿到。
+- 自动更新接口不返回 PC / FC / FS；这些字段需要完整扫码（`nonebot-plugin-rikka-extra` 的 `GetUserMusicApi`）才能拿到。
 - 曲绘与曲名别名来自外部来源，可能缺失。
 - 相似度权重未用数据训练；回归解释力低。

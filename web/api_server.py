@@ -32,6 +32,10 @@ INVITE_CODE = os.environ.get("MAIMAI_LENS_INVITE", "")
 # Development only: expose one local player when no cookie is present. Never
 # set this when the server is shared with other people.
 DEV_UID = os.environ.get("MAIMAI_LENS_DEV_UID", "")
+try:
+    AUTO_REFRESH_MINUTES = float(os.environ.get("MAIMAI_LENS_AUTO_REFRESH_MINUTES", "30"))
+except ValueError:
+    AUTO_REFRESH_MINUTES = 30.0
 
 _bind_lock = threading.Lock()
 _session_lock = threading.Lock()
@@ -94,6 +98,18 @@ def _chart_stats():
         except Exception:
             _CACHE["stats"] = None
     return _CACHE["stats"]
+
+
+def _data_meta(uid, raw_player):
+    meta = player.data_meta(raw_player)
+    try:
+        from maimai_lens import arcade_sync
+        meta["auto_refresh_available"] = arcade_sync.available()
+        meta["auto_refresh_enabled"] = arcade_sync.has_credential(uid, DATA_DIR)
+    except Exception:
+        meta["auto_refresh_available"] = False
+        meta["auto_refresh_enabled"] = False
+    return meta
 
 
 def _chart_brief(c):
@@ -176,6 +192,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 out = player.build_b50(raw_player, _rows())
                 out["user"] = player.build_profile(raw_player, _rows())["user"]
+                out["meta"] = _data_meta(uid, raw_player)
                 return self._json(200, out)
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
@@ -216,6 +233,27 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, out, cookie=self._cookie_header(sid))
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+        if path == "/api/refresh":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+            from maimai_lens import arcade_sync
+            if not arcade_sync.available():
+                return self._json(400, {"ok": False, "error": "自动更新组件未安装（maimai-ffi）"})
+            if not arcade_sync.load_credential(uid, DATA_DIR):
+                return self._json(400, {"ok": False, "error": "尚未启用自动更新：请重新扫码一次"})
+            if not _bind_lock.acquire(blocking=False):
+                return self._json(409, {"ok": False, "error": "正在绑定或同步，请稍后再试"})
+            try:
+                result = arcade_sync.refresh_player_sync(uid, DATA_DIR, rows=_rows())
+                raw_after = player.load_raw(uid, DATA_DIR)
+                if raw_after:
+                    result["meta"] = _data_meta(uid, raw_after)
+                return self._json(200, result)
+            except Exception as e:
+                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+            finally:
+                _bind_lock.release()
         if path != "/api/b50":
             return self._json(404, {"ok": False, "error": "not found"})
         try:
@@ -239,6 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "b35": profile["b35"],
                 "b15": profile["b15"],
                 "user": profile["user"],
+                "meta": _data_meta(profile["user_id"], raw_player),
             }
             return self._json(200, out, cookie=self._cookie_header(sid))
         except Exception as e:
@@ -308,6 +347,7 @@ def _api_ability(qs, uid=None):
         evaluation=out["b50"],
     )
     out["user"] = player.build_profile(raw_player, rows)["user"]
+    out["meta"] = _data_meta(uid, raw_player)
     return out
 
 
@@ -346,8 +386,44 @@ def _api_analysis(qs, uid=None):
     }
 
 
+def _auto_refresh_loop():
+    if AUTO_REFRESH_MINUTES <= 0:
+        return
+    try:
+        from maimai_lens import arcade_sync
+    except Exception:
+        return
+    if not arcade_sync.available():
+        return
+    time.sleep(10)
+    while True:
+        try:
+            if _bind_lock.acquire(blocking=False):
+                try:
+                    results = arcade_sync.refresh_all(
+                        DATA_DIR, _rows(),
+                        min_interval_seconds=AUTO_REFRESH_MINUTES * 60,
+                    )
+                finally:
+                    _bind_lock.release()
+                for item in results:
+                    if item.get("ok"):
+                        sys.stderr.write("[auto-refresh] uid %s rating %s\n" %
+                                         (item.get("uid"), item.get("rating")))
+                    else:
+                        sys.stderr.write("[auto-refresh] uid %s failed: %s\n" %
+                                         (item.get("uid"), item.get("error")))
+                sys.stderr.flush()
+        except Exception as exc:
+            sys.stderr.write("[auto-refresh] %s: %s\n" % (type(exc).__name__, exc))
+            sys.stderr.flush()
+        time.sleep(AUTO_REFRESH_MINUTES * 60)
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     host = os.environ.get("MAIMAI_LENS_HOST", "127.0.0.1")
     print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
+    if AUTO_REFRESH_MINUTES > 0:
+        threading.Thread(target=_auto_refresh_loop, name="arcade-auto-refresh", daemon=True).start()
     ThreadingHTTPServer((host, port), Handler).serve_forever()

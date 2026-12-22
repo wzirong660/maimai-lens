@@ -1,6 +1,6 @@
 # 舞萌链路 PWA
 
-> ⚠️ **2026-12-22 更新**：本文件里关于「B50 登录凭证保存 / maimai-py ArcadeProvider」的描述属于旧实现。当前实现是：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`；`GET /api/b50` 读取已保存的数据，不再每次登录；`b50_credentials.json` 已不再使用。完整说明见根目录 README 与 `docs/DATA.md`。
+> **2026-12-22 更新（轻量自动更新）**：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`。首次绑定（或在已绑定 B50 页点「扫码更新」）会同时用 `maimai-ffi` 保存长期只读凭据 `data/players/<uid>/arcade_credential.json`（chmod 600，不进入 Git）；本地服务默认每 30 分钟更新达成率 / DX 分并重算 B50。二维码本身只在内存中使用，不落盘；PC / FC / FS 仍来自最近一次完整扫码。
 
 把「maimai 谱面分析 + 训练链路 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与训练链路可离线使用**；B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py` 提供本地 API，纯静态托管时会优雅降级。
 
@@ -8,7 +8,7 @@
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
 - 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
 - 生成链路：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；输出路径表、每步 common/缺失 tags、相似度、Δ定数；可复制文本或导出 `.md`。
-- B50：通过同服务的 `/api/b50` 读取最近一次绑定的 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。
+- B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 二维码文本绑定、按单曲 rating 降序、点击行跳转对应谱面详情。首次绑定会保存长期只读凭据；页面显示「完整同步」与「自动更新」时间，自动更新后 PC / FC / FS 仍标注为最近一次完整扫码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制并下载 PNG。
 - 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
@@ -55,9 +55,10 @@ python3 web/api_server.py 8765
 # 浏览器打开 http://127.0.0.1:8765/
 ```
 
-- 登录凭证由后端保存于 `data/b50_credentials.json`（后端会 chmod 600）；前端不保存凭证，也不缓存 B50 响应。
+- 浏览器只持有会话 cookie；长期自动更新凭据保存在后端 `data/players/<uid>/arcade_credential.json`（chmod 600），二维码本身不落盘；前端不保存凭据，也不缓存 B50 响应。
 - 如果从未绑定，GET 会返回 404，页面显示二维码输入框；二维码文本只在同源 POST 给本地服务。
-- 同一个服务还提供 `/api/analysis`、`/api/ability`、`/api/breakdown`、`/api/focus`；前端不缓存这些响应。
+- 同一个服务还提供 `/api/analysis`、`/api/ability`、`/api/breakdown`、`/api/focus`；`POST /api/refresh` 触发一次自动更新；前端不缓存这些响应。
+- 自动更新需要额外安装 `maimai-ffi`（`pip install -e '.[arcade]'`）；未安装时 B50 / 能力页仍可正常使用，只显示「自动更新组件未安装」。后台更新间隔由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制，默认 30 分钟，设 `0` 关闭。
 - 详细 API 行为见下方「B50 功能」和「分析 / 拆歌 / 焦点链」。
 
 ## 分析 / 拆歌 / 焦点链
@@ -82,7 +83,8 @@ python3 web/api_server.py 8765
 - 绑定失败：把后端返回的 `error` 字符串原样显示在表单错误区，同时保留输入内容。
 - 点击 B50 行：用 `title + level_index + level_value` 在 `charts.json` 里匹配谱面。标题比较会做 NFKC（全半角归一）、大小写折叠，并去掉末尾 `[DX]`/`[SD]`；`ReMASTER` 与 `Re:MASTER` 视为同一难度。匹配成功后跳到 `#/chart/<行号>` 详情页；找不到时提示 **「不在谱面库」**。
 - 纯静态托管（GitHub Pages 等）：`/api/b50` 会 404（可能是 HTML），页面显示 **「B50 需要本地服务」**，不影响谱面库和链路功能。
-- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/b50_credentials.json` 或由后端未来补充接口。
+- **自动更新**：`GET /api/b50` 返回 `meta`（完整同步时间、最后更新时间、是否启用自动更新、是否安装组件）。有长期凭据时，B50 页显示「同步成绩」按钮；点击后 `POST /api/refresh`，服务端拉取最新达成率 / DX 分并重算 B50。后台线程默认每 30 分钟做同样的事情。自动更新后的数据会显示「达成率 / B50 自动更新于 … · PC / FC / FS 来自 … 完整扫码」；新增曲目在下次完整扫码前 PC=0，页面会提示数量。没有凭据时显示「自动更新未启用（重新扫码一次）」；点 B50 页的「扫码更新」会打开重新扫码表单，同时保存每次新绑定的长期凭据。
+- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/players/<uid>/` 或 `data/sessions.json` 中对应会话，并重启服务；自动更新凭据也在 `data/players/<uid>/arcade_credential.json`，删除玩家目录时会一起清掉。
 
 ## 曲绘
 
@@ -275,8 +277,9 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - **重复 chart_id**：8 个重复 chart_id 的谱面全部保留；链接使用行序号而不是 chart_id。
 - **低定数目标**：默认 10 步在部分低等级目标上可能无解，页面会提示「未找到可行链路：可尝试减少步数或降低最低定数。」并保留表单；这与 `path.py` 的无解判定一致。
 - **B50 依赖本地服务**：`/api/b50` 不在纯静态包里，必须和 `api_server.py` 同源运行；纯静态托管只显示降级提示。前端按“标题 + 难度 + 定数”严格匹配，当前 B50 的 50 首全部可匹配；若未来谱面库缺歌或改名，会提示「不在谱面库」。
-- **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。绑定凭证在后端 `data/b50_credentials.json`，前端不缓存 B50 响应，也不接触凭证文件。
-- **B50 / 分析接口安全**：`/api/b50`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码，自动化测试只验证了 POST 路由与错误返回同 UI 的成功刷新路径（模拟接口）。
+- **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。请删除 `data/players/<uid>/`（含 `raw.json` 与 `arcade_credential.json`）或 `data/sessions.json` 中对应会话；前端不缓存 B50 响应，也不接触凭据文件。
+- **自动更新边界**：自动更新用的是只读 Arcade 简化成绩接口，不返回 PC / FC / FS；这些字段只有完整扫码（B50 页「扫码更新」）才更新。B50 / Rating 由本地按当前达成率重算；当前规则下与官方 B50 逐首核对一致，但 AP / FC 加成或未来规则变化仍以完整扫码为准。后台计划任务只在本地服务运行期间生效；如服务停了，重新启动后会按间隔补一次。
+- **B50 / 分析接口安全**：`/api/b50`、`/api/refresh`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码；自动化测试验证了本地合并 / B50 重算、元数据、未启用提示和 UI 路径，真实长期凭据需要一次真机扫码后验证。
 - **分析 / 拆歌 / 焦点链依赖本地服务**：`/api/analysis`、`/api/breakdown`、`/api/focus` 不在纯静态包里，纯静态托管只能显示「需要本地服务」。分析页强项按 avg 降序展示；默认 focus tags 取跨分段最高强度、首次出现顺序的前 3 个。
 - **曲绘**：diving-fish / lxns 可能对部分 song_id 没有图、限流或不可达；此时显示本地渐变占位。本地 `covers/` 为生成物且被 gitignore，未命中时首次显示需要联网。
 - **离线与 iOS**：service worker 只能在 HTTPS/localhost 下启用；iPhone 从局域网 IP 的 HTTP 打开不会离线（B50 页面仍可在局域网 HTTP 下工作，但无离线壳）。iOS 可能回收长期未使用站点的存储；quick tunnel 地址不固定。剪贴板/文件下载在 iOS 独立 PWA 中受系统权限影响；复制失败时会退回 `execCommand('copy')`，导出通过 Blob 下载，若系统拦截可改用复制文本。
@@ -286,4 +289,4 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 
 - 谱面特征来自本仓库只读数据 `data/features.jsonl`，由 `maimai_lens/extract_features.py` 与 `maimai_lens/taxonomy.py` 分析产出。
 - **maimai / 舞萌的谱面、音乐及相关素材版权归 SEGA 所有**；曲绘同样归其权利人所有。本工具仅做特征分析与练习路径推荐，不包含音频、谱面文件或任何可替代官方游玩的资源；本地 `covers/` 为曲绘缓存、被 gitignore，仓库不随包提交曲绘；仅供个人学习、研究自用，请勿再分发相关素材或用于商业用途。曲绘未命中本地缓存时从第三方站点（diving-fish / lxns）外链读取。
-- 谱面分析、链路与后端没有统计；外链曲绘请求使用 `referrerpolicy="no-referrer"`。B50 成绩通过本机 `api_server.py` 使用 maimai-py/ArcadeProvider 读取；`data/b50_credentials.json` 仅由后端读写，前端不会收到或持久化登录凭证，请勿把该文件或带 B50 / 分析 API 的服务暴露给不受信的人。
+- 谱面分析、链路与后端没有统计；外链曲绘请求使用 `referrerpolicy="no-referrer"`。B50 成绩通过本机 `api_server.py` 使用完整扫码数据与 `maimai-ffi` 的长期只读凭据读取；`data/players/<uid>/arcade_credential.json` 仅由后端读写，前端不会收到或持久化登录凭据，请勿把该文件、玩家目录或带 B50 / 分析 API 的服务暴露给不受信的人。

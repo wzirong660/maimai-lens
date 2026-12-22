@@ -6,7 +6,7 @@
  *   node pwa/test_b50.js http://127.0.0.1:8765
  *
  * The POST check deliberately uses an invalid QR so it never overwrites the
- * saved credentials.  A successful bind still needs a live SGWCMAID QR from
+ * saved player data.  A successful bind still needs a live SGWCMAID QR from
  * the arcade machine.
  */
 'use strict';
