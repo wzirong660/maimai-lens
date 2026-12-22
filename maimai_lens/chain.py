@@ -328,7 +328,7 @@ def describe_target(target: dict) -> List[str]:
     top_names = sorted(target["fine_tags"], key=lambda n: target["fine_tags"][n], reverse=True)[:15]
     raw_keys = {}
     # raw field names are the keys in taxonomy; build from fine tags order
-    from taxonomy import FINE_TAGS
+    from .taxonomy import FINE_TAGS
     raw_keys = {name: key for name, key, _g in FINE_TAGS}
     for name in top_names:
         out.append("| %s | %.3f | %.5g |" % (
