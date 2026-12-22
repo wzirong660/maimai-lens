@@ -226,7 +226,7 @@
     } else if (meta.auto_refresh_enabled === true) {
       parts.push('自动更新已启用');
     } else if (meta.auto_refresh_enabled === false) {
-      parts.push('自动更新未启用（重新扫码一次）');
+      parts.push('自动更新暂未启用');
     }
     return parts.join(' · ');
   }
@@ -2198,7 +2198,7 @@
     if (!pageAlive(page)) return;
     var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
     var desc = rebind
-      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等），并顺便保存自动更新凭据。可粘贴二维码文本或机台/微信链接（会自动转换）。约 1 分钟，期间请不要上机。'
+      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）。可粘贴二维码文本或机台/微信链接（会自动转换）。约 1 分钟，期间请不要上机。'
       : '尚未绑定。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。';
     var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
     page.innerHTML =

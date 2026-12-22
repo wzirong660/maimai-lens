@@ -172,13 +172,18 @@ async def fetch_raw(qr: str) -> dict:
     except Exception as exc:  # pragma: no cover - depends on optional env
         raise RuntimeError("QR 抓取需要 nonebot-plugin-rikka-extra（Python 3.10/3.11）") from exc
     credential = None
-    try:
-        # Resolving the QR to the long-lived encrypted id does not consume the
-        # QR; the actual title-server login below still consumes it normally.
-        from . import arcade_sync
-        credential = await asyncio.wait_for(arcade_sync.capture_credential(qr), timeout=8)
-    except Exception:
-        credential = None
+    # 2026-12-23: On a fresh QR, calling get_uid_encrypted immediately before
+    # sdgb_client made the title-server QR parse fail.  Only one QR-consumer
+    # call is safe.  Keep credential capture opt-in until a single-parse flow
+    # is implemented; binding itself must not depend on it.
+    if os.environ.get("MAIMAI_LENS_CAPTURE_CREDENTIAL", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    ):
+        try:
+            from . import arcade_sync
+            credential = await asyncio.wait_for(arcade_sync.capture_credential(qr), timeout=8)
+        except Exception:
+            credential = None
     async with sdgb_client(qr) as ctx:
         raw = await _fetch_all(ctx)
     if credential:
