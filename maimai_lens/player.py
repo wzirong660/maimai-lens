@@ -62,15 +62,16 @@ def _ser_b50_entry(entry: dict, idx: dict, score_idx: dict) -> Optional[dict]:
     music_id, level = int(entry["musicId"]), int(entry["level"])
     f = _find_chart(idx, music_id, level)
     ach = achievement_value(entry["achievement"])
+    score = score_idx.get((music_id, level)) or {}
     if f is None:
         return {
             "id": music_id, "title": f"#{music_id}", "type": "DX",
             "level": "?", "level_index": LEVEL_NAMES[level] if level < len(LEVEL_NAMES) else str(level),
             "level_value": None, "achievements": ach, "dx_score": None,
             "dx_rating": None, "rate": None, "fc": None, "fs": None, "dx_star": None,
+            "play_count": score.get("playCount"),
         }
     ds = float(f["level_num"])
-    score = score_idx.get((music_id, level)) or {}
     rating = single_rating(ach, ds)
     return {
         "id": music_id,
@@ -86,6 +87,7 @@ def _ser_b50_entry(entry: dict, idx: dict, score_idx: dict) -> Optional[dict]:
         "fc": FC_NAMES[score["comboStatus"]] if isinstance(score.get("comboStatus"), int) and 0 <= score["comboStatus"] < len(FC_NAMES) else None,
         "fs": SYNC_NAMES[score["syncStatus"]] if isinstance(score.get("syncStatus"), int) and 0 <= score["syncStatus"] < len(SYNC_NAMES) else None,
         "dx_star": None,
+        "play_count": score.get("playCount"),
     }
 
 

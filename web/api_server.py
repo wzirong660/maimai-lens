@@ -196,7 +196,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
             try:
                 out = player.build_b50(raw_player, _rows())
-                out["user"] = player.build_profile(raw_player, _rows())["user"]
+                profile = player.build_profile(raw_player, _rows())
+                out["user"] = profile["user"]
+                out["score_count"] = profile.get("score_count")
+                out["total_pc"] = profile.get("total_pc")
                 out["meta"] = _data_meta(uid, raw_player)
                 return self._json(200, out)
             except Exception as e:
@@ -274,6 +277,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "b35": profile["b35"],
                 "b15": profile["b15"],
                 "user": profile["user"],
+                "score_count": profile.get("score_count"),
+                "total_pc": profile.get("total_pc"),
                 "meta": _data_meta(profile["user_id"], raw_player),
             }
             return self._json(200, out, cookie=self._cookie_header(sid))

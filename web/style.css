@@ -1409,7 +1409,7 @@ select {
 }
 
 .b50-table {
-  min-width: 760px;
+  min-width: 820px;
 }
 
 .b50-table .b50-row {
@@ -3034,5 +3034,121 @@ select {
 
   .chain-poster-cta .primary-btn {
     width: 100%;
+  }
+}
+
+/* ---------------------------------------------------------- image preview */
+
+body.image-preview-open {
+  overflow: hidden;
+}
+
+.image-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(38, 33, 58, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.image-preview {
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 28px 80px rgba(38, 33, 58, 0.34);
+}
+
+.image-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.image-preview-head .eyebrow {
+  margin: 0 0 4px;
+}
+
+.image-preview-head h3 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.image-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(255, 192, 220, 0.22), transparent 40%),
+    radial-gradient(circle at 92% 100%, rgba(191, 217, 255, 0.26), transparent 44%),
+    #f7f4fb;
+  text-align: center;
+}
+
+.image-preview-body img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 16px;
+  box-shadow: 0 12px 34px rgba(82, 62, 145, 0.16);
+}
+
+.image-preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.image-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .image-preview-overlay {
+    padding: 8px;
+  }
+
+  .image-preview {
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 20px;
+  }
+
+  .image-preview-head {
+    padding: 14px 14px 10px;
+  }
+
+  .image-preview-body {
+    padding: 10px;
+  }
+
+  .image-preview-foot {
+    padding: 12px 14px;
   }
 }

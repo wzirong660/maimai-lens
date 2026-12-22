@@ -1029,7 +1029,7 @@
         '<div class="chain-poster-copy">' +
           '<p class="eyebrow">SHAREABLE TREE</p>' +
           '<h3>把这条多链生成一张树图</h3>' +
-          '<p>目标在上、配置分支向下；越靠近目标、局部配置越相似的歌曲，节点会画得越大。生成后自动下载 PNG。</p>' +
+          '<p>目标在上、配置分支向下；越靠近目标、局部配置越相似的歌曲，节点会画得越大。生成后可预览并保存 PNG 到本机。</p>' +
         '</div>' +
         '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成训练树图 →</button>' +
       '</div>';
@@ -1066,7 +1066,7 @@
         button.textContent = '生成中…';
       });
       window.MaimaiChainTree.render(target, data).then(function (blob) {
-        downloadBlobFile('maimai-chain-tree-' + target.chart_id + '.png', blob, '链路树图已生成');
+        showImagePreview(blob, 'maimai-chain-tree-' + target.chart_id + '.png', '训练树图已生成');
       }).catch(function (err) {
         showToast('链路树图生成失败：' + ((err && err.message) || err));
       }).then(function () {
@@ -1091,6 +1091,77 @@
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
     showToast(message || '已下载');
+  }
+
+  function fileDateStamp() {
+    var now = new Date();
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
+  }
+
+  function safeFilePart(value, fallback) {
+    var text = String(value === null || value === undefined ? '' : value)
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return text.slice(0, 32) || fallback;
+  }
+
+  function showImagePreview(blob, filename, title) {
+    var previousFocus = document.activeElement;
+    var url = URL.createObjectURL(blob);
+    var existing = document.querySelector('.image-preview-overlay');
+    if (existing) existing.remove();
+    var overlay = document.createElement('div');
+    overlay.className = 'image-preview-overlay';
+    overlay.innerHTML =
+      '<div class="image-preview" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+        '<div class="image-preview-head">' +
+          '<div>' +
+            '<p class="eyebrow">LOCAL EXPORT</p>' +
+            '<h3>' + esc(title) + '</h3>' +
+          '</div>' +
+          '<button type="button" class="ghost-btn" data-image-preview-close>关闭</button>' +
+        '</div>' +
+        '<div class="image-preview-body">' +
+          '<img alt="' + esc(title) + '">' +
+        '</div>' +
+        '<div class="image-preview-foot">' +
+          '<span>图片只在本机生成，不上传。手机上可长按图片保存。</span>' +
+          '<div class="image-preview-actions">' +
+            '<a class="primary-btn compact" id="imagePreviewSave">保存到本机</a>' +
+            '<button type="button" class="ghost-btn" data-image-preview-close>关闭</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    document.body.classList.add('image-preview-open');
+    var image = overlay.querySelector('img');
+    if (image) image.src = url;
+    var save = overlay.querySelector('#imagePreviewSave');
+    if (save) {
+      save.href = url;
+      save.download = filename;
+    }
+    function closePreview() {
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('image-preview-open');
+      if (url) URL.revokeObjectURL(url);
+      overlay.remove();
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        try { previousFocus.focus(); } catch (err) { /* ignore */ }
+      }
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') closePreview();
+    }
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay || (event.target.closest && event.target.closest('[data-image-preview-close]'))) {
+        closePreview();
+      }
+    });
+    document.addEventListener('keydown', onKey);
+    var closeButton = overlay.querySelector('[data-image-preview-close]');
+    if (closeButton) setTimeout(function () { closeButton.focus(); }, 0);
   }
 
   function downloadTextFile(filename, text) {
@@ -2083,15 +2154,8 @@
       poster.disabled = true;
       poster.textContent = '生成中…';
       window.MaimaiPoster.render(abilityData).then(function (blob) {
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement('a');
-        link.href = url;
-        link.download = '能力海报_' + (abilityData.user && abilityData.user.name ? abilityData.user.name : 'player') + '.png';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-        showToast('能力海报已生成');
+        var playerName = abilityData.user && abilityData.user.name ? abilityData.user.name : 'player';
+        showImagePreview(blob, '能力海报_' + safeFilePart(playerName, 'player') + '.png', '能力海报已生成');
       }).catch(function (err) {
         showToast('海报生成失败：' + ((err && err.message) || err));
       }).then(function () {
@@ -2423,6 +2487,7 @@
           (score.rate ? '<span class="score-rate">' + esc(score.rate) + '</span>' : '') +
         '</td>' +
         '<td class="num">' + esc(dashValue(score.dx_score)) + '</td>' +
+        '<td class="num">' + esc(dashValue(score.play_count)) + '</td>' +
         '<td class="num rating-cell">' + esc(dashValue(score.dx_rating)) + '</td>' +
       '</tr>';
     }).join('');
@@ -2430,7 +2495,7 @@
       '<table class="path-table b50-table">' +
         '<thead><tr>' +
           '<th>#</th><th>曲名</th><th>难度</th><th>定数</th>' +
-          '<th>达成率</th><th>DX 分</th><th>单曲 rating</th>' +
+          '<th>达成率</th><th>DX 分</th><th>PC</th><th>单曲 rating</th>' +
         '</tr></thead>' +
         '<tbody>' + rows + '</tbody>' +
       '</table>' +
@@ -2489,6 +2554,14 @@
     var b35 = b50SortScores(data.b35);
     var b15 = b50SortScores(data.b15);
     var metaText = dataMetaText(data.meta);
+    var poolParts = [];
+    if (data.score_count !== null && data.score_count !== undefined) {
+      poolParts.push('全成绩 ' + data.score_count + ' 首');
+    }
+    if (data.total_pc !== null && data.total_pc !== undefined) {
+      poolParts.push('PC ' + data.total_pc);
+    }
+    var metaLine = poolParts.concat(metaText ? [metaText] : []).join(' · ');
     var syncEnabled = !!(data.meta && data.meta.auto_refresh_enabled === true &&
       data.meta.auto_refresh_available === true);
     page.innerHTML =
@@ -2499,9 +2572,10 @@
             '<h1 class="b50-title">B50</h1>' +
             '<p class="b50-sub">来自本机 api_server.py' +
               (data.user && data.user.name ? ' · ' + esc(data.user.name) : '') + '</p>' +
-            (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
+            (metaLine ? '<p class="data-meta">' + esc(metaLine) + '</p>' : '') +
           '</div>' +
           '<div class="b50-head-actions">' +
+            '<button type="button" class="ghost-btn" id="b50Image">生成图片</button>' +
             (syncEnabled ? '<button type="button" class="ghost-btn" id="b50Sync">同步成绩</button>' : '') +
             '<button type="button" class="ghost-btn" id="b50Scan">扫码更新</button>' +
             '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
@@ -2538,6 +2612,14 @@
           '</div>' +
           b50TableHtml(b15) +
         '</section>' +
+      '</div>' +
+      '<div class="chain-poster-cta b50-poster-cta">' +
+        '<div class="chain-poster-copy">' +
+          '<p class="eyebrow">BEST 50 POSTER</p>' +
+          '<h3>把这 50 首生成一张图片</h3>' +
+          '<p>包含玩家名、Rating、B35 / B15 全部曲目、封面、达成率与单曲 rating；生成后可预览并保存 PNG 到本机。</p>' +
+        '</div>' +
+        '<button type="button" class="primary-btn" id="b50ImageBottom">生成 B50 图片 →</button>' +
       '</div>';
 
     var refresh = page.querySelector('#b50Refresh');
@@ -2554,6 +2636,39 @@
     if (sync) {
       sync.addEventListener('click', function () { syncB50(page); });
     }
+    var imageBtn = page.querySelector('#b50Image');
+    var imageBtnBottom = page.querySelector('#b50ImageBottom');
+    var b50ImageBusy = false;
+    function generateB50Image() {
+      if (b50ImageBusy) return;
+      if (!window.MaimaiB50Poster || typeof window.MaimaiB50Poster.render !== 'function') {
+        showToast('B50 图片模块未加载，请刷新页面');
+        return;
+      }
+      b50ImageBusy = true;
+      var buttons = [imageBtn, imageBtnBottom].filter(function (button) { return !!button; });
+      var labels = buttons.map(function (button) { return button.textContent; });
+      buttons.forEach(function (button) {
+        button.disabled = true;
+        button.textContent = '生成中…';
+      });
+      var playerName = data.user && data.user.name ? data.user.name : 'player';
+      var ratingPart = data.rating !== null && data.rating !== undefined ? '_' + data.rating : '';
+      var filename = 'B50_' + safeFilePart(playerName, 'player') + ratingPart + '_' + fileDateStamp() + '.png';
+      window.MaimaiB50Poster.render(data, charts).then(function (blob) {
+        showImagePreview(blob, filename, 'B50 图片已生成');
+      }).catch(function (err) {
+        showToast('B50 图片生成失败：' + ((err && err.message) || err));
+      }).then(function () {
+        b50ImageBusy = false;
+        buttons.forEach(function (button, index) {
+          button.disabled = false;
+          button.textContent = labels[index];
+        });
+      });
+    }
+    if (imageBtn) imageBtn.addEventListener('click', generateB50Image);
+    if (imageBtnBottom) imageBtnBottom.addEventListener('click', generateB50Image);
     var tables = page.querySelector('#b50Tables');
     if (tables) {
       tables.addEventListener('click', function (event) {

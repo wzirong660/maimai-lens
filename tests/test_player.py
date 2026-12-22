@@ -56,6 +56,7 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(master["rate"], "SSS+")
         self.assertEqual(master["fc"], "AP")
         self.assertEqual(master["fs"], "SYNC")
+        self.assertEqual(master["play_count"], 7)
         remaster = out["b15"][0]
         self.assertEqual(remaster["title"], "Expert Song")
         self.assertEqual(remaster["type"], "STANDARD")
