@@ -194,7 +194,27 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/api/b50":
+        path = self.path.split("?")[0]
+        if path == "/api/demo":
+            try:
+                raw_player = player.load_raw("demo", DATA_DIR)
+                if not raw_player:
+                    return self._json(404, {"ok": False, "error": "演示数据未安装：运行 scripts/make_demo.py 或下载数据包"})
+                profile = player.build_profile(raw_player, _rows())
+                sid = _new_session("demo")
+                out = {
+                    "ok": True,
+                    "rating": profile["rating"],
+                    "rating_b35": profile["rating_b35"],
+                    "rating_b15": profile["rating_b15"],
+                    "b35": profile["b35"],
+                    "b15": profile["b15"],
+                    "user": profile["user"],
+                }
+                return self._json(200, out, cookie=self._cookie_header(sid))
+            except Exception as e:
+                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+        if path != "/api/b50":
             return self._json(404, {"ok": False, "error": "not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)

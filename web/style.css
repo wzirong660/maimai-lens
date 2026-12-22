@@ -798,6 +798,11 @@ select {
   gap: 8px;
 }
 
+.ghost-btn.wide {
+  width: 100%;
+  margin-top: 10px;
+}
+
 .ghost-btn {
   display: inline-flex;
   align-items: center;

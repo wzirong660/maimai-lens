@@ -20,10 +20,23 @@
 
 ## 安装
 
+### 一键安装（推荐）
+
+需要 **Python 3.11**（或先装 [uv](https://docs.astral.sh/uv/)，脚本会自动用它建环境）。macOS / Linux：
+
 ```bash
-git clone <this repo>
+git clone https://github.com/wzirong660/maimai-lens.git
 cd maimai-lens
-# 需要 Python 3.11；完整网页功能（二维码绑定 / B50 / 分析）要装 web 依赖
+bash scripts/install.sh
+```
+
+脚本会：建 `.venv311` → 安装 `.[web]` → 下载共享数据包（[Release data-v1](https://github.com/wzirong660/maimai-lens/releases/tag/data-v1)，约 16 MB，含 features / chart_stats / 别名 / 曲绘 / 合成演示玩家）→ 生成 `web/data` 和 demo 玩家。数据包**不含任何玩家数据**；如果 GitHub 下载太慢，可以先手动下载，再用 `MAIMAI_LENS_DATA_PACK=/path/to/maimai-lens-data-v1.zip bash scripts/install.sh`。
+
+### 手动安装（自备数据）
+
+```bash
+git clone https://github.com/wzirong660/maimai-lens.git
+cd maimai-lens
 python3.11 -m venv .venv311
 .venv311/bin/pip install -e '.[web]'   # 含 numpy、rikka-extra
 # 只跑 CLI / 分析：pip install -e '.[stats]' 即可
@@ -32,9 +45,10 @@ python3.11 -m venv .venv311
 ## 运行网页版（每个浏览器独立绑定）
 
 ```bash
-MAIMAI_LENS_DATA="$PWD/data" MAIMAI_LENS_CHARTS="/path/to/maicharts" \
-  .venv311/bin/python web/api_server.py 8765
+MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 ```
+
+打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码；或点 **「没有二维码？用演示数据看看」** 进入合成演示模式。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据（约 1 分钟），然后为该浏览器建立独立会话；数据保存在 `data/players/<uid>/`，其他浏览器看不到。
 
 打开 `http://127.0.0.1:8765`，进 B50 页粘贴一次二维码。服务端会登录、抓取全成绩 / PC / 收藏 / 头像等数据（约 1 分钟），然后为该浏览器建立独立会话；数据保存在 `data/players/<uid>/`，其他浏览器看不到。
 
@@ -53,8 +67,10 @@ MAIMAI_LENS_INVITE="一串随机字符" .venv311/bin/python web/api_server.py 87
 | `data/features.jsonl` | 用 `build-features` 解析一份 simai 谱面库（如 [Neskol/Maichart-Converts](https://github.com/Neskol/Maichart-Converts)） |
 | `data/normalization.json` | 同上，自动生成 |
 | `data/aliases.json` | 从落雪（LXNS）别名库导出（`maimai-py` 的 `LXNSProvider` 可取） |
-| `data/pc_records.json` | 机台二维码 / `maimai-py` / Rikka 扩展包导出的成绩（含 pc）或水鱼全成绩 |
+| `data/pc_records.json` | （旧数据）CLI 分析用；网页版现在直接使用 `data/players/<uid>/raw.json` |
 | `data/chart_stats.json` | 水鱼 `chart_stats`（可选，用来看全服平均 / 拟合定数） |
+
+> 不自己准备也行：Release 的共享数据包包含以上文件与曲绘（不含玩家数据）。演示玩家由 `scripts/make_demo.py` 合成。
 
 二维码的全量抓取见 `scripts/extract_player_qr.py`（需要 `nonebot-plugin-rikka-extra` 的 Python 环境），结果保存在 `data/players/<uid>/raw.json`。数据与隐私的处理方式见 [docs/DATA.md](docs/DATA.md)。
 

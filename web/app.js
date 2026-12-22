@@ -1396,6 +1396,7 @@
           '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟）…</p>' +
           '<button type="submit" class="primary-btn wide" id="b50BindBtn">绑定并提取全部数据</button>' +
         '</form>' +
+        '<button type="button" class="ghost-btn wide" id="b50DemoBtn">没有二维码？用演示数据看看</button>' +
       '</div>';
 
     var form = page.querySelector('#b50BindForm');
@@ -1405,6 +1406,32 @@
     var inviteWrap = page.querySelector('#b50InviteWrap');
     var inviteEl = page.querySelector('#b50Invite');
     var progressEl = page.querySelector('#b50BindProgress');
+    var demoBtn = page.querySelector('#b50DemoBtn');
+    if (demoBtn) {
+      demoBtn.addEventListener('click', function () {
+        demoBtn.disabled = true;
+        demoBtn.textContent = '加载演示数据…';
+        fetch('/api/demo', { method: 'POST', cache: 'no-store' }).then(function (response) {
+          return readApiJson(response).then(function (data) { return { response: response, data: data }; });
+        }).then(function (result) {
+          if (!pageAlive(page)) return;
+          var data = result.data;
+          if (result.response.ok && data && data.ok === true && Array.isArray(data.b35)) {
+            renderB50Data(page, data);
+            showToast('已进入演示模式');
+            return;
+          }
+          errorEl.textContent = (data && data.error) ? String(data.error) : ('HTTP ' + result.response.status);
+          demoBtn.disabled = false;
+          demoBtn.textContent = '没有二维码？用演示数据看看';
+        }).catch(function () {
+          if (!pageAlive(page)) return;
+          errorEl.textContent = '无法连接本地服务';
+          demoBtn.disabled = false;
+          demoBtn.textContent = '没有二维码？用演示数据看看';
+        });
+      });
+    }
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
     }).catch(function () {});
