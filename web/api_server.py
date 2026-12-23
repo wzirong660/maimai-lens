@@ -36,8 +36,18 @@ try:
     AUTO_REFRESH_MINUTES = float(os.environ.get("MAIMAI_LENS_AUTO_REFRESH_MINUTES", "30"))
 except ValueError:
     AUTO_REFRESH_MINUTES = 30.0
+try:
+    BIND_CONCURRENCY = max(1, int(os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "3")))
+except ValueError:
+    BIND_CONCURRENCY = 3
 
+# Auto-refresh and manual score sync stay exclusive with each other. QR binds
+# for *different players* may run in parallel: each sdgb_client owns its own
+# HTTP client and official login session, and the 62-second safe logout wait is
+# mostly idle time. Keep the concurrency bounded so one burst does not hammer
+# the title server or keep too many sessions open.
 _bind_lock = threading.Lock()
+_bind_gate = threading.BoundedSemaphore(BIND_CONCURRENCY)
 _session_lock = threading.Lock()
 _cache_lock = threading.Lock()
 _CACHE = {}
@@ -265,7 +275,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"})
             if INVITE_CODE and str(data.get("invite") or "") != INVITE_CODE:
                 return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
-            with _bind_lock:
+            with _bind_gate:
                 raw_player = qr_extract.bind_sync(qr, DATA_DIR)
             profile = player.build_profile(raw_player, _rows())
             sid = _new_session(profile["user_id"])
