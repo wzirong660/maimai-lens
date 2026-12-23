@@ -33,6 +33,7 @@ from maimai_lens.paths import DATA_DIR  # noqa: E402
 DATA_DIR = Path(DATA_DIR)
 PLAYERS_DIR = DATA_DIR / "players"
 SESSIONS_PATH = DATA_DIR / "sessions.json"
+NATIONAL_RANKS_PATH = DATA_DIR / "national_ranks.json"
 INVITE_CODE = os.environ.get("MAIMAI_LENS_INVITE", "")
 # Development only: expose one local player when no cookie is present. Never
 # set this when the server is shared with other people.
@@ -216,6 +217,32 @@ def _chart_stats():
     return _CACHE["stats"]
 
 
+def _national_top_percent(uid):
+    """Optional, manually maintained national-rank percentage for share images.
+
+    This is not an official ranking feed.  It lives in a local data file so the
+    B50/ability pages and the full poster can show the same value without
+    fabricating a "national top" number from the rating.  Missing/invalid values
+    disable the field.
+    """
+    try:
+        data = json.loads(NATIONAL_RANKS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get(str(uid))
+    if isinstance(value, dict):
+        value = value.get("top_percent")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number <= 0 or number > 100:
+        return None
+    return round(number, 1)
+
+
 def _data_meta(uid, raw_player):
     meta = player.data_meta(raw_player)
     try:
@@ -341,6 +368,7 @@ class Handler(SimpleHTTPRequestHandler):
                 out["user"] = profile["user"]
                 out["score_count"] = profile.get("score_count")
                 out["total_pc"] = profile.get("total_pc")
+                out["national_top_percent"] = _national_top_percent(uid)
                 out["meta"] = _data_meta(uid, raw_player)
                 return self._json(200, out)
             except Exception as e:
@@ -454,6 +482,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "score_count": profile.get("score_count"),
                 "total_pc": profile.get("total_pc"),
                 "meta": _data_meta(profile["user_id"], raw_player),
+                "national_top_percent": _national_top_percent(profile["user_id"]),
             }
             return self._json(200, out, cookie=self._cookie_header(sid))
         except PlayerBusyError as e:
@@ -573,6 +602,7 @@ def _api_ability(qs, uid=None):
     )
     out["user"] = player.build_profile(raw_player, rows)["user"]
     out["meta"] = _data_meta(uid, raw_player)
+    out["national_top_percent"] = _national_top_percent(uid)
     return out
 
 

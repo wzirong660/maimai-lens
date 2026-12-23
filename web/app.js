@@ -2008,7 +2008,9 @@
       '<span>SS+ <b>' + (rates['SS+'] || 0) + '</b></span>' +
       '<span>平均定数 <b>' + fmtFixed(b50.avg_ds, 2) + '</b></span>' +
       '<span>14.4+ <b>' + (b50.high_144 || 0) + ' 首</b></span>';
-    return '<p class="analysis-summary">' + esc(user.name || '') + ' · Rating ' +
+    var rankPrefix = (data.national_top_percent !== null && data.national_top_percent !== undefined)
+      ? '全国前 ' + fmtFixed(data.national_top_percent, 1) + '% · ' : '';
+    return '<p class="analysis-summary">' + rankPrefix + esc(user.name || '') + ' · Rating ' +
         fmtRating(data.rating) + '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' +
         fmtRating(data.rating_b15) + '）· 匹配 ' + esc(dashValue(data.matched)) + ' / ' +
         esc(dashValue(data.total_scores)) + ' 条成绩</p>' +
@@ -2570,6 +2572,9 @@
     var b15 = b50SortScores(data.b15);
     var metaText = dataMetaText(data.meta);
     var poolParts = [];
+    if (data.national_top_percent !== null && data.national_top_percent !== undefined) {
+      poolParts.push('全国前 ' + fmtFixed(data.national_top_percent, 1) + '%');
+    }
     if (data.score_count !== null && data.score_count !== undefined) {
       poolParts.push('全成绩 ' + data.score_count + ' 首');
     }
@@ -2590,8 +2595,8 @@
             (metaLine ? '<p class="data-meta">' + esc(metaLine) + '</p>' : '') +
           '</div>' +
           '<div class="b50-head-actions">' +
+            '<button type="button" class="primary-btn compact" id="b50Profile">完整版画像</button>' +
             '<button type="button" class="ghost-btn" id="b50Image">B50 图片</button>' +
-            '<button type="button" class="ghost-btn" id="b50Profile">完整版画像</button>' +
             (syncEnabled ? '<button type="button" class="ghost-btn" id="b50Sync">同步成绩</button>' : '') +
             '<button type="button" class="ghost-btn" id="b50Scan">扫码更新</button>' +
             '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +

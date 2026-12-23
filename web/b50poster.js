@@ -589,13 +589,16 @@
     '交互': '交互', '楼梯': '楼梯', '双押': '双押', '滑键': '滑键',
     '触摸': '触摸', '节奏': '节奏感', '耐力': '耐力', '手': '手'
   };
-  var FULL_HEADER_H = 620;
+  var FULL_HEADER_H = 590;
   var FULL_HEADER_GAP = 16;
   var REC_CARD_H = 186;
   var REC_GAP = 14;
-  var DETAIL_CARD_H = 224;
-  var DETAIL_SUMMARY_H = 96;
+  var DETAIL_CARD_H = 238;
+  var DETAIL_SUMMARY_H = 82;
   var FULL_EVAL_H = 196;
+  var FULL_COLS = 4;
+  var FULL_CARD_H = 124;
+  var FULL_CARD_GAP = 10;
   var FULL_FOOTER_H = 56;
   var RATE_NEXT_STEPS = [94, 95, 96, 97, 98, 99, 99.5, 100, 100.5];
 
@@ -913,8 +916,13 @@
     }
 
     var metaParts = [];
-    var tierLabel = ratingTierLabel(rating);
-    if (tierLabel) metaParts.push(tierLabel);
+    var rankPercent = data.national_top_percent;
+    if (rankPercent !== null && rankPercent !== undefined && Number.isFinite(Number(rankPercent))) {
+      metaParts.push('全国前 ' + fixed(rankPercent, 1) + '%');
+    } else {
+      var tierLabel = ratingTierLabel(rating);
+      if (tierLabel) metaParts.push(tierLabel);
+    }
     if (scoreCount !== null && scoreCount !== undefined) metaParts.push('全成绩 ' + scoreCount + ' 首');
     if (totalPc !== null && totalPc !== undefined) metaParts.push('PC ' + totalPc);
     drawText(ctx, metaParts.join(' · '), nameX, 198, {
@@ -976,22 +984,9 @@
     }
     drawText(ctx, suffix, qx, quoteY, { size: quoteSize, weight: 800, color: '#45345f' });
 
-    var subtitleParts = [];
-    strengths.forEach(function (entry) {
-      subtitleParts.push(entry.name + ' ' + fmtSigned(entry.value, 2));
-    });
-    var weakValues = topWeakTags(ability, 3);
-    var leftText = strengths.length ? '相对全服同谱平均：' + subtitleParts.join(' · ') : '相对全服同谱平均';
-    if (weakValues.length) {
-      leftText += '；' + weakValues.map(function (tag) {
-        return tag.tag + ' ' + fmtSigned(tag.res, 2);
-      }).join(' · ');
-    }
-    drawText(ctx, leftText, M + 2, 494, { size: 13, weight: 600, color: '#8b7aa8', maxWidth: W - 2 * M });
-
-    drawChipBox(ctx, M, 530, (W - 2 * M - 14) / 2, 48, '强项',
+    drawChipBox(ctx, M, 512, (W - 2 * M - 14) / 2, 48, '强项',
       topStrongTags(ability, 5).map(function (tag) { return tag.tag; }), 'strong');
-    drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 530, (W - 2 * M - 14) / 2, 48, '弱项',
+    drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 512, (W - 2 * M - 14) / 2, 48, '短板',
       topWeakTags(ability, 5).map(function (tag) { return tag.tag; }), 'weak');
   }
 
@@ -1110,114 +1105,161 @@
     return cursorY + chipH;
   }
 
+  function drawFullCard(ctx, entry, x, y, w, h, coverImage) {
+    var pad = 8;
+    var coverSize = 68;
+    var infoX = x + pad + coverSize + 8;
+    var infoW = w - (infoX - x) - 8;
+    ctx.save();
+    ctx.shadowColor = 'rgba(82, 62, 145, 0.10)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    fillRoundRect(ctx, x, y, w, h, 15, C.card, C.cardLine);
+    ctx.restore();
+    fillRoundRect(ctx, x, y, w, h, 15, C.card, C.cardLine);
+    drawCover(ctx, coverImage, entry, x + pad, y + pad, coverSize);
+
+    // Fit the complete song title, shrinking only slightly instead of cutting it.
+    var titleLines = [];
+    var titleSize = 11.4;
+    ctx.save();
+    for (var size = 11.4; size >= 9.2; size -= 0.3) {
+      ctx.font = font(700, size);
+      var allLines = wrapLines(ctx, entry.title, infoW, 0);
+      if (allLines.length <= 3) {
+        titleSize = size;
+        titleLines = allLines;
+        break;
+      }
+    }
+    if (!titleLines.length) {
+      titleSize = 9.2;
+      ctx.font = font(700, titleSize);
+      titleLines = wrapLines(ctx, entry.title, infoW, 3);
+    }
+    ctx.fillStyle = C.text;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    var titleLineHeight = titleSize * 1.18;
+    titleLines.forEach(function (line, index) {
+      ctx.fillText(line, infoX, y + 7 + index * titleLineHeight);
+    });
+    ctx.restore();
+
+    var achText = Number.isFinite(entry.achievement) ? entry.achievement.toFixed(4) + '%' : '—';
+    drawText(ctx, achText, infoX, y + 50, { size: 15.5, weight: 800, maxWidth: infoW - 36 });
+    if (entry.rate) {
+      drawText(ctx, entry.rate, x + w - 8, y + 53, {
+        size: 11, weight: 800, color: rateColor(entry.rate), align: 'right'
+      });
+    }
+    var level = Number.isFinite(entry.levelValue) ? entry.levelValue.toFixed(1) : entry.levelFallback;
+    var levelText = entry.levelIndex ? entry.levelIndex + ' ' + level : level;
+    drawText(ctx, levelText, infoX, y + 71, { size: 9.8, weight: 600, color: C.muted, maxWidth: infoW });
+    drawText(ctx, fmtRating(entry.rating), infoX, y + 88, { size: 15.5, weight: 800, color: C.purple });
+    if (entry.playCount !== null && entry.playCount !== undefined && entry.playCount !== '') {
+      drawText(ctx, 'PC ' + entry.playCount, x + w - 8, y + 91, {
+        size: 9.5, weight: 600, color: C.faint, align: 'right'
+      });
+    }
+  }
+
+  function drawFullGrid(ctx, entries, top, images) {
+    var rowH = FULL_CARD_H + FULL_CARD_GAP;
+    var cardW = (W - 2 * M - FULL_CARD_GAP * (FULL_COLS - 1)) / FULL_COLS;
+    entries.forEach(function (entry, index) {
+      var col = index % FULL_COLS;
+      var row = Math.floor(index / FULL_COLS);
+      drawFullCard(ctx, entry, M + col * (cardW + FULL_CARD_GAP), top + row * rowH, cardW, FULL_CARD_H, images[entry.coverId]);
+    });
+    if (!entries.length) {
+      drawText(ctx, '暂无成绩', M, top + 12, { size: 14, color: C.faint });
+    }
+  }
+
   function drawDetailSection(ctx, data, ability, analysis, top, stats) {
     var groups = topGroupEntries(ability.groups || {});
-    var positives = groups.filter(function (entry) { return entry.value > 0; });
-    var shownGroups = positives.slice(0, 6);
-    var hiddenGroups = groups.filter(function (entry) {
-      return !shownGroups.some(function (shown) { return shown.name === entry.name; });
-    });
-    var weakTags = topWeakTags(ability, 5);
+    var weakTags = topWeakTags(ability, 3);
     var stuck = (analysis && analysis.stuck ? analysis.stuck : []).slice(0, 4);
-    var upper = (data.user || {}).name || '玩家';
-
-    drawText(ctx, '个人能力详情', M, top, { size: 21, weight: 800, color: '#2b2444' });
-    drawText(ctx, '相对全服同谱平均（同难度、同谱面）', M + 155, top + 7, {
-      size: 11.5, weight: 600, color: C.faint
-    });
-
-    var cardsTop = top + 39;
-    var gap = 14;
-    var cardW = (W - 2 * M - gap * 2) / 3;
-    [0, 1, 2].forEach(function (index) {
-      var x = M + index * (cardW + gap);
-      ctx.save();
-      ctx.shadowColor = 'rgba(82, 62, 145, 0.10)';
-      ctx.shadowBlur = 16;
-      ctx.shadowOffsetY = 5;
-      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
-      ctx.restore();
-      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
-    });
-
-    var x0 = M;
-    var x1 = M + cardW + gap;
-    var x2 = M + (cardW + gap) * 2;
-    var innerPad = 16;
-    drawText(ctx, '优势', x0 + innerPad, cardsTop + 19, { size: 15, weight: 800, color: '#1d8a67' });
-    shownGroups.forEach(function (entry, index) {
-      drawBar(ctx, entry.name, entry.value, x0 + innerPad, cardsTop + 55 + index * 24,
-        cardW - innerPad * 2 - 110);
-    });
-    if (!shownGroups.length) {
-      drawText(ctx, '当前没有明显的优势分组。', x0 + innerPad, cardsTop + 58, {
-        size: 12, weight: 500, color: C.faint
-      });
-    }
-
-    drawText(ctx, '短板', x1 + innerPad, cardsTop + 19, { size: 15, weight: 800, color: '#d43b76' });
-    var pillBottom = drawPillRows(ctx, weakTags.map(function (tag) {
-      return tag.tag + ' ' + fmtSigned(tag.res, 2);
-    }), x1 + innerPad, cardsTop + 53, cardW - innerPad * 2, 'weak');
-    var restNames = hiddenGroups.slice(0, 3).map(function (entry) {
-      return entry.name + ' ' + fmtSigned(entry.value, 2);
-    }).join('、');
-    var weakNote = '';
-    if (restNames) weakNote += '其余分组：' + restNames + '，接近平均；';
-    if (weakTags.length) {
-      weakNote += '当前最明显的是“' + weakTags.slice(0, 3).map(function (tag) { return tag.tag; }).join(' / ') + '”。';
-    } else {
-      weakNote += '没有明显的短板标签。';
-    }
-    drawWrapped(ctx, weakNote, x1 + innerPad, Math.max(pillBottom + 14, cardsTop + 137), {
-      size: 11.5, weight: 500, color: '#9484ad', maxWidth: cardW - innerPad * 2,
-      lineHeight: 19, maxLines: 4
-    });
-
-    drawText(ctx, '卡点（PC 高、仍低于同类平均）', x2 + innerPad, cardsTop + 17, {
-      size: 14, weight: 800, color: '#45345f', maxWidth: cardW - innerPad * 2
-    });
-    var stuckTop = cardsTop + 49;
-    stuck.forEach(function (entry, index) {
-      var rowY = stuckTop + index * 37;
-      var title = stripType(entry.title || '');
-      fillRoundRect(ctx, x2 + innerPad, rowY + 7, 4, 4, 2, '#7b5cc9');
-      drawText(ctx, title, x2 + innerPad + 12, rowY, {
-        size: 12.5, weight: 700, color: '#372b50', maxWidth: cardW - innerPad * 2 - 12
-      });
-      var sub = (entry.difficulty || 'Master') + ' ' + fixed(entry.level, 1) +
-        ' · 达成 ' + fixed(entry.ach, 2) + ' · PC ' + (entry.pc === null || entry.pc === undefined ? '—' : entry.pc);
-      drawText(ctx, sub, x2 + innerPad + 12, rowY + 18, {
-        size: 10.5, weight: 500, color: '#9b8ab5', maxWidth: cardW - innerPad * 2 - 12
-      });
-    });
-    if (!stuck.length) {
-      drawText(ctx, '当前没有明显卡点。', x2 + innerPad, cardsTop + 54, {
-        size: 12, weight: 500, color: C.faint
-      });
-    }
-    drawWrapped(ctx, stuck.length ? '这些谱练得不少但还没到同难度平均线，先不急着推。' : '',
-      x2 + innerPad, cardsTop + 190, {
-        size: 10.5, weight: 500, color: '#a393bb', maxWidth: cardW - innerPad * 2, lineHeight: 17, maxLines: 2
-      });
-
-    var summaryTop = cardsTop + DETAIL_CARD_H + 14;
-    fillRoundRect(ctx, M, summaryTop, W - 2 * M, DETAIL_SUMMARY_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
     var rating = data.rating !== undefined ? data.rating : (data.user || {}).rating;
     var scoreCount = data.score_count !== undefined ? data.score_count : '—';
     var totalPc = data.total_pc !== undefined ? data.total_pc : '—';
     var courseRank = Number((data.user || {}).course_rank);
     var tier = Number.isFinite(courseRank) && RANK_NAMES[courseRank] ? RANK_NAMES[courseRank] : '';
-    var strengthNames = (groups.filter(function (e) { return e.value > 0; }).slice(0, 3).map(function (e) { return e.word; })).join('、');
-    var weakNames = topWeakNames(ability, 3).join('、');
-    var summary = '全成绩 ' + scoreCount + ' 首，总 PC ' + totalPc + ' 次；' + (tier || '—') +
-      '，Rating ' + fmtRating(rating) + (ratingTierLabel(rating) ? '（' + ratingTierLabel(rating) + '）' : '') + '。';
-    if (strengthNames) summary += '相对全服同谱平均，主要优势在' + strengthNames + '；';
-    summary += weakNames ? weakNames + '是当前最明显的短板。' : '当前没有明显短板标签。';
-    summary += 'B50 平均定数 ' + fixed(stats.avgDs, 2) + '、平均达成率 ' + fixed(stats.avgAch, 2) +
-      '%，SSS+ ' + (stats.rates['SSS+'] || 0) + ' 首、SS+ ' + (stats.rates['SS+'] || 0) + ' 首。';
-    drawWrapped(ctx, summary, M + 20, summaryTop + 16, {
-      size: 13, weight: 550, color: '#4c3d69', maxWidth: W - 2 * M - 40, lineHeight: 22, maxLines: 3
+
+    drawText(ctx, '个人能力详情', M, top, { size: 24, weight: 800, color: '#2b2444' });
+    drawText(ctx, '相对全服同谱平均（同难度、同谱面）', M + 184, top + 8, {
+      size: 12, weight: 600, color: C.faint
+    });
+
+    var cardsTop = top + 42;
+    var gap = 14;
+    var cardW = (W - 2 * M - gap) / 2;
+    [0, 1].forEach(function (index) {
+      var x = M + index * (cardW + gap);
+      ctx.save();
+      ctx.shadowColor = 'rgba(82, 62, 145, 0.10)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.90)', C.cardLine);
+      ctx.restore();
+      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.90)', C.cardLine);
+    });
+
+    var innerPad = 18;
+    var leftX = M;
+    var rightX = M + cardW + gap;
+    drawText(ctx, '分组优势 / 短板', leftX + innerPad, cardsTop + 17, {
+      size: 16, weight: 800, color: '#2b2444'
+    });
+    drawText(ctx, '残差 = 你的达成率 − 全服同谱平均（同难度、同谱面）', leftX + innerPad, cardsTop + 39, {
+      size: 10.5, weight: 500, color: C.faint, maxWidth: cardW - innerPad * 2
+    });
+    var groupRowH = 22;
+    groups.forEach(function (entry, index) {
+      drawBar(ctx, entry.name, entry.value, leftX + innerPad, cardsTop + 61 + index * groupRowH,
+        cardW - innerPad * 2 - 110);
+    });
+
+    drawText(ctx, '卡点（PC 高、仍低于同类平均）', rightX + innerPad, cardsTop + 17, {
+      size: 16, weight: 800, color: '#2b2444', maxWidth: cardW - innerPad * 2
+    });
+    stuck.forEach(function (entry, index) {
+      var rowY = cardsTop + 54 + index * 38;
+      fillRoundRect(ctx, rightX + innerPad, rowY + 8, 5, 5, 2.5, '#df3b76');
+      drawText(ctx, stripType(entry.title || ''), rightX + innerPad + 14, rowY, {
+        size: 13.3, weight: 700, color: '#372b50', maxWidth: cardW - innerPad * 2 - 14
+      });
+      var sub = (entry.difficulty || 'Master') + ' ' + fixed(entry.level, 1) +
+        ' · 达成 ' + fixed(entry.ach, 2) + ' · PC ' + (entry.pc === null || entry.pc === undefined ? '—' : entry.pc);
+      drawText(ctx, sub, rightX + innerPad + 14, rowY + 19, {
+        size: 11, weight: 500, color: '#9b8ab5', maxWidth: cardW - innerPad * 2 - 14
+      });
+    });
+    if (!stuck.length) {
+      drawText(ctx, '当前没有明显卡点。', rightX + innerPad, cardsTop + 58, {
+        size: 13, weight: 500, color: C.faint
+      });
+    }
+    drawWrapped(ctx, stuck.length ? '这些谱练得不少但还没到同难度平均线，先不急着推。' : '',
+      rightX + innerPad, cardsTop + 199, {
+        size: 11, weight: 500, color: '#a393bb', maxWidth: cardW - innerPad * 2,
+        lineHeight: 17, maxLines: 2
+      });
+
+    var summaryTop = cardsTop + DETAIL_CARD_H + 14;
+    fillRoundRect(ctx, M, summaryTop, W - 2 * M, DETAIL_SUMMARY_H, 18, 'rgba(255, 255, 255, 0.90)', C.cardLine);
+    var strongNames = groups.filter(function (entry) { return entry.value > 0; }).slice(0, 3)
+      .map(function (entry) { return entry.word; }).join('、');
+    var weakNames = weakTags.map(function (tag) { return tag.tag; }).join('、');
+    var summary = '全成绩 ' + scoreCount + ' 首，总 PC ' + totalPc + ' 次；' +
+      (tier || '—') + '，Rating ' + fmtRating(rating) + '。';
+    if (strongNames) summary += '整体优势集中在' + strongNames + '；';
+    summary += weakNames ? '短板集中在' + weakNames + '。' : '当前没有明显短板标签。';
+    summary += '继续冲分时，优先补足短板配置比单纯堆高定数更直接。';
+    drawWrapped(ctx, summary, M + 20, summaryTop + 15, {
+      size: 13.2, weight: 550, color: '#4c3d69', maxWidth: W - 2 * M - 40,
+      lineHeight: 22, maxLines: 3
     });
   }
 
@@ -1292,22 +1334,22 @@
     return Promise.all([loadCovers(allEntries), loadImage(avatarUrl)]).then(function (loaded) {
       var images = loaded[0] || {};
       var avatarImage = loaded[1];
-      var b35H = b35.length ? Math.ceil(b35.length / COLS) * (CARD_H + CARD_GAP) - CARD_GAP : 0;
-      var b15H = b15.length ? Math.ceil(b15.length / COLS) * (CARD_H + CARD_GAP) - CARD_GAP : 0;
-      var recTitleTop = FULL_HEADER_H + FULL_HEADER_GAP;
+      var b35H = b35.length ? Math.ceil(b35.length / FULL_COLS) * (FULL_CARD_H + FULL_CARD_GAP) - FULL_CARD_GAP : 0;
+      var b15H = b15.length ? Math.ceil(b15.length / FULL_COLS) * (FULL_CARD_H + FULL_CARD_GAP) - FULL_CARD_GAP : 0;
+      var evalTop = FULL_HEADER_H + 18;
+      var recTitleTop = evalTop + FULL_EVAL_H + 26;
       var recCardsTop = recTitleTop + 42;
       var recBottom = recs.length ? recCardsTop + REC_CARD_H : recCardsTop + 34;
-      var b50TitleTop = recBottom + 26;
+      var detailTop = recBottom + 28;
+      var detailSummaryTop = detailTop + 42 + DETAIL_CARD_H + 14;
+      var detailBottom = detailSummaryTop + DETAIL_SUMMARY_H;
+      var b50TitleTop = detailBottom + 30;
       var b35HeadingTop = b50TitleTop + 48;
       var b35Top = b35HeadingTop + SECTION_HEAD_H;
       var b15HeadingTop = b35Top + b35H + 30;
       var b15Top = b15HeadingTop + SECTION_HEAD_H;
       var b50Bottom = b15Top + b15H;
-      var detailTop = b50Bottom + 28;
-      var detailSummaryTop = detailTop + 39 + DETAIL_CARD_H + 14;
-      var detailBottom = detailSummaryTop + DETAIL_SUMMARY_H;
-      var evalTop = detailBottom + 22;
-      var footerTop = evalTop + FULL_EVAL_H + 26;
+      var footerTop = b50Bottom + 30;
       var height = footerTop + FULL_FOOTER_H;
 
       var canvas = document.createElement('canvas');
@@ -1317,20 +1359,20 @@
       if (!ctx) throw new Error('当前浏览器不支持 Canvas');
       drawBackground(ctx, height);
       drawFullHeader(ctx, data, ability, avatarImage);
+      drawFullEval(ctx, data, ability, stats, evalTop);
       drawRecSection(ctx, recs, images, recTitleTop, recCardsTop);
+      drawDetailSection(ctx, data, ability, analysis, detailTop, stats);
 
-      drawText(ctx, 'Best 50', M, b50TitleTop, { size: 22, weight: 800, color: '#2b2444' });
+      drawText(ctx, 'Best 50', M, b50TitleTop, { size: 24, weight: 800, color: '#2b2444' });
       drawText(ctx, 'B35 ' + fmtRating(data.rating_b35) + ' + B15 ' + fmtRating(data.rating_b15) +
-        ' = ' + fmtRating(data.rating), M + 112, b50TitleTop + 6, {
-        size: 13, weight: 600, color: C.muted
+        ' = ' + fmtRating(data.rating), M + 120, b50TitleTop + 7, {
+        size: 13.5, weight: 600, color: C.muted
       });
       drawSectionHeading(ctx, 'B35', b35, C.pink, b35HeadingTop);
-      drawGrid(ctx, b35, b35Top, images);
+      drawFullGrid(ctx, b35, b35Top, images);
       drawSectionHeading(ctx, 'B15', b15, C.purple, b15HeadingTop);
-      drawGrid(ctx, b15, b15Top, images);
+      drawFullGrid(ctx, b15, b15Top, images);
 
-      drawDetailSection(ctx, data, ability, analysis, detailTop, stats);
-      drawFullEval(ctx, data, ability, stats, evalTop);
       drawFullFooter(ctx, footerTop, data.meta);
       return new Promise(function (resolve, reject) {
         if (typeof canvas.toBlob === 'function') {
