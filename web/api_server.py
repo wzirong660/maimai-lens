@@ -916,6 +916,93 @@ def _chain_min_level_explicit(qs):
         return False
 
 
+def _chain_model(qs):
+    raw = str(_qs(qs, "model", "v2") or "v2").lower()
+    if raw in ("legacy", "old", "v1"):
+        return "legacy"
+    return "v2"
+
+
+def _chain_stamina(qs):
+    raw = str(_qs(qs, "stamina", "standard") or "standard").lower()
+    return raw if raw in ("light", "standard", "heavy") else "standard"
+
+
+def _chain_profile(uid, rows, stamina):
+    from maimai_lens import chain_v2
+    raw = player.load_raw(uid, DATA_DIR) if uid else None
+    return chain_v2.build_player_profile(uid, raw, rows, _chart_stats(), today=stamina)
+
+
+def _chain_actual_v2(result, requested):
+    """V2 chain sets can have different lengths; report the top/best route too."""
+    actual = _chain_actual(result, requested)
+    lengths = list(actual.get("chain_steps") or [])
+    if lengths:
+        actual["steps"] = max(lengths)
+        actual["min_steps"] = min(lengths)
+        actual["max_steps"] = max(lengths)
+        actual["short_chains"] = [
+            {"label": chain.get("label"), "steps": int(chain.get("steps") or 0)}
+            for chain in (result.get("chains") or [])
+            if int(chain.get("steps") or 0) < int(requested.get("steps") or 0)
+        ]
+    return actual
+
+
+def _chain_reason_v2(result, requested, actual, relaxed, fallback=False, today="standard"):
+    parts = []
+    if int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
+        if today == "light":
+            parts.append("按今日轻体力先保留 %d 首（含目标）" % int(actual["steps"]))
+        else:
+            parts.append("条件太严，只能排到 %d 首（含目标）" % int(actual["steps"]))
+        if float(requested.get("min_level") or 0.0) > 0:
+            parts.append("起点 %.1f 保持不变" % float(requested["min_level"]))
+    if actual.get("short_chains"):
+        parts.append("另有 %d 条路线只保留更少首数" % len(actual["short_chains"]))
+    if fallback:
+        parts.append("分段练法不可用，已退回整谱单链")
+    chains = result.get("chains") or []
+    if chains:
+        sessions = int(chains[0].get("session_count") or 1)
+        if sessions > 1:
+            parts.append("建议拆成 %d 次练" % sessions)
+        elif int(actual.get("steps") or 0) > 0:
+            parts.append("可一次练完")
+    if not parts:
+        parts.append("已按新模型排满 %d 首（含目标）" % int(actual.get("steps") or 0))
+    return "；".join(parts) + "。"
+
+
+def _chain_decorate_v2(result, requested, profile, today, fallback=None):
+    data = dict(result)
+    actual = _chain_actual_v2(data, requested)
+    if actual["min_level"] + 0.005 < requested["min_level"]:
+        raise ValueError("生成结果低于请求的起点定数，已拒绝返回")
+    steps_relaxed = []
+    if int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
+        steps_relaxed.append({
+            "field": "steps",
+            "from": int(requested["steps"]),
+            "to": int(actual["steps"]),
+        })
+    data["requested"] = dict(requested)
+    data["actual"] = actual
+    data["relaxed"] = steps_relaxed
+    data["reason"] = _chain_reason_v2(data, requested, actual, steps_relaxed,
+                                       fallback=bool(fallback), today=today)
+    data["suggested"] = _chain_suggested(requested, actual)
+    data["manual_lower_floor"] = _chain_manual_lower(requested, actual)
+    data["floor_honored"] = True
+    data["recommended"] = dict(CHAIN_RECOMMENDED)
+    data["fallback"] = fallback or None
+    data["model"] = "v2"
+    data["today_stamina"] = today
+    data["stamina_profile"] = profile
+    return data
+
+
 def _chain_actual(result, requested):
     """Describe what the returned chains actually contain."""
     chains = result.get("chains") or []
@@ -1204,6 +1291,63 @@ def _probe_chains(rows, target, index, base):
     }
 
 
+def _try_v2_multichain(rows, target, index, profile, settings, today):
+    from maimai_lens import chain_v2
+    try:
+        return chain_v2.build_multichain_v2(
+            rows, target, index, profile, steps=settings["steps"],
+            min_level=settings["min_level"], today=today, stats=_chart_stats(),
+        ), None
+    except Exception as exc:
+        return None, exc
+
+
+def _try_v2_single(rows, target, profile, settings, today):
+    from maimai_lens import chain_v2
+    try:
+        return chain_v2.build_single_v2(
+            rows, target, profile, steps=settings["steps"],
+            min_level=settings["min_level"], today=today, stats=_chart_stats(),
+        ), None
+    except Exception as exc:
+        return None, exc
+
+
+def _v2_build(rows, target, settings, profile, today, probe=False):
+    """Build V2 multi or whole-chart fallback; returns decorated metadata."""
+    from maimai_lens import chain_v2
+    index = None
+    try:
+        index = _segment_index()
+    except Exception:
+        index = None
+    result = None
+    fallback = None
+    error = None
+    if index is not None:
+        result, error = _try_v2_multichain(rows, target, index, profile, settings, today)
+    if result is None:
+        result, error = _try_v2_single(rows, target, profile, settings, today)
+        if result is not None:
+            fallback = "whole_path"
+    if result is None:
+        raise ValueError("新模型没有排出链；" + (str(error) if error else "当前条件不可行"))
+    try:
+        public = chain_v2.public_profile(profile)
+    except Exception:
+        public = profile
+    out = _chain_decorate_v2(result, settings, public, today, fallback=fallback)
+    if probe:
+        out["probe"] = True
+        out["feasibility"] = {
+            "feasible": True,
+            "steps": int((out.get("actual") or {}).get("steps") or 0),
+            "reason": out.get("reason") or "",
+        }
+        out["target"] = _chain_target_brief(target)
+    return out
+
+
 def _attach_chain_regions(data):
     target = data.get("target")
     if isinstance(target, dict):
@@ -1220,6 +1364,8 @@ def _attach_chain_regions(data):
 def _api_chains(qs, uid=None):
     target, rows, mode = _api_scope(qs)
     settings = _chain_parse_settings(qs)
+    model = _chain_model(qs)
+    stamina = _chain_stamina(qs)
     explicit_floor = _chain_min_level_explicit(qs)
     floor_source = "explicit" if explicit_floor else "auto"
     if not explicit_floor and uid:
@@ -1229,23 +1375,49 @@ def _api_chains(qs, uid=None):
             floor_source = "player_b50"
     if float(settings["min_level"]) > float(target.get("level_num") or 0.0) + 0.001:
         raise ValueError("起点定数不能高于目标定数")
-    index = _segment_index()
     probe = str(_qs(qs, "probe", "") or "").lower() in ("1", "true", "yes")
-    if probe:
-        out = _probe_chains(rows, target, index, settings)
-    else:
-        result, _ = _try_multichain(rows, target, index, settings)
-        if result:
-            out = _chain_decorate(result, settings)
+    if model == "legacy":
+        index = _segment_index()
+        if probe:
+            out = _probe_chains(rows, target, index, settings)
         else:
-            relaxed_result, _, fallback = _relax_and_build(rows, target, index, settings)
-            if relaxed_result is None:
-                region_hint = ""
-                if mode != "all":
-                    region_hint = "当前仅使用%s可用谱面；" % regions.REGION_MODE_LABELS.get(mode, mode)
-                raise ValueError("多链和整谱单链都没排出来；" + region_hint +
-                                 "可以切到日服/全部、降低起点、放宽相邻步长，或换一个目标。")
-            out = _chain_decorate(relaxed_result, settings, fallback=fallback)
+            result, _ = _try_multichain(rows, target, index, settings)
+            if result:
+                out = _chain_decorate(result, settings)
+            else:
+                relaxed_result, _, fallback = _relax_and_build(rows, target, index, settings)
+                if relaxed_result is None:
+                    region_hint = ""
+                    if mode != "all":
+                        region_hint = "当前仅使用%s可用谱面；" % regions.REGION_MODE_LABELS.get(mode, mode)
+                    raise ValueError("多链和整谱单链都没排出来；" + region_hint +
+                                     "可以切到日服/全部、降低起点、放宽相邻步长，或换一个目标。")
+                out = _chain_decorate(relaxed_result, settings, fallback=fallback)
+        out["model"] = "legacy"
+    else:
+        profile = _chain_profile(uid, rows, stamina)
+        try:
+            out = _v2_build(rows, target, settings, profile, stamina, probe=probe)
+        except Exception as exc:
+            if not probe:
+                raise ValueError("新模型没有排出链：" + str(exc))
+            from maimai_lens import chain_v2 as _chain_v2_probe
+            out = {
+                "ok": True,
+                "probe": True,
+                "model": "v2",
+                "target": _chain_target_brief(target),
+                "requested": dict(settings),
+                "actual": None,
+                "relaxed": [],
+                "reason": "当前条件排不出链；不会自动降低起点。",
+                "feasibility": {"feasible": False, "steps": 0, "reason": "当前条件排不出链；不会自动降低起点。"},
+                "suggested": _chain_suggested(settings),
+                "manual_lower_floor": _chain_manual_lower(settings),
+                "recommended": dict(CHAIN_RECOMMENDED),
+                "today_stamina": stamina,
+                "stamina_profile": _chain_v2_probe.public_profile(profile),
+            }
     out["floor_source"] = floor_source
     out["min_level_explicit"] = bool(explicit_floor)
     out = _attach_chain_regions(out)

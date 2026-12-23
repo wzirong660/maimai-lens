@@ -42,6 +42,7 @@
 
   var state = {
     region: 'cn',
+    stamina: 'standard',
     charts: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
@@ -164,6 +165,34 @@
 
   function regionMode() {
     return state.region || 'cn';
+  }
+  var STAMINA_MODES = [
+    { code: 'light', label: '轻' },
+    { code: 'standard', label: '标准' },
+    { code: 'heavy', label: '重' }
+  ];
+
+  function staminaMode() {
+    return state.stamina || 'standard';
+  }
+
+  function staminaSwitchHtml() {
+    var mode = staminaMode();
+    return '<span class="region-switch stamina-switch" role="group" aria-label="今天体力">' +
+      STAMINA_MODES.map(function (item) {
+        return '<button type="button" class="region-switch-btn' +
+          (item.code === mode ? ' is-active' : '') + '" data-stamina-action="' + item.code + '" ' +
+          'aria-pressed="' + (item.code === mode ? 'true' : 'false') + '">' +
+          esc(item.label) + '</button>';
+      }).join('') +
+    '</span>';
+  }
+
+  function staminaLabel(code) {
+    for (var i = 0; i < STAMINA_MODES.length; i++) {
+      if (STAMINA_MODES[i].code === code) return STAMINA_MODES[i].label;
+    }
+    return '标准';
   }
 
   function regionLabels(regions) {
@@ -909,7 +938,9 @@
       '&min_level=' + encodeURIComponent(settings.minLevel) +
       '&min_gap=' + encodeURIComponent(settings.minGap) +
       '&max_gap=' + encodeURIComponent(settings.maxGap) +
-      '&region=' + encodeURIComponent(regionMode());
+      '&region=' + encodeURIComponent(regionMode()) +
+      '&stamina=' + encodeURIComponent(staminaMode()) +
+      '&model=v2';
   }
 
   function readPathSettings(prefix, errorEl, quiet) {
@@ -987,11 +1018,24 @@
       throw new Error('练法模块未加载，请刷新页面');
     }
     var fallbackTags = engine.topFineTags(chart, 8).map(function (entry) { return entry.name; });
-    return window.MaimaiPathSimple.buildModel(chart, chain, {
+    var model = window.MaimaiPathSimple.buildModel(chart, chain, {
       chartForStep: chartFromApiRef,
       tagNames: engine.tagNames,
       fallbackTags: fallbackTags
     });
+    if (chain && chain.stamina_load !== undefined) {
+      model.plan = {
+        totalDuration: Number(chain.total_duration || 0),
+        totalNotes: Number(chain.total_notes || 0),
+        staminaLoad: Number(chain.stamina_load || 0),
+        loadCapacity: Number(chain.load_capacity || 0),
+        sessionCount: Number(chain.session_count || 1),
+        sessions: Array.isArray(chain.sessions) ? chain.sessions.slice() : [],
+        averageHit: Number(chain.average_hit || 0),
+        today: staminaMode()
+      };
+    }
+    return model;
   }
 
   function buildSimplePathText(model) {
@@ -1012,6 +1056,23 @@
     lines.push('');
     lines.push('按顺序练，遇到卡住就多打几遍。');
     return lines.join('\n');
+  }
+
+  function simpleLoadSummaryHtml(model) {
+    var plan = model && model.plan;
+    if (!plan) return '';
+    var minutes = Math.max(1, Math.round(Number(plan.totalDuration || 0) / 60));
+    var split = plan.sessionCount > 1
+      ? '建议拆 ' + plan.sessionCount + ' 次练'
+      : '可一次练完';
+    return '<div class="simple-load-summary" role="status">' +
+      '<div class="simple-load-item"><span>预计时长</span><b>约 ' + esc(minutes) + ' 分钟</b></div>' +
+      '<div class="simple-load-item"><span>总物量</span><b>' + esc(plan.totalNotes) + '</b></div>' +
+      '<div class="simple-load-item"><span>体力负荷</span><b>' + fmtFixed(plan.staminaLoad, 1) +
+        (plan.loadCapacity ? ' / ' + fmtFixed(plan.loadCapacity, 1) : '') + '</b></div>' +
+      '<div class="simple-load-item simple-load-split"><span>今天体力</span><b>' + esc(staminaLabel(plan.today)) +
+        ' · ' + esc(split) + '</b></div>' +
+    '</div>';
   }
 
   function simplePathHtml(chart, model, settings) {
@@ -1046,6 +1107,11 @@
               '<div class="simple-chip-row">' + focus + '</div>' +
             '</div>' +
             (step.segmentText ? '<p class="simple-step-segment">练的是 ' + esc(step.segmentText) + ' 这一段</p>' : '') +
+            (step.staminaCost !== undefined
+              ? '<p class="simple-step-stamina"><span class="simple-mini-label">体力代价</span>' +
+                  esc(step.staminaBand || '—') + '（' + fmtFixed(Number(step.staminaCost), 2) + '）' +
+                  (step.role ? ' · ' + esc(step.role) : '') + '</p>'
+              : '') +
             '<p class="simple-step-why"><span class="simple-mini-label">为什么选它</span>' + esc(step.why) + '</p>' +
           '</div>' +
         '</article>' +
@@ -1068,9 +1134,10 @@
           '</div>' +
         '</article>' +
       '</li>';
+    var routeSub = model.plan ? '先热身/缓冲，主练和缓冲交替，最后回到目标。' : '从易到难，最后回到目标。';
     var routeHead = practice.length
       ? '<div class="simple-route-head"><div><h2>先从这 ' + practice.length + ' 首开始</h2>' +
-          '<p>从易到难，最后回到目标。</p></div>' +
+          '<p>' + esc(routeSub) + '</p></div>' +
           simpleLengthControlHtml(settings || state.pathSimpleSettings, practice.length + 1) + '</div>'
       : '<div class="simple-route-head"><div><h2>直接回到目标</h2>' +
           '<p>先看目标，再决定从哪首开始。</p></div>' +
@@ -1104,6 +1171,7 @@
         '<div class="simple-hero-detail">' +
           tagsRow +
           '<p class="simple-conclusion">' + esc(model.conclusion) + '</p>' +
+          simpleLoadSummaryHtml(model) +
           overview +
           '<div class="simple-actions">' +
             '<button type="button" class="primary-btn" id="simpleShareBtn">生成练习分享图</button>' +
@@ -1199,6 +1267,8 @@
         '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
         '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
           regionSwitchHtml(regionNow) + '</div>' +
+        '<div class="region-bar stamina-bar"><span class="region-filter-label">今天体力</span>' +
+          staminaSwitchHtml() + '</div>' +
         '<div id="pathSimpleResult" class="path-result simple-result">' + loadingHtml + '</div>' +
         '<details class="advanced path-advanced" id="pathAdvancedOptions">' +
           '<summary>高级选项</summary>' +
@@ -1911,6 +1981,11 @@
           '<div class="chain-stats">' +
             '<span class="chain-badge">' + esc(stepLabel) + '</span>' +
             '<span class="chain-avg">平均匹配程度 ' + fmtFixed(chain.average_similarity, 3) + '</span>' +
+            (data.model === 'v2' && chain.stamina_load !== undefined
+              ? '<span class="chain-avg">命中 ' + fmtFixed(chain.average_hit, 3) +
+                  ' · 体力 ' + fmtFixed(chain.stamina_load, 1) +
+                  ' · 拆 ' + esc(chain.session_count || 1) + ' 次</span>'
+              : '') +
           '</div>' +
         '</header>' +
         '<div class="table-wrap">' +
@@ -1927,9 +2002,16 @@
     var skipped = Array.isArray(data.skipped) ? data.skipped.length : 0;
     var requested = Number(data.requested && data.requested.steps || data.settings && data.settings.steps);
     var summary = isFallback
-      ? '多链条件无法满足，已退回整谱单链；仍然从易到难，最后回到目标。'
-      : '共 ' + chains.length + ' 条难点段练习顺序 · 每条都从易到难，最后回到目标。' +
-        (skipped ? ' · ' + skipped + ' 条没有找到可行顺序' : '');
+      ? (data.model === 'v2'
+        ? '新模型多链不可用，已退回整谱单链；按命中/体力排序，最后回到目标。'
+        : '多链条件无法满足，已退回整谱单链；仍然从易到难，最后回到目标。')
+      : (data.model === 'v2'
+        ? '共 ' + chains.length + ' 条难点段练习顺序 · 按命中/体力安排，最后回到目标。' +
+          ((data.actual && data.actual.short_chains && data.actual.short_chains.length)
+            ? ' · ' + data.actual.short_chains.length + ' 条低命中路线只保留更少首数' : '') +
+          (skipped ? ' · ' + skipped + ' 条没有足够高命中候选' : '')
+        : '共 ' + chains.length + ' 条难点段练习顺序 · 每条都从易到难，最后回到目标。' +
+          (skipped ? ' · ' + skipped + ' 条没有找到可行顺序' : ''));
     var feedback = chainFeedbackHtml(data);
     var treeActions = isFallback ? '' :
       '<button type="button" class="ghost-btn" id="chainTreeBtn">技术树图</button>';
@@ -4808,6 +4890,16 @@
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
       document.addEventListener('click', function (event) {
+        var staminaBtn = event.target && event.target.closest
+          ? event.target.closest('[data-stamina-action]') : null;
+        if (staminaBtn) {
+          var stamina = staminaBtn.getAttribute('data-stamina-action');
+          if (stamina && stamina !== state.stamina) {
+            state.stamina = stamina;
+            handleRoute();
+          }
+          return;
+        }
         var button = event.target && event.target.closest
           ? event.target.closest('[data-region-action]') : null;
         if (!button) return;

@@ -155,7 +155,9 @@
       } else if (!segment) {
         whyParts.push('定数 ' + level);
       }
-      if (Number.isFinite(prevDelta) && prevDelta > 0) {
+      if (step.role) {
+        whyParts.push('安排在' + step.role + '位');
+      } else if (Number.isFinite(prevDelta) && prevDelta > 0) {
         whyParts.push('只比上一首高 ' + prevDelta.toFixed(1));
       } else if (index === 0) {
         whyParts.push('是这 ' + practiceRaw.length + ' 首里最容易的一首');
@@ -179,6 +181,10 @@
         focusText: focusText,
         segmentText: segment,
         segment: segment,
+        staminaCost: step.stamina_cost,
+        staminaBand: step.stamina_band,
+        role: step.role,
+        hitScore: step.hit_score,
         why: whyParts.join('，') + '。'
       };
     });

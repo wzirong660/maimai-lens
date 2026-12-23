@@ -5147,3 +5147,63 @@ body.image-preview-open {
     max-width: 48%;
   }
 }
+
+/* Chain V2: per-session load summary and simple stamina cost line */
+.stamina-bar {
+  margin-top: -6px;
+}
+
+.simple-load-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 10px;
+  border: 1px solid rgba(138, 98, 210, 0.18);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.simple-load-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.simple-load-item span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.simple-load-item b {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.simple-load-split b {
+  color: #6a4c95;
+}
+
+.simple-step-stamina {
+  margin: 6px 0 0;
+  color: #6a5c7e;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.simple-step-stamina .simple-mini-label {
+  margin-right: 6px;
+}
+
+@media (max-width: 600px) {
+  .simple-load-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .simple-load-item b {
+    font-size: 12px;
+  }
+}

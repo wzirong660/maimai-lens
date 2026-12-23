@@ -19,6 +19,8 @@ def _query(chart_id, steps, min_level=0.0, min_gap=0.45, max_gap=1.10, probe=Fal
         qs["probe"] = ["1"]
     if region:
         qs["region"] = [region]
+    # These are the legacy-model regression tests; V2 has its own test file.
+    qs.setdefault("model", ["legacy"])
     return qs
 
 

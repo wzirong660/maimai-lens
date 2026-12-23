@@ -136,6 +136,7 @@ class RegionFilteringTest(unittest.TestCase):
                                return_value=(None, ValueError("forced"))):
             data = api_server._api_chains({
                 "chart_id": ["11662-5"], "region": ["cn"], "steps": ["14"],
+                "model": ["legacy"],
             })
         self.assertEqual(data["fallback"], "whole_path")
         self.assertEqual(data["chain_count"], 1)
