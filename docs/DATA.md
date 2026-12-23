@@ -1,6 +1,6 @@
 # 数据与隐私
 
-> **2026-12-23**：为避免二维码被预解析消耗，当前完整扫码只做一次二维码解析，不再自动保存长期自动更新凭据；已有凭据仍可被后台任务使用。
+> **2026-12-23**：首次绑定在登录成功、全量数据抓取完成后，用同一张二维码捕获长期只读凭据并自动启用本地自动更新；不再在登录前调用 `maimai-ffi`。捕获失败不影响绑定，B50 显示明确状态和“再扫码启用”兜底。真实二维码的一码捕获尚待一次新码真机验收。
 
 这个项目的原则是：**代码公开，玩家数据只留在本机。**
 
@@ -13,7 +13,8 @@
 | 玩家原始响应（二维码抓到的全部 JSON） | ❌ | `data/players/<uid>/`，已忽略 |
 | 玩家头像 / 个人成绩 / PC / 段位 | ❌ | 同上 |
 | 二维码字符串、登录 token、cookie | ❌ | 只在内存里用；抓取脚本不保存 token |
-| 长期自动更新凭据（加密 userId） | ❌ | `data/players/<uid>/arcade_credential.json`；chmod 600；原由 `maimai-ffi` 在绑定时保存（当前暂停自动生成），已有凭据可在不重新扫码的情况下读取简化成绩 |
+| 长期自动更新凭据（加密 userId） | ❌ | `data/players/<uid>/arcade_credential.json`；chmod 600；首次绑定登录后由 `maimai-ffi` 捕获保存；之后读取简化成绩无需二维码 |
+| 自动更新失败状态 | ❌ | `data/players/<uid>/auto_refresh_state.json`；chmod 600；只记录最近一次失败，不修改旧成绩；刷新成功后删除 |
 | 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
 | `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
 | 账号密码、PAT、SSH key | ❌ | 从不写入仓库 |
@@ -31,6 +32,7 @@ data/                     # 全部被 .gitignore 忽略
   players/<uid>/
     raw.json              # 二维码全量抓取（原始响应；勿分享）
     arcade_credential.json # 长期只读加密 userId（自动更新用；勿分享）
+    auto_refresh_state.json # 最近一次自动更新失败状态；成功后删除
     portrait.jpg          # 官方玩家头像
     profile.json          # 归一化后的玩家档案（后续生成）
     snapshots/            # 每周成绩快照（后续生成）
@@ -56,14 +58,14 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 ## 二维码抓取
 
-`scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；网页绑定原会同时保存长期只读凭据（`arcade_credential.json`）用于后台自动更新，现因二维码会被预解析消耗而暂停自动生成（已有凭据仍可用）。抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，凭据文件与玩家目录都**不要提交或发到公共频道**。`arcade_credential.json` 与 `raw.json` 的权限都应为 600；如果不再需要自动更新，删除该文件即可，后台线程会跳过。
+`scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；网页首次绑定会在登录成功、全部数据抓取完成后，用同一张二维码捕获长期只读凭据（`arcade_credential.json`）并在之后启用后台自动更新。捕获失败不会影响绑定或安全登出；二维码不会写入 raw、凭据、状态文件或日志。抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，凭据文件与玩家目录都**不要提交或发到公共频道**。`arcade_credential.json` 与 `raw.json` 的权限都应为 600；如果不再需要自动更新，删除凭据文件即可，后台线程会跳过。
 
 如果要把这个项目公开部署给别人用：
 
 - 默认的 `web/api_server.py` 只绑定 `127.0.0.1`；**不要把 8765 直接暴露公网**。
 - 小范围测试可以设置 `MAIMAI_LENS_INVITE` 共享邀请码，并通过 HTTPS 隧道（Cloudflare Tunnel / Tailscale Funnel 等）对外；每个浏览器有独立的会话 cookie，数据按玩家分目录保存，互不可见。
 - 不要设置 `MAIMAI_LENS_DEV_UID`（它会让未绑定的访客直接看到该玩家数据）；也不要绑定 `0.0.0.0` 到没有 TLS/限流的公网接口。
-- 每次 `POST /api/b50` 在数据抓取、raw 保存和 profile 构建后返回（目标约 5–10 秒）；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），当前测试服配置 12 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘；当前绑定不自动保存长期凭据，自动更新暂缓。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）。
+- 每次 `POST /api/b50` 在登录、数据抓取、登录后同码捕获、raw 保存和 profile 构建后返回；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），当前测试服配置 12 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘/不写日志；捕获成功写入 `arcade_credential.json`（600）并自动启用，失败只记录捕获状态/失败状态。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）；失败不改旧 raw，B50 显示“自动更新失效，请重新扫码启用”。
 - 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
 - 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、限流、删除与审计。在线部署时只把代码放进镜像，玩家数据挂载在持久化私有卷里。
 - B50 完整版画像使用当前玩家数据：B50/能力/分析接口 + 头像 `GET /api/avatar`（需要会话 cookie，读取 `data/players/<uid>/portrait*.jpg`）。图像在浏览器本地 Canvas 生成，头像不进入公开静态目录。全国排名百分比读取手工维护的 `data/national_ranks.json`（当前账号按用户给定记录 15.2%）；它不是官方实时排名源，需自行更新，缺失时画像回退为 Rating 段位色标。
@@ -74,7 +76,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 rm -rf data/players/<你的 uid>
 ```
 
-（后续会提供 `scripts/forget_player.py` 做同样的删除，并清理本地缓存。）玩家目录同时包含头像、完整成绩和自动更新凭据，删除后会立即失去自动更新能力；服务进程定时任务会跳过不存在的目录。
+（后续会提供 `scripts/forget_player.py` 做同样的删除，并清理本地缓存。）玩家目录同时包含头像、完整成绩、自动更新凭据和失败状态文件，删除后会立即失去自动更新能力；服务进程定时任务会跳过不存在的目录。
 
 ## 第三方数据
 

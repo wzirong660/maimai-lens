@@ -251,6 +251,14 @@ def _data_meta(uid, raw_player):
         from maimai_lens import arcade_sync
         meta["auto_refresh_available"] = arcade_sync.available()
         meta["auto_refresh_enabled"] = arcade_sync.has_credential(uid, DATA_DIR)
+        raw_meta = raw_player.get("data_meta") or {}
+        capture = raw_meta.get("auto_refresh_capture")
+        if isinstance(capture, dict):
+            meta["auto_refresh_capture"] = capture
+        state = arcade_sync.load_refresh_state(uid, DATA_DIR)
+        if state:
+            meta["auto_refresh_last_error"] = state.get("last_error")
+            meta["auto_refresh_last_error_at"] = state.get("last_error_at")
     except Exception:
         meta["auto_refresh_available"] = False
         meta["auto_refresh_enabled"] = False

@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,8 @@ from . import ability, concurrency, player
 from .paths import DATA_DIR
 
 CREDENTIAL_FILE = "arcade_credential.json"
+REFRESH_STATE_FILE = "auto_refresh_state.json"
+CAPTURE_TIMEOUT_SECONDS = 8.0
 
 
 class ArcadeSyncError(RuntimeError):
@@ -89,26 +92,132 @@ def save_credential(uid, credential: str, data_dir=None) -> Path:
     except OSError:
         pass
     os.replace(tmp, path)
+    # A fresh credential supersedes any older refresh failure marker.
+    clear_refresh_state(uid, data_dir)
     return path
 
 
-async def capture_credential(qr: str) -> str | None:
+def refresh_state_path(uid, data_dir=None) -> Path:
+    return _player_dir(uid, data_dir) / REFRESH_STATE_FILE
+
+
+def load_refresh_state(uid, data_dir=None) -> dict:
+    path = refresh_state_path(uid, data_dir)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_private_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+
+
+def record_refresh_failure(uid, message: str, data_dir=None) -> Path:
+    path = refresh_state_path(uid, data_dir)
+    _write_private_json(path, {
+        "last_error": str(message or "自动更新失败"),
+        "last_error_at": _now_iso(),
+    })
+    return path
+
+
+def clear_refresh_state(uid, data_dir=None) -> None:
+    try:
+        refresh_state_path(uid, data_dir).unlink()
+    except OSError:
+        pass
+
+
+async def capture_credential(qr: str) -> str:
     """Resolve a QR into the long-lived encrypted player id.
 
-    The QR is not consumed by this call: it only asks the Aime endpoint for
-    the encrypted player id.  A later ``UserLoginApi`` (done by qr_extract)
-    still consumes the QR normally.
+    This is called only after ``UserLoginApi`` and the full data fetch have
+    completed, inside the original login-session window.  The QR is never
+    written or logged.  Errors are intentionally reduced to an exception type
+    so a vendor error containing request data cannot leak into the status/UI.
     """
     if not qr:
-        return None
+        raise ArcadeSyncError("凭据捕获失败：没有可用的二维码")
+    if not available():
+        raise ArcadeSyncError("自动更新组件未安装")
     try:
         from maimai_ffi import arcade
         data = await arcade.get_uid_encrypted(str(qr), http_proxy=_proxy())
-    except Exception:
-        return None
+    except Exception as exc:
+        raise ArcadeSyncError("凭据捕获失败：%s" % type(exc).__name__) from exc
     if isinstance(data, (bytes, bytearray)):
-        return data.decode("utf-8", errors="strict") or None
-    return str(data) if data else None
+        try:
+            credential = data.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ArcadeSyncError("凭据捕获失败：返回值编码异常") from exc
+    else:
+        credential = str(data) if data else ""
+    if not credential:
+        raise ArcadeSyncError("凭据捕获失败：未返回长期凭据")
+    return credential
+
+
+async def capture_and_store_credential(uid, qr: str, data_dir=None, timeout=None) -> dict:
+    """Capture once after login and persist the long-lived credential.
+
+    This function never raises for normal capture/storage failures.  The caller
+    can continue the bind and safe logout; ``state`` records exactly what
+    happened.  An existing credential is never removed on failure.
+    """
+    started = time.monotonic()
+    had_credential = has_credential(uid, data_dir)
+    state = "failed"
+    message = "凭据捕获失败"
+    if not qr:
+        message = "未能捕获自动更新凭据：没有可用的二维码"
+    elif not available():
+        state = "unavailable"
+        message = "自动更新组件未安装：请先在本地环境安装 maimai-ffi"
+    else:
+        try:
+            credential = await asyncio.wait_for(
+                capture_credential(qr),
+                timeout=float(timeout or CAPTURE_TIMEOUT_SECONDS),
+            )
+        except asyncio.TimeoutError:
+            state = "timeout"
+            message = "凭据捕获超时"
+        except ArcadeSyncError as exc:
+            message = str(exc)
+        except Exception as exc:  # pragma: no cover - defensive; do not leak details
+            message = "凭据捕获失败：%s" % type(exc).__name__
+        else:
+            try:
+                save_credential(uid, credential, data_dir)
+            except Exception as exc:
+                state = "failed"
+                message = "凭据保存失败：%s" % type(exc).__name__
+            else:
+                state = "ok"
+                message = "长期只读凭据已保存，自动更新已启用"
+    has_now = has_credential(uid, data_dir)
+    if state != "ok":
+        if has_now:
+            message = message + "；沿用已有凭据"
+        else:
+            message = message + "，自动更新未启用"
+    return {
+        "state": state,
+        "message": message,
+        "at": _now_iso(),
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "had_credential": bool(had_credential),
+        "has_credential": bool(has_now),
+    }
 
 
 async def _fetch_scores(credential: str) -> list[dict]:
@@ -368,7 +477,20 @@ def refresh_player_sync(uid, data_dir=None, rows=None, *, wait: bool = True) -> 
     keeps the default wait=True.
     """
     with concurrency.player_lock(uid, blocking=wait):
-        return _refresh_player_sync_locked(uid, data_dir, rows)
+        try:
+            result = _refresh_player_sync_locked(uid, data_dir, rows)
+        except Exception as exc:
+            # Keep the last successful raw.json untouched.  The separate state
+            # file is what makes the B50 page show "自动更新失效".
+            if available() and load_credential(uid, data_dir):
+                try:
+                    record_refresh_failure(uid, str(exc), data_dir)
+                except Exception:
+                    pass
+            raise
+        else:
+            clear_refresh_state(uid, data_dir)
+            return result
 
 
 def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
@@ -376,7 +498,7 @@ def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
         raise ArcadeSyncError("自动更新组件未安装：请安装 maimai-ffi（pip install -e '.[arcade]'）")
     credential = load_credential(uid, data_dir)
     if not credential:
-        raise ArcadeSyncError("尚未启用自动更新：请重新扫码一次（会自动保存长期只读凭据）")
+        raise ArcadeSyncError("尚未启用自动更新：请重新扫码启用")
     raw = player.load_raw(uid, data_dir)
     if not raw:
         raise ArcadeSyncError("找不到玩家数据，请先完成一次完整扫码")
@@ -386,9 +508,10 @@ def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
     try:
         scores = asyncio.run(asyncio.wait_for(_fetch_scores(credential), timeout=90))
     except Exception as exc:
-        raise ArcadeSyncError("读取机台成绩失败：%s: %s" % (type(exc).__name__, exc)) from exc
+        raise ArcadeSyncError("自动更新失效，请重新扫码启用：读取机台成绩失败（%s）" %
+                              type(exc).__name__) from exc
     if not scores:
-        raise ArcadeSyncError("机台接口没有返回成绩，请稍后重试")
+        raise ArcadeSyncError("自动更新失效，请重新扫码启用：机台接口没有返回成绩")
 
     merge = merge_arcade_scores(raw, rows, scores)
     rating = rebuild_rating(raw, rows)

@@ -1,8 +1,6 @@
 # 舞萌链路 PWA
 
-> **2026-12-23 绑定修复**：绑定时先调用 `maimai-ffi` 预解析二维码、再让 `sdgb_client` 登录，会让新二维码在登录阶段报解析失败。现在绑定只做一次二维码解析，自动更新凭据暂时不随绑定保存（页面显示“自动更新暂未启用”）；已有凭据仍可用。后续改为单独的第二次扫码启用。
-
-> **2026-12-22 更新（轻量自动更新）**：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`。（该版本原设计为首次绑定同时用 `maimai-ffi` 保存长期只读凭据；2026-12-23 起因二维码会被预解析消耗，绑定流程改为只解析一次、暂不自动保存凭据，见上方说明。）
+> **2026-12-23 自动更新**：首次绑定只提交一次二维码；登录成功且全部 `GetUser*` 数据抓取完成后，在仍持有官方登录会话的 62 秒安全登出窗口内用同一张码捕获长期只读凭据并自动启用。之后 B50「同步成绩」和后台定时更新都不再传二维码。捕获失败不阻断绑定，B50 显示明确状态和「再扫码启用」兜底。二维码只在内存，不落盘/日志。自动化测试覆盖；真实二维码一次扫码捕获仍需一次真机新码验收。
 
 把「maimai 谱面分析 + 默认练法（默认 10 首）/ 完整难点链 + 本地 B50 + 只看某一个难点 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与整谱单链可离线使用**；默认/完整练法需要本地 `/api/chains` 和 `data/segments.jsonl.gz`，B50、分析、只看某一个难点需要同一个服务的 `api_server.py`；没有索引或纯静态托管时会退回整谱单链。
 
@@ -11,7 +9,7 @@
 - 详情：首屏曲名、难度/定数、主按钮「这首歌难在哪 / 给我一条练法」、BPM、物量、时长和 note 构成；NPS、2 秒峰值、粗类、难点标签/强度条折叠在「高级数据」；原拆歌/焦点链折叠为「只看某一个难点」，默认不展开。
 - 练法页：默认自动给**一条**推荐练法：**默认 10 首（含目标，即 9 首练习 + 目标）**；结果页可用「短一点 / 长一点 / 恢复推荐设置」调整，默认不会静默缩短。首屏有目标、主要难点、一句话结论、路线一览、第一首和主按钮「生成练习分享图」；纵向步骤卡逐首显示「练什么 / 练的是哪一段 / 为什么选它」，最后回到目标。普通页面不使用配置、链路、焦点链、相似度、Δ、NPS、峰值、粗类等算法词。
 - 高级选项（默认折叠）：可改推荐练法的目标首数/起点/每首难度升幅；另有完整多链设置（默认 10 首、原参数），点「查看全部难点链 / 高级分析」后按 `/api/chains` 结果展示全部难点段，高级数据（NPS/峰值/目标段）、可复制/导出的练法、原始 JSON 下载都在里面；技术树按实际分支数生成。两组表单实时预检当前条件（如「最多只能排到 9 首」）。条件排不出时按起点→步长→首数→整谱单链自动放宽，并给出建议与一键恢复；连单链都没有时显示中文原因和放宽/换目标/推荐设置按钮。
-- B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 文本、机台/微信链接（`.../qrcode/req/MAID...` 自动转 `SGWCMAID`）、上传二维码图片或直接粘贴二维码截图（本地 jsQR 解析）；按单曲 rating 降序、点击行跳转对应谱面详情（表格含 PC 列）；支持生成 B50 专属分享图（玩家名 / Rating / B35+B15 全部曲目、封面、达成率、PC 与单曲 rating）和完整版玩家画像；生成后先预览再保存到本机。首次绑定只做一次二维码解析；自动更新凭据暂不自动保存，页面会在无凭据时显示「自动更新暂未启用」。
+- B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 文本、机台/微信链接（`.../qrcode/req/MAID...` 自动转 `SGWCMAID`）、上传二维码图片或直接粘贴二维码截图（本地 jsQR 解析）；按单曲 rating 降序、点击行跳转对应谱面详情（表格含 PC 列）；支持生成 B50 专属分享图（玩家名 / Rating / B35+B15 全部曲目、封面、达成率、PC 与单曲 rating）和完整版玩家画像；生成后先预览再保存到本机。首次绑定登录后自动捕获长期只读凭据并启用自动更新；无凭据的旧用户或捕获失败时页面显示原因与「再扫码启用」兜底，日常更新走「同步成绩」/后台，不再要求传码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与练习顺序；练习起点可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制，在站内预览后可保存 PNG。
 - 只看某一个难点：详情页折叠区「只看某一个难点」里点「查看各段难点」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 选择难点后按 `/api/focus` 给出只练这些难点的顺序（按钮已改成玩家文案），行可点击跳详情。默认页面不显示 NPS/峰值。
@@ -59,7 +57,7 @@ python3 web/api_server.py 8765
 # 浏览器打开 http://127.0.0.1:8765/
 ```
 
-- 浏览器只持有会话 cookie；长期自动更新凭据（如有）保存在后端 `data/players/<uid>/arcade_credential.json`（chmod 600），二维码本身不落盘；前端不保存凭据，也不缓存 B50 响应。当前新绑定不自动生成该凭据。
+- 浏览器只持有会话 cookie；长期自动更新凭据保存在后端 `data/players/<uid>/arcade_credential.json`（chmod 600），首次绑定登录后自动捕获；二维码本身不落盘、不写日志；前端不保存凭据，也不缓存 B50 响应。刷新失败状态保存在 `auto_refresh_state.json`（600），不修改旧成绩。
 - 如果从未绑定，GET 会返回 404，页面显示二维码输入框；二维码文本只在同源 POST 给本地服务。
 - 同一个服务还提供 `/api/analysis`、`/api/ability`、`/api/breakdown`、`/api/focus`；`POST /api/refresh` 触发一次自动更新；前端不缓存这些响应。
 - 自动更新需要额外安装 `maimai-ffi`（`pip install -e '.[arcade]'`）；未安装时 B50 / 能力页仍可正常使用，只显示「自动更新组件未安装」。后台更新间隔由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制，默认 30 分钟，设 `0` 关闭。
@@ -94,8 +92,8 @@ python3 web/api_server.py 8765
 - B50 完整版玩家画像：作为 B50 页主分享图入口（顶部主按钮 + 下方 CTA），保留原「B50 图片」作为第二入口。点击时按需请求 `/api/ability` 与 `/api/analysis?level_min=14`，由 `b50poster.js` 的 `renderFull` 在 Canvas 上生成 **1200×3458 PNG**（目标参考 1200×2800，因内容完整与 B50 四列可读性加高）：首屏头像/昵称/段位/全国前百分比/全成绩/PC、Rating、B35/B15、能力雷达、一句话结论、强项/短板；随后 B50 评价、4 张吃分推荐、个人能力详情/卡点，最后是四列 Best 50 全部 50 首。B50 评价前移，B50 卡片加高、曲名最多三行并自动缩字，达成率/单曲 rating 放大；详情不再重复列出强弱标签。头像通过需要会话 cookie 的 `GET /api/avatar` 读取；全部图像和数字来自当前玩家，不请求外部服务。生成后进入同一站内预览层并保存 PNG。
 - 简单练习分享图：练法页主按钮「生成练习分享图」调用 `chaintree.js` 的 `renderSimple`，按内容动态生成高度（默认 9 首练习 + 目标时 1200×2642）：目标在顶，下面练习 + 目标纵向主链，每首有「练什么 / 练的是哪一段 / 为什么」；目标在底部再次出现。技术型多分支树图和「生成技术树图」按钮保留在高级结果里（raputa 1800×2035，Re:MASTER 1928×2078）。
 - 全国排名百分比：B50 / 能力页和完整画像读取 `data/national_ranks.json`（需要会话 cookie 才跟头像一起使用；当前账号 11753521 写入用户给定值 15.2%）。这是手工数据，不是官方实时排名接口；文件缺失/无效时完整画像回退为 Rating 段位色标。
-- **自动更新（当前暂缓）**：`GET /api/b50` 返回 `meta`（完整同步时间、最后更新时间、是否启用自动更新、是否安装组件）。已有长期凭据时，B50 页仍可显示「同步成绩」按钮，点击后 `POST /api/refresh` 通过旧凭据拉取最新达成率 / DX 分并重算 B50；但当前绑定流程为了只解析一次二维码，不再自动保存新凭据，无凭据时页面显示「自动更新暂未启用」。后续会提供单独的二次扫码启用入口。
-- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/players/<uid>/` 或 `data/sessions.json` 中对应会话，并重启服务；自动更新凭据也在 `data/players/<uid>/arcade_credential.json`，删除玩家目录时会一起清掉。
+- **自动更新（一次扫码启用）**：`GET /api/b50` 返回 `meta`（完整同步时间、最后更新时间、是否启用、是否安装组件、`auto_refresh_capture` 捕获状态、失败状态）。首次绑定登录/全量抓取后用同一码保存长期凭据；成功时 B50 页出现「同步成绩」按钮（`POST /api/refresh`，不传码），后台每 30 分钟自动更新。捕获失败/缺凭据的旧用户显示「再扫码启用」兜底；刷新失败显示「自动更新失效，请重新扫码启用」并保留旧 B50。
+- **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/players/<uid>/` 或 `data/sessions.json` 中对应会话，并重启服务；自动更新凭据也在 `data/players/<uid>/arcade_credential.json`，失败状态在 `auto_refresh_state.json`，删除玩家目录时会一起清掉。
 
 ## 曲绘
 
@@ -248,11 +246,12 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - `python3 -m unittest tests.test_multichain`: 用合成 38 维分段数据验证配置聚类、候选匹配和“每条链以目标收尾”；需要 web 依赖中的 numpy。
 - `python3 -m unittest tests.test_qr_normalize`: 验证 SGWCMAID 文本、WeChat 链接、MAID 文本和空白字符的归一化。
 - `python3 -m unittest tests.test_bind_concurrency`: 验证并发环境变量 0/负数/非整数回退 12、同 uid 绑定锁与刷新锁互斥、不同 uid 可并行、单次二维码解析缓存（sdgb_client 复用首次解析结果）。
-- `python3 -m unittest tests.test_background_logout`: 验证数据先回/后台登出、玩家锁和槽位延迟释放、返回后同 uid/同二维码 HTTP 409、`/api/refresh` 立即 409、后台清理失败保留 marker 并释放锁，以及 15 槽位排队模拟（HTTP 端到端使用 fake 官方客户端，真实 15 张二维码仍单独验收）。
+- `python3 -m unittest tests.test_background_logout`: 验证登录后捕获顺序（login→fetch→capture）、捕获失败不阻断绑定/安全登出、二维码不落盘/不写日志、同码只解析一次、玩家锁和槽位延迟释放、HTTP 409、后台清理失败 marker，以及 15 槽位排队模拟（真实新码仍单独验收）。
 - `python3 -m unittest tests.test_re_master_targets`: 验证 `chart_id=11778-6`（Re:MASTER）的 chains/breakdown/focus 均可用、普通 Master 的 `11662-5` 结果不变、chart_id 无 query 也能解析，以及错误文案不再含内部英文。
 - `python3 -m unittest tests.test_chain_relax`: 验证严格条件自动放宽、有链但缩短的 metadata/建议、建议重试成功、推荐 10 首恢复、probe 当前条件、整谱单链回退、低级目标无单链时的中文错误。
 - `python3 -m unittest tests.test_all_difficulties`: 验证 7095 个 features chart_id（区域全部）逐个通过 API 解析 helper、各难度分布、六种难度（宴使用 JP 区域）的 chains/breakdown/focus、chart_id 优先于错误 difficulty、query-only difficulty 过滤，以及 API/CLI 都走共享 resolver。
 - `python3 -m unittest tests.test_regions`: 验证区域统计/源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链/fallback/focus 节点、随机 20 条链抽检、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩和区域不足提示。
+- `python3 -m unittest tests.test_arcade_sync`: 验证捕获成功后凭据 600 权限且不含二维码、捕获失败保留旧凭据、超时/组件缺失非致命、刷新失败不改旧 raw 且写独立失败状态、刷新成功清除失败状态。
 
 在项目根目录：
 
@@ -305,7 +304,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
-- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 82 个 Python 测试通过（含区域测试与 16 组参数矩阵）。
+- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 91 个 Python 测试通过（含区域测试、自动更新捕获/失败状态与 16 组参数矩阵）。
 - 2026-12-23 区域过滤验收（Chromium CDP + WKWebView，生产 8765）：谱面库默认 CN 5653 张、切日服搜索 10560 回レ得到 4 条、全部 7095 张；`回レ！雪月花`、`コネクト[DX]` 及宴在 CN 模式被拦截/不进链；JP-only 目标切日服后可出链；同一首歌 `11007-5` CN Master 的 CN 链不含非 CN `11007-6` Re:MASTER；随机 20 条链所有节点均 CN；全量 5645 个 CN chart_id 目标解析通过；链/树/分享图/焦点表/B50/能力页区域标签显示，390px 无横向溢出；B50 自有成绩不筛选，能力页推荐与紫谱链按 CN 过滤。
 - 2026-12-23 默认 10 首 / 放宽验收（WKWebView，生产 8765）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。
@@ -328,11 +327,11 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - **低定数目标**：默认目标 10 首在部分低等级目标上无法排满；接口会按起点→步长→首数自动放宽并返回实际首数与中文原因，页面给出一键放宽/就按实际首数/恢复推荐。连一条链都没有时显示中文空状态与换目标按钮。
 - **B50 依赖本地服务**：`/api/b50` 不在纯静态包里，必须和 `api_server.py` 同源运行；纯静态托管只显示降级提示。前端按“标题 + 难度 + 定数”严格匹配，当前 B50 的 50 首全部可匹配；若未来谱面库缺歌或改名，会提示「不在谱面库」。
 - **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。请删除 `data/players/<uid>/`（含 `raw.json` 与 `arcade_credential.json`）或 `data/sessions.json` 中对应会话；前端不缓存 B50 响应，也不接触凭据文件。
-- **自动更新边界**：自动更新用的是只读 Arcade 简化成绩接口，不返回 PC / FC / FS；这些字段只有完整扫码（B50 页「扫码更新」）才更新。B50 / Rating 由本地按当前达成率重算；当前规则下与官方 B50 逐首核对一致，但 AP / FC 加成或未来规则变化仍以完整扫码为准。后台计划任务只在本地服务运行期间生效；如服务停了，重新启动后会按间隔补一次。
+- **自动更新边界**：自动更新用的是只读 Arcade 简化成绩接口，不返回 PC / FC / FS；这些字段只有完整扫码（B50 页「完整扫码」）才更新。B50 / Rating 由本地按当前达成率重算；当前规则下与官方 B50 逐首核对一致，但 AP / FC 加成或未来规则变化仍以完整扫码为准。后台计划任务只在本地服务运行期间生效；如服务停了，重新启动后会按间隔补一次。
 - **完整画像的全国排名**：全国排名百分比没有自动数据源。当前值由本地 `data/national_ranks.json` 手工提供（当前账号按用户给定记录 15.2%）；B50 / 能力页和画像读取同一值。它可能随官方/社区排名变化而过期，需要手工更新；文件缺失时画像回退为 Rating 段位色标，不自行猜测。
 - **完整画像数据口径**：全成绩使用当前 B50 接口的 `score_count`（当前账号 1613），不是目标旧图的 1593；评价分布、均定、吃分推荐、能力雷达、强弱项与卡点都以生成时的当前接口为准；目标图里仅用于视觉参考的旧值不会被写回。
 - **完整画像头像**：`GET /api/avatar` 需要当前会话 cookie，返回 `data/players/<uid>/portrait*.jpg`；未绑定或无头像时不暴露玩家目录。
-- **B50 / 分析接口安全**：`/api/b50`、`/api/refresh`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码；自动化测试验证了本地合并 / B50 重算、元数据、未启用提示和 UI 路径，真实长期凭据需要一次真机扫码后验证。
+- **B50 / 分析接口安全**：`/api/b50`、`/api/refresh`、`/api/analysis`、`/api/breakdown`、`/api/focus` 没有鉴权。不要把这个 8765 服务直接暴露到公网；如果通过 HTTPS tunnel 访问，应在前方加访问控制。成功绑定需要新鲜的 `SGWCMAID` 二维码；自动化测试验证了登录后捕获顺序、失败隔离、二维码不落盘、本地合并 / B50 重算和失败 UI 路径。真实二维码的一次扫码凭据捕获仍需真机新码验收；在确认前不要把它说成已真机通过。
 - **分析 / 拆歌 / 焦点链依赖本地服务**：`/api/analysis`、`/api/breakdown`、`/api/focus` 不在纯静态包里，纯静态托管只能显示「需要本地服务」。分析页强项按 avg 降序展示；默认 focus tags 取跨分段最高强度、首次出现顺序的前 3 个。
 - **曲绘**：diving-fish / lxns 可能对部分 song_id 没有图、限流或不可达；此时显示本地渐变占位。本地 `covers/` 为生成物且被 gitignore，未命中时首次显示需要联网。
 - **离线与 iOS**：service worker 只能在 HTTPS/localhost 下启用；iPhone 从局域网 IP 的 HTTP 打开不会离线（B50 页面仍可在局域网 HTTP 下工作，但无离线壳）。iOS 可能回收长期未使用站点的存储；quick tunnel 地址不固定。剪贴板/文件下载在 iOS 独立 PWA 中受系统权限影响；复制失败时会退回 `execCommand('copy')`，导出通过 Blob 下载，若系统拦截可改用复制文本。

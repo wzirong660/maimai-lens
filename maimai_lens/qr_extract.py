@@ -228,16 +228,6 @@ async def fetch_raw(qr: str, *, hold_lock: bool = False) -> dict:
         raise RuntimeError("二维码解析失败。可能使用了过期的二维码或是二维码格式不正确。")
     if not concurrency.try_acquire_binding_lock(uid):
         raise concurrency.PlayerBusyError("该玩家正在绑定或同步成绩，请稍后再试；如二维码将过期请重新获取")
-    credential = None
-    # Auto-update credential capture is intentionally off by default (R9).
-    if os.environ.get("MAIMAI_LENS_CAPTURE_CREDENTIAL", "").strip().lower() in (
-        "1", "true", "yes", "on",
-    ):
-        try:
-            from . import arcade_sync
-            credential = await asyncio.wait_for(arcade_sync.capture_credential(qr), timeout=8)
-        except Exception:
-            credential = None
     _QR_CACHE.response = (qr, qr_response)
     try:
         async with sdgb_client(qr) as ctx:
@@ -248,8 +238,6 @@ async def fetch_raw(qr: str, *, hold_lock: bool = False) -> dict:
         raise
     finally:
         _QR_CACHE.response = None
-    if credential:
-        raw["_arcade_credential"] = credential
     if not hold_lock:
         concurrency.release_binding_lock()
     return raw
@@ -320,6 +308,38 @@ async def _prepare_bind(qr: str):
         raise
 
 
+async def _capture_credential_after_login(qr: str, uid: str, data_dir, bind_id: str = "") -> dict:
+    """Capture the long-lived credential after login + full data fetch.
+
+    Runs only inside the still-open official session, after ``_fetch_all``
+    succeeded.  It is deliberately non-fatal: any failure is returned as a
+    structured status so the bind response/logout continue.  The QR is never
+    logged or persisted.
+    """
+    started = time.monotonic()
+    try:
+        from . import arcade_sync
+        status = await arcade_sync.capture_and_store_credential(uid, qr, data_dir)
+    except Exception as exc:
+        status = {
+            "state": "failed",
+            "message": "凭据捕获失败：%s" % type(exc).__name__,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "had_credential": False,
+            "has_credential": False,
+        }
+    try:
+        _bind_log(
+            "%s auto-refresh-capture uid=%s phase=after_login_after_fetch state=%s elapsed=%sms message=%s",
+            bind_id or "b?", uid, status.get("state"), status.get("elapsed_ms"),
+            status.get("message"),
+        )
+    except Exception:
+        pass
+    return status
+
+
 async def bind_worker(
     qr: str,
     data_dir: str | Path | None,
@@ -369,7 +389,12 @@ async def bind_worker(
                     _bind_log("%s pending-logout marker write failed uid=%s: %s", bind_id or "b?", uid, exc)
                 try:
                     raw = await _fetch_all(ctx)
-                    raw_path, portraits = save_raw(raw, data_dir)
+                    # Capture only after the title-server login and all API reads
+                    # have succeeded.  Failure must not abort binding/logout.
+                    capture_status = await _capture_credential_after_login(
+                        qr, uid, data_dir, bind_id=bind_id)
+                    raw_path, portraits = save_raw(
+                        raw, data_dir, auto_refresh_capture=capture_status)
                     raw["_saved"] = {
                         "raw": str(raw_path),
                         "portraits": [str(p) for p in portraits],
@@ -440,7 +465,8 @@ async def bind_worker(
         if lock_acquired:
             concurrency.release_binding_lock()
 
-def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, list[Path]]:
+def save_raw(result: dict, data_dir: str | Path | None = None, *,
+             auto_refresh_capture: dict | None = None) -> tuple[Path, list[Path]]:
     """Write raw.json and portrait(s) under data/players/<uid>/. Returns paths."""
     root = Path(data_dir) if data_dir is not None else DATA_DIR
     player_dir = root / "players" / str(result["user_id"])
@@ -454,6 +480,8 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
         "source": "full_scan",
         "pc_stale": False,
     }
+    if auto_refresh_capture is not None:
+        result["data_meta"]["auto_refresh_capture"] = auto_refresh_capture
     tmp = raw_path.with_name("raw.json.tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
