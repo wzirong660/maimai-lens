@@ -42,7 +42,7 @@ try:
 except ValueError:
     AUTO_REFRESH_MINUTES = 30.0
 BIND_CONCURRENCY = parse_bind_concurrency(
-    os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "3")
+    os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "12")
 )
 
 # Auto-refresh and manual score sync stay exclusive with each other. QR binds

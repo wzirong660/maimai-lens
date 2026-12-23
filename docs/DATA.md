@@ -63,7 +63,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 默认的 `web/api_server.py` 只绑定 `127.0.0.1`；**不要把 8765 直接暴露公网**。
 - 小范围测试可以设置 `MAIMAI_LENS_INVITE` 共享邀请码，并通过 HTTPS 隧道（Cloudflare Tunnel / Tailscale Funnel 等）对外；每个浏览器有独立的会话 cookie，数据按玩家分目录保存，互不可见。
 - 不要设置 `MAIMAI_LENS_DEV_UID`（它会让未绑定的访客直接看到该玩家数据）；也不要绑定 `0.0.0.0` 到没有 TLS/限流的公网接口。
-- 每次 `POST /api/b50` 在数据抓取、raw 保存和 profile 构建后返回（目标约 5–10 秒）；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 3 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 3），本轮测试服配置 15 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘；当前绑定不自动保存长期凭据，自动更新暂缓。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）。
+- 每次 `POST /api/b50` 在数据抓取、raw 保存和 profile 构建后返回（目标约 5–10 秒）；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），本轮测试服配置 15 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘；当前绑定不自动保存长期凭据，自动更新暂缓。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）。
 - 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
 - 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、限流、删除与审计。在线部署时只把代码放进镜像，玩家数据挂载在持久化私有卷里。
 

@@ -10,16 +10,17 @@ from maimai_lens import concurrency, qr_extract
 
 
 class BindConcurrencyConfigTest(unittest.TestCase):
-    def test_default_and_invalid_values_fall_back_to_three(self):
+    def test_default_and_invalid_values_fall_back_to_twelve(self):
         for value in (None, "", "0", "-1", "abc", "2.5", "  ", []):
             with self.subTest(value=value):
-                self.assertEqual(concurrency.parse_bind_concurrency(value), 3)
+                self.assertEqual(concurrency.parse_bind_concurrency(value), 12)
 
     def test_valid_values(self):
         self.assertEqual(concurrency.parse_bind_concurrency("1"), 1)
         self.assertEqual(concurrency.parse_bind_concurrency(" 2 "), 2)
         self.assertEqual(concurrency.parse_bind_concurrency("3"), 3)
         self.assertEqual(concurrency.parse_bind_concurrency("8"), 8)
+        self.assertEqual(concurrency.parse_bind_concurrency("12"), 12)
 
 
 class PlayerLockTest(unittest.TestCase):

@@ -12,13 +12,13 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 
-DEFAULT_BIND_CONCURRENCY = 3
+DEFAULT_BIND_CONCURRENCY = 12
 
 
 def parse_bind_concurrency(value) -> int:
-    """Return an effective bind concurrency; invalid values fall back to 3.
+    """Return an effective bind concurrency; invalid values fall back to 12.
 
-    The default and every invalid/out-of-range value must be 3.  A configured
+    The default and every invalid/out-of-range value must be 12.  A configured
     value of 1 is valid.
     """
     if value is None:
