@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """Long-lived Arcade credential and automatic score refresh.
 
-A QR login creates a short-lived title-server session and the current
-``qr_extract`` flow deliberately logs out afterwards so the arcade is not
-blocked.  ``maimai-ffi`` can also resolve a QR into an encrypted user id that
-can be reused later (it does not expire).  This module stores that credential
-locally and uses it to refresh the player's score list without another QR.
+A title-server QR login is deliberately separated from auto-refresh enable:
+``qr_extract`` logs in, fetches data and safely logs out without capturing a
+credential.  The explicit B50 "enable auto-refresh" action uses a second,
+fresh QR only for ``maimai-ffi``'s encrypted long-lived user id, then validates
+the candidate account's scores against the bound raw before storing it.
 
 The Arcade read-only interface only returns the basic score fields
 (achievement and DX score).  It does not return play count / FC / FS, so those
@@ -16,6 +16,7 @@ the app.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import time
@@ -28,6 +29,9 @@ from .paths import DATA_DIR
 CREDENTIAL_FILE = "arcade_credential.json"
 REFRESH_STATE_FILE = "auto_refresh_state.json"
 CAPTURE_TIMEOUT_SECONDS = 8.0
+ENABLE_FETCH_TIMEOUT_SECONDS = 45.0
+FINGERPRINT_MIN_OVERLAP = 0.98
+FINGERPRINT_MIN_NOT_LOWER = 0.98
 
 
 class ArcadeSyncError(RuntimeError):
@@ -138,12 +142,12 @@ def clear_refresh_state(uid, data_dir=None) -> None:
 
 
 async def capture_credential(qr: str) -> str:
-    """Resolve a QR into the long-lived encrypted player id.
+    """Resolve a second QR into the long-lived encrypted player id.
 
-    This is called only after ``UserLoginApi`` and the full data fetch have
-    completed, inside the original login-session window.  The QR is never
-    written or logged.  Errors are intentionally reduced to an exception type
-    so a vendor error containing request data cannot leak into the status/UI.
+    This is only used by the explicit B50 "enable auto-refresh" flow.  The QR
+    is used for Aime only; there is no title-server login and no safe-logout
+    wait.  The QR is never written or logged.  Errors are reduced to an
+    exception type so vendor data cannot leak into status/UI.
     """
     if not qr:
         raise ArcadeSyncError("凭据捕获失败：没有可用的二维码")
@@ -166,58 +170,143 @@ async def capture_credential(qr: str) -> str:
     return credential
 
 
-async def capture_and_store_credential(uid, qr: str, data_dir=None, timeout=None) -> dict:
-    """Capture once after login and persist the long-lived credential.
+def _raw_score_map(raw: dict) -> dict:
+    records = ((raw or {}).get("api") or {}).get("GetUserMusicApi") or []
+    out = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        music_id = _int_value(record.get("musicId"))
+        level = _int_value(record.get("level"))
+        achievement = _achievement(record.get("achievement"))
+        if music_id is None or level is None or achievement is None:
+            continue
+        out[(music_id, level)] = achievement
+    return out
 
-    This function never raises for normal capture/storage failures.  The caller
-    can continue the bind and safe logout; ``state`` records exactly what
-    happened.  An existing credential is never removed on failure.
+
+def _arcade_score_map(scores) -> dict:
+    out = {}
+    for score in scores or []:
+        if not isinstance(score, dict):
+            continue
+        music_id = _int_value(score.get("musicId"))
+        if music_id is None:
+            music_id = _int_value(score.get("music_id"))
+        level = _int_value(score.get("level"))
+        achievement = _achievement(score.get("achievement"))
+        if music_id is None or level is None or achievement is None:
+            continue
+        out[(music_id, level)] = achievement
+    return out
+
+
+def _score_fingerprint(score_map: dict) -> str:
+    digest = hashlib.sha256()
+    for key, achievement in sorted(score_map.items()):
+        digest.update(("%d:%d:%.4f\n" % (key[0], key[1], achievement)).encode("ascii"))
+    return digest.hexdigest()
+
+
+def validate_score_fingerprint(raw: dict, arcade_scores) -> dict:
+    """Compare a candidate credential's scores with the bound player's raw.
+
+    A same account may have played more or improved after the last full scan:
+    extra candidate charts are allowed and candidate achievements must not be
+    lower.  A different account normally fails overlap or not-lower checks.
     """
-    started = time.monotonic()
-    had_credential = has_credential(uid, data_dir)
-    state = "failed"
-    message = "凭据捕获失败"
-    if not qr:
-        message = "未能捕获自动更新凭据：没有可用的二维码"
-    elif not available():
-        state = "unavailable"
-        message = "自动更新组件未安装：请先在本地环境安装 maimai-ffi"
+    current = _raw_score_map(raw)
+    candidate = _arcade_score_map(arcade_scores)
+    current_count = len(current)
+    candidate_count = len(candidate)
+    common = sorted(set(current) & set(candidate))
+    overlap_ratio = (len(common) / current_count) if current_count else 0.0
+    not_lower = 0
+    for key in common:
+        if candidate[key] + 0.01 >= current[key]:
+            not_lower += 1
+    not_lower_ratio = (not_lower / len(common)) if common else 0.0
+    if current_count < 20:
+        required_overlap = 1.0
+        required_not_lower = 1.0
     else:
-        try:
-            credential = await asyncio.wait_for(
-                capture_credential(qr),
-                timeout=float(timeout or CAPTURE_TIMEOUT_SECONDS),
-            )
-        except asyncio.TimeoutError:
-            state = "timeout"
-            message = "凭据捕获超时"
-        except ArcadeSyncError as exc:
-            message = str(exc)
-        except Exception as exc:  # pragma: no cover - defensive; do not leak details
-            message = "凭据捕获失败：%s" % type(exc).__name__
-        else:
-            try:
-                save_credential(uid, credential, data_dir)
-            except Exception as exc:
-                state = "failed"
-                message = "凭据保存失败：%s" % type(exc).__name__
-            else:
-                state = "ok"
-                message = "长期只读凭据已保存，自动更新已启用"
-    has_now = has_credential(uid, data_dir)
-    if state != "ok":
-        if has_now:
-            message = message + "；沿用已有凭据"
-        else:
-            message = message + "，自动更新未启用"
+        required_overlap = FINGERPRINT_MIN_OVERLAP
+        required_not_lower = FINGERPRINT_MIN_NOT_LOWER
+    ok = (
+        current_count > 0 and candidate_count > 0 and
+        overlap_ratio >= required_overlap and
+        not_lower_ratio >= required_not_lower
+    )
     return {
-        "state": state,
-        "message": message,
-        "at": _now_iso(),
-        "elapsed_ms": int((time.monotonic() - started) * 1000),
-        "had_credential": bool(had_credential),
-        "has_credential": bool(has_now),
+        "ok": bool(ok),
+        "current_scores": current_count,
+        "candidate_scores": candidate_count,
+        "common_scores": len(common),
+        "overlap_ratio": round(overlap_ratio, 4),
+        "not_lower_ratio": round(not_lower_ratio, 4),
+        "required_overlap": required_overlap,
+        "required_not_lower": required_not_lower,
+        "current_fingerprint": _score_fingerprint(current),
+        "candidate_fingerprint": _score_fingerprint(candidate),
     }
+
+
+def _fingerprint_error(validation: dict) -> ArcadeSyncError:
+    if not validation.get("current_scores"):
+        return ArcadeSyncError("自动更新启用失败：当前账号没有成绩，无法校验新凭据归属；未保存凭据")
+    if not validation.get("candidate_scores"):
+        return ArcadeSyncError("自动更新启用失败：新凭据没有读到成绩，无法校验账号；未保存凭据")
+    return ArcadeSyncError(
+        "自动更新启用失败：新凭据成绩与当前账号不一致"
+        "（共同谱面 %d/%d，达成率不低于当前 %.1f%%）；未保存凭据、未修改数据" % (
+            validation.get("common_scores", 0),
+            validation.get("current_scores", 0),
+            float(validation.get("not_lower_ratio", 0)) * 100,
+        )
+    )
+
+
+async def enable_credential(uid, qr: str, data_dir=None) -> dict:
+    """Resolve a second QR and validate it against the bound account.
+
+    Only ``get_uid_encrypted`` and one read-only score fetch are used.  The
+    credential is not saved until the score fingerprint matches; raw.json is
+    never modified here.  No title login or 62-second logout is involved.
+    """
+    if not available():
+        raise ArcadeSyncError("自动更新组件未安装：请安装 maimai-ffi（pip install -e '.[arcade]'）")
+    raw = player.load_raw(uid, data_dir)
+    if not raw:
+        raise ArcadeSyncError("找不到玩家数据，请先完成一次完整扫码")
+    try:
+        credential = await asyncio.wait_for(
+            capture_credential(qr), timeout=CAPTURE_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise ArcadeSyncError("启用自动更新失败：获取长期凭据超时，请重试或换一张新码")
+    try:
+        scores = await asyncio.wait_for(
+            _fetch_scores(credential), timeout=ENABLE_FETCH_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise ArcadeSyncError("启用自动更新失败：读取机台成绩超时；未保存凭据")
+    except Exception as exc:
+        raise ArcadeSyncError("启用自动更新失败：读取机台成绩失败（%s）；未保存凭据" %
+                              type(exc).__name__) from exc
+    if not scores:
+        raise ArcadeSyncError("启用自动更新失败：机台接口没有返回成绩；未保存凭据")
+    validation = validate_score_fingerprint(raw, scores)
+    if not validation["ok"]:
+        raise _fingerprint_error(validation)
+    save_credential(uid, credential, data_dir)
+    return {
+        "ok": True,
+        "credential_saved": True,
+        "validation": validation,
+    }
+
+
+def enable_credential_sync(uid, qr: str, data_dir=None, *, wait: bool = False) -> dict:
+    with concurrency.player_lock(uid, blocking=wait):
+        return asyncio.run(enable_credential(uid, qr, data_dir))
 
 
 async def _fetch_scores(credential: str) -> list[dict]:
@@ -498,7 +587,7 @@ def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
         raise ArcadeSyncError("自动更新组件未安装：请安装 maimai-ffi（pip install -e '.[arcade]'）")
     credential = load_credential(uid, data_dir)
     if not credential:
-        raise ArcadeSyncError("尚未启用自动更新：请重新扫码启用")
+        raise ArcadeSyncError("尚未启用自动更新：请先在 B50 页启用自动更新")
     raw = player.load_raw(uid, data_dir)
     if not raw:
         raise ArcadeSyncError("找不到玩家数据，请先完成一次完整扫码")
@@ -508,10 +597,10 @@ def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
     try:
         scores = asyncio.run(asyncio.wait_for(_fetch_scores(credential), timeout=90))
     except Exception as exc:
-        raise ArcadeSyncError("自动更新失效，请重新扫码启用：读取机台成绩失败（%s）" %
+        raise ArcadeSyncError("自动更新失效，请重新启用自动更新：读取机台成绩失败（%s）" %
                               type(exc).__name__) from exc
     if not scores:
-        raise ArcadeSyncError("自动更新失效，请重新扫码启用：机台接口没有返回成绩")
+        raise ArcadeSyncError("自动更新失效，请重新启用自动更新：机台接口没有返回成绩")
 
     merge = merge_arcade_scores(raw, rows, scores)
     rating = rebuild_rating(raw, rows)

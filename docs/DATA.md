@@ -1,6 +1,6 @@
 # 数据与隐私
 
-> **2026-12-23**：首次绑定在登录成功、全量数据抓取完成后，用同一张二维码捕获长期只读凭据并自动启用本地自动更新；不再在登录前调用 `maimai-ffi`。捕获失败不影响绑定，B50 显示明确状态和“再扫码启用”兜底。**2026-12-24 03:03 真机首测**：绑定 200，但同码捕获 `AimeServerError`，未生成凭据；安全登出确认，自动更新仍未启用，页面走兜底。一码捕获尚未通过。
+> **2026-12-24（方案 A）**：首次绑定只做登录/全量抓取，**不自动捕获凭据**。需要自动更新时，在已绑定 B50 页用一张全新的第二张二维码点击「启用自动更新」；只调用 `get_uid_encrypted` 并用新凭据拉一次成绩与当前 raw 做账号指纹校验，不标题登录、不等待 62 秒；校验通过才保存 `arcade_credential.json`（600）。失败/不同账号/过期码不写凭据、不改 raw。历史一码真机首测捕获失败（`AimeServerError`），因此停用一码主流程；方案 A 真机待第二张码验收。
 
 这个项目的原则是：**代码公开，玩家数据只留在本机。**
 
@@ -13,7 +13,7 @@
 | 玩家原始响应（二维码抓到的全部 JSON） | ❌ | `data/players/<uid>/`，已忽略 |
 | 玩家头像 / 个人成绩 / PC / 段位 | ❌ | 同上 |
 | 二维码字符串、登录 token、cookie | ❌ | 只在内存里用；抓取脚本不保存 token |
-| 长期自动更新凭据（加密 userId） | ❌ | `data/players/<uid>/arcade_credential.json`；chmod 600；首次绑定登录后由 `maimai-ffi` 捕获保存；之后读取简化成绩无需二维码 |
+| 长期自动更新凭据（加密 userId） | ❌ | `data/players/<uid>/arcade_credential.json`；chmod 600；只能在 B50 页用第二张新码「启用自动更新」并完成成绩指纹校验后保存；之后读取简化成绩无需二维码 |
 | 自动更新失败状态 | ❌ | `data/players/<uid>/auto_refresh_state.json`；chmod 600；只记录最近一次失败，不修改旧成绩；刷新成功后删除 |
 | 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
 | `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
@@ -58,16 +58,17 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 ## 二维码抓取
 
-`scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；网页首次绑定会在登录成功、全部数据抓取完成后，用同一张二维码捕获长期只读凭据（`arcade_credential.json`）并在之后启用后台自动更新。捕获失败不会影响绑定或安全登出；二维码不会写入 raw、凭据、状态文件或日志。抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，凭据文件与玩家目录都**不要提交或发到公共频道**。`arcade_credential.json` 与 `raw.json` 的权限都应为 600；如果不再需要自动更新，删除凭据文件即可，后台线程会跳过。
+`scripts/extract_player_qr.py` 可以一次读取二维码登录可访问的 `GetUser*` 接口，保存到 `data/players/<uid>/raw.json`。它需要 `nonebot-plugin-rikka-extra` 的 Python 环境。二维码本身是一次性的、只在当前进程内存中使用；网页首次绑定只做登录/全量抓取，**不自动捕获凭据**。需要自动更新时，在 B50 页点「启用自动更新」，使用**第二张全新二维码**；服务只调用 `get_uid_encrypted` 并用新凭据拉一次成绩与当前 raw 做账号指纹校验，不标题登录、不等待 62 秒；校验通过后才保存 `arcade_credential.json`（600）。失败、过期码、不同账号都不会写凭据或改 raw。二维码不会写入 raw、凭据、状态文件或日志。抓到的 JSON 里有玩家 ID、昵称、成绩、道具等，凭据文件与玩家目录都**不要提交或发到公共频道**。`arcade_credential.json` 与 `raw.json` 的权限都应为 600；如果不再需要自动更新，删除凭据文件即可，后台线程会跳过。
 
 如果要把这个项目公开部署给别人用：
 
 - 默认的 `web/api_server.py` 只绑定 `127.0.0.1`；**不要把 8765 直接暴露公网**。
 - 小范围测试可以设置 `MAIMAI_LENS_INVITE` 共享邀请码，并通过 HTTPS 隧道（Cloudflare Tunnel / Tailscale Funnel 等）对外；每个浏览器有独立的会话 cookie，数据按玩家分目录保存，互不可见。
 - 不要设置 `MAIMAI_LENS_DEV_UID`（它会让未绑定的访客直接看到该玩家数据）；也不要绑定 `0.0.0.0` 到没有 TLS/限流的公网接口。
-- 每次 `POST /api/b50` 在登录、数据抓取、登录后同码捕获、raw 保存和 profile 构建后返回；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），当前测试服配置 12 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘/不写日志；捕获成功写入 `arcade_credential.json`（600）并自动启用，失败只记录捕获状态/失败状态。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）；失败不改旧 raw，B50 显示“自动更新失效，请重新扫码启用”。
+- 每次 `POST /api/b50` 在登录、数据抓取、raw 保存和 profile 构建后返回；绑定**不调用**凭据捕获，也不生成 `arcade_credential.json`。官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），当前测试服配置 12 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。绑定二维码只在内存中使用，不落盘/不写日志。
+- **自动更新启用**（方案 A）：`POST /api/auto-refresh/enable` 需要已有会话 Cookie；使用另一张全新二维码，只调用 `get_uid_encrypted`，并用新凭据拉一次成绩与当前 raw 作账号指纹校验（不标题登录、不等待 62 秒、不占绑定槽位）。只有校验通过才保存 `arcade_credential.json`（600）；失败/不同账号/过期码不写凭据、不改 raw。之后后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）；失败不改旧 raw，B50 显示“自动更新失效，请重新启用”。
 - 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。sdgb_client 本次清理内部有 3 次“登出+验证”尝试；最终失败后体验版不持久化 token，无法安全手动重试，只能等官方会话释放或重新扫码。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
-- 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、真正的鉴权、删除与审计。API 已加按 IP 滑动窗口限流（`/api/chains` 60/分钟、`POST /api/b50` 30/10 分钟、`POST /api/refresh` 20/分钟等）和邀请码错误尝试限制（10 次/10 分钟）；限流是内存态、重启用重置，且不是鉴权。当前 8 位固定邀请码建议在公开分享前换长随机码。
+- 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、真正的鉴权、删除与审计。API 已加按 IP 滑动窗口限流（`/api/chains` 60/分钟、`POST /api/b50` 30/10 分钟、`POST /api/refresh` 20/分钟、`POST /api/auto-refresh/enable` 20/10 分钟等）和邀请码错误尝试限制（10 次/10 分钟）；限流是内存态、重启用重置，且不是鉴权。当前 8 位固定邀请码建议在公开分享前换长随机码。
 - 手动备份/恢复：`scripts/backup_data.py` 生成 `data/backups/maimai-lens-backup-*.tar.gz`（chmod 600，未加密），包含 `players/`、`sessions.json`、`national_ranks.json`；`scripts/restore_data.py <archive> --dry-run`，停服务后 `--yes` 恢复，恢复前默认再存 `maimai-lens-pre-restore-*.tar.gz`。恢复是 overlay，不删除当前比备份更新的玩家目录；自动备份/离机备份尚未实现。详情见 [EXPERIENCE_LIMITS.md](EXPERIENCE_LIMITS.md)。
 - B50 完整版画像使用当前玩家数据：B50/能力/分析接口 + 头像 `GET /api/avatar`（需要会话 cookie，读取 `data/players/<uid>/portrait*.jpg`）。图像在浏览器本地 Canvas 生成，头像不进入公开静态目录。全国排名百分比读取手工维护的 `data/national_ranks.json`（当前账号按用户给定记录 15.2%）；它不是官方实时排名源，需自行更新，缺失时画像回退为 Rating 段位色标。
 

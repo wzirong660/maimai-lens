@@ -408,7 +408,7 @@
     if (meta.auto_refresh_available === false) {
       parts.push('自动更新组件未安装');
     } else if (meta.auto_refresh_last_error) {
-      parts.push('自动更新失效，请重新扫码启用');
+      parts.push('自动更新失效，请重新启用');
     } else if (meta.auto_refresh_enabled === true) {
       parts.push('自动更新已启用');
     } else if (meta.auto_refresh_enabled === false) {
@@ -419,19 +419,12 @@
 
   function autoRefreshFallbackHtml(meta) {
     if (!meta || meta.auto_refresh_available === false) return '';
-    var capture = meta.auto_refresh_capture || null;
     if (meta.auto_refresh_last_error) {
-      return '<p class="b50-notice error">自动更新失效，请重新扫码启用。' +
-        '可点「再扫码启用」重试；这不会影响已有成绩/B50。</p>';
+      return '<p class="b50-notice error">自动更新失效，请点「重新启用自动更新」重试；这不会影响已有成绩/B50。</p>';
     }
     if (meta.auto_refresh_enabled !== true) {
-      var reason = capture && capture.message ? capture.message : '自动更新暂未启用';
-      return '<p class="b50-notice' + (capture ? ' error' : '') + '">' +
-        esc(reason) + '。首次绑定通常会在登录后自动启用；如当前没有有效凭据，可点「再扫码启用」作为兜底。</p>';
-    }
-    if (capture && capture.state && capture.state !== 'ok') {
-      return '<p class="b50-notice">本次自动更新凭据捕获未成功：' +
-        esc(capture.message || '未知原因') + '；继续使用已有凭据。</p>';
+      return '<p class="b50-notice">自动更新未启用。点「启用自动更新」并用一张全新的二维码开启；' +
+        '首绑码已消耗。之后后台和手动同步都不再传码。</p>';
     }
     return '';
   }
@@ -442,19 +435,13 @@
     if (meta.auto_refresh_available === false) {
       return prefix + '；自动更新组件未安装；后台安全登出稍后结束';
     }
+    if (meta.auto_refresh_last_error) {
+      return prefix + '；自动更新失效，请重新启用；后台安全登出稍后结束';
+    }
     if (meta.auto_refresh_enabled === true) {
-      var capture = meta.auto_refresh_capture || null;
-      if (capture && capture.state && capture.state !== 'ok' && meta.auto_refresh_last_error) {
-        return prefix + '；自动更新失效，请重新扫码启用；后台安全登出稍后结束';
-      }
-      if (capture && capture.state && capture.state !== 'ok') {
-        return prefix + '；本次凭据捕获失败，沿用已有自动更新凭据；后台安全登出稍后结束';
-      }
       return prefix + '；自动更新已启用，后台安全登出稍后结束';
     }
-    var capture2 = meta.auto_refresh_capture || null;
-    var why = capture2 && capture2.message ? capture2.message : '凭据捕获失败';
-    return prefix + '；自动更新未启用：' + why + '；可点「再扫码启用」兜底；后台安全登出稍后结束';
+    return prefix + '；自动更新未启用，可在 B50 页点「启用自动更新」用一张新码开启；后台安全登出稍后结束';
   }
 
   function dashValue(value) {
@@ -3253,19 +3240,13 @@
     });
   }
 
-  function showB50Bind(page, notice, isError, rebind, fallbackEnable) {
+  function showB50Bind(page, notice, isError, rebind) {
     if (!pageAlive(page)) return;
-    var title = fallbackEnable
-      ? '再扫码启用自动更新（兜底）'
-      : (rebind ? '重新扫码更新' : '绑定玩家二维码');
-    var desc = fallbackEnable
-      ? '当前已绑定，但自动更新尚未启用或上次失败。再扫码会更新全部数据，并在登录成功、全部数据抓完后自动捕获长期只读凭据；成功后不需要再传二维码。可粘贴二维码文本或机台/微信链接（会自动转换）。通常约 5–10 秒返回结果；官方会话的安全登出仍会在后台继续约 62 秒。'
-      : (rebind
-        ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）；登录成功后会自动捕获或更新长期只读凭据并启用自动更新；若捕获失败，绑定仍成功并显示原因。可粘贴二维码文本或机台/微信链接（会自动转换）。通常约 5–10 秒返回结果；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。'
-        : '尚未绑定。首次扫码登录并抓取全部数据后，会在后台 62 秒安全登出前自动捕获长期只读凭据并启用自动更新；之后更新成绩/B50 不再需要传二维码（完整扫码只用于更新 PC / FC / FS）。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后通常约 5–10 秒返回全部数据（全成绩 / PC / 收藏等）；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。');
-    var submitLabel = fallbackEnable
-      ? '再扫码启用并更新全部数据'
-      : (rebind ? '重新扫码更新' : '绑定并提取全部数据');
+    var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
+    var desc = rebind
+      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）；绑定/完整重扫不会自动捕获自动更新凭据，自动更新请在 B50 页用一张新码单独点「启用自动更新」。可粘贴二维码文本或机台/微信链接（会自动转换）。通常约 5–10 秒返回结果；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。'
+      : '尚未绑定。首次扫码只登录并抓取全部数据（全成绩 / PC / FC / FS 等），不会自动捕获自动更新凭据。绑定完成后可在 B50 页用一张新码点「启用自动更新」；之后更新成绩/B50 不再需要传二维码。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后通常约 5–10 秒返回全部数据；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。';
+    var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
     page.innerHTML =
       '<div class="b50-bind-card">' +
         '<p class="eyebrow">' + (rebind ? 'RE-SCAN' : 'BIND PLAYER') + '</p>' +
@@ -3412,6 +3393,148 @@
         errorEl.textContent = '无法连接本地 B50 服务';
         button.disabled = false;
         button.textContent = submitLabel;
+        if (progressEl) progressEl.hidden = true;
+      });
+    });
+  }
+
+  function showB50EnableAuto(page, meta) {
+    if (!pageAlive(page)) return;
+    var previousError = (meta && meta.auto_refresh_last_error)
+      ? '<p class="b50-notice error">上次自动更新失败；重新启用不会修改当前成绩/B50。</p>' : '';
+    page.innerHTML =
+      '<div class="b50-bind-card">' +
+        '<p class="eyebrow">ENABLE AUTO REFRESH</p>' +
+        '<h2>启用自动更新</h2>' +
+        '<p class="muted">当前已绑定。请使用一张<strong>全新的二维码</strong>（首绑/完整重扫的二维码已消耗）。这一步只调用只读凭据接口 ' +
+          '<code>get_uid_encrypted</code>，并拉取一次成绩做账号一致性校验；<strong>不做标题登录，也不需要等待 62 秒安全登出</strong>。' +
+          '校验通过后保存长期凭据并启用自动更新，之后后台和手动同步都不再传码。二维码只在内存中使用，不落盘。</p>' +
+        previousError +
+        '<form id="b50EnableForm" novalidate>' +
+          '<label class="field">' +
+            '<span class="field-label">新二维码文本 / 链接</span>' +
+            '<textarea id="b50EnableQr" rows="4" autocomplete="off" autocapitalize="off" ' +
+              'spellcheck="false" placeholder="SGWCMAID... 或 https://.../MAID..."></textarea>' +
+          '</label>' +
+          '<label class="ghost-btn wide qr-file-btn" for="b50EnableQrFile">读取二维码图片' +
+            '<input id="b50EnableQrFile" type="file" accept="image/*" hidden>' +
+          '</label>' +
+          '<p class="form-hint">也可以把二维码截图直接粘贴到文本框；图片只在本机浏览器解析，不上传。</p>' +
+          '<div class="form-error" id="b50EnableError" role="alert"></div>' +
+          '<p class="form-hint" id="b50EnableProgress" hidden>正在获取长期凭据并校验成绩指纹（不需要等待 62 秒）…</p>' +
+          '<div class="b50-state-actions">' +
+            '<button type="submit" class="primary-btn wide" id="b50EnableBtn">启用自动更新</button>' +
+            '<button type="button" class="ghost-btn" id="b50EnableCancel">返回 B50</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+
+    var form = page.querySelector('#b50EnableForm');
+    var qrEl = page.querySelector('#b50EnableQr');
+    var errorEl = page.querySelector('#b50EnableError');
+    var button = page.querySelector('#b50EnableBtn');
+    var progressEl = page.querySelector('#b50EnableProgress');
+    var fileInput = page.querySelector('#b50EnableQrFile');
+    var cancel = page.querySelector('#b50EnableCancel');
+
+    function useQrFile(file) {
+      if (!file) return;
+      errorEl.textContent = '';
+      showToast('正在读取二维码图片…');
+      decodeQrImageFile(file).then(function (code) {
+        if (!pageAlive(page)) return;
+        qrEl.value = code;
+        errorEl.textContent = '';
+        showToast('已读取二维码，请点击启用');
+        qrEl.focus();
+      }).catch(function (err) {
+        if (!pageAlive(page)) return;
+        errorEl.textContent = '读取二维码图片失败：' + ((err && err.message) || err);
+      });
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        useQrFile(file);
+        fileInput.value = '';
+      });
+    }
+    form.addEventListener('paste', function (event) {
+      var items = event.clipboardData && event.clipboardData.items;
+      if (!items) return;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.indexOf('image/') === 0) {
+          var file = items[i].getAsFile();
+          if (file) {
+            event.preventDefault();
+            useQrFile(file);
+            return;
+          }
+        }
+      }
+    });
+    if (cancel) {
+      cancel.addEventListener('click', function () {
+        if (pageAlive(page)) loadB50(page);
+      });
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      errorEl.textContent = '';
+      var qr = qrEl.value.trim();
+      if (!qr) {
+        errorEl.textContent = '请先粘贴一张全新的二维码文本';
+        qrEl.focus();
+        return;
+      }
+      button.disabled = true;
+      button.textContent = '启用中…';
+      if (progressEl) progressEl.hidden = false;
+      var slowTimer = setTimeout(function () {
+        if (progressEl) {
+          progressEl.textContent = '仍在获取凭据/校验成绩；第三方接口可能较慢，请稍候…';
+        }
+      }, 30000);
+      fetch('/api/auto-refresh/enable', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ qr: qr })
+      }).then(function (response) {
+        return readApiJson(response).then(function (data) {
+          return { response: response, data: data };
+        });
+      }).then(function (result) {
+        clearTimeout(slowTimer);
+        if (!pageAlive(page)) return;
+        var response = result.response;
+        var data = result.data;
+        if (response.ok && data && data.ok === true) {
+          showToast('自动更新已启用');
+          loadB50(page);
+          return;
+        }
+        if (data && data.error) {
+          errorEl.textContent = String(data.error);
+        } else if (data) {
+          errorEl.textContent = 'HTTP ' + response.status;
+        } else {
+          errorEl.textContent = '本地服务没有返回 JSON';
+        }
+        button.disabled = false;
+        button.textContent = '启用自动更新';
+        if (progressEl) progressEl.hidden = true;
+      }).catch(function () {
+        clearTimeout(slowTimer);
+        if (!pageAlive(page)) return;
+        errorEl.textContent = '无法连接本地服务';
+        button.disabled = false;
+        button.textContent = '启用自动更新';
         if (progressEl) progressEl.hidden = true;
       });
     });
@@ -3591,8 +3714,12 @@
     var autoEnabled = !!(data.meta && data.meta.auto_refresh_enabled === true);
     var autoError = !!(data.meta && data.meta.auto_refresh_last_error);
     var syncEnabled = autoEnabled && autoAvailable;
-    var fallbackNeeded = autoAvailable && (!autoEnabled || autoError);
-    var scanLabel = fallbackNeeded ? '再扫码启用' : '完整扫码';
+    var enableNeeded = autoAvailable && (!autoEnabled || autoError);
+    var enableLabel = autoError ? '重新启用自动更新' : '启用自动更新';
+    var enableButton = enableNeeded
+      ? '<button type="button" class="primary-btn compact" id="b50EnableAuto">' + enableLabel + '</button>'
+      : '';
+    var scanLabel = '完整扫码';
     var autoNotice = autoRefreshFallbackHtml(data.meta);
     page.innerHTML =
       '<header class="b50-head">' +
@@ -3604,6 +3731,7 @@
               (data.user && data.user.name ? ' · ' + esc(data.user.name) : '') + '</p>' +
             (metaLine ? '<p class="data-meta">' + esc(metaLine) + '</p>' : '') +
             autoNotice +
+            (enableButton ? '<div class="b50-auto-action-row">' + enableButton + '</div>' : '') +
           '</div>' +
           '<div class="b50-head-actions">' +
             '<button type="button" class="primary-btn compact" id="b50Profile">完整版画像</button>' +
@@ -3669,7 +3797,13 @@
     var scan = page.querySelector('#b50Scan');
     if (scan) {
       scan.addEventListener('click', function () {
-        showB50Bind(page, '', false, true, fallbackNeeded);
+        showB50Bind(page, '', false, true);
+      });
+    }
+    var enableAuto = page.querySelector('#b50EnableAuto');
+    if (enableAuto) {
+      enableAuto.addEventListener('click', function () {
+        showB50EnableAuto(page, data.meta || {});
       });
     }
     var sync = page.querySelector('#b50Sync');

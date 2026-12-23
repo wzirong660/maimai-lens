@@ -30,7 +30,6 @@ class BindWorkerLifecycleTest(unittest.TestCase):
         self.allow_cleanup = threading.Event()
         self.client_qr_calls = 0
         self.order = []
-        self.capture_calls = []
 
         self._old_patched = qr_extract._QR_API_PATCHED
         self._old_client_qr = self.client_mod.qr_api
@@ -58,11 +57,8 @@ class BindWorkerLifecycleTest(unittest.TestCase):
         self._fetch_patch = mock.patch.object(qr_extract, "_fetch_all", fake_fetch_all)
         self._fetch_patch.start()
 
-        async def fake_capture(qr):
-            self.capture_calls.append(qr)
-            self.order.append("capture")
-            return "encrypted-test-id"
-        self.capture_mock = mock.AsyncMock(side_effect=fake_capture)
+        self.capture_mock = mock.AsyncMock(
+            side_effect=AssertionError("bind must not capture a credential"))
         self.capture_patch = mock.patch.object(arcade_sync, "capture_credential", self.capture_mock)
         self.available_patch = mock.patch.object(arcade_sync, "available", return_value=True)
         self.capture_patch.start()
@@ -141,7 +137,7 @@ class BindWorkerLifecycleTest(unittest.TestCase):
         concurrency.release_binding_lock()
         self.assertFalse(marker.exists())
 
-    def test_capture_runs_after_login_and_fetch_before_logout(self):
+    def test_bind_does_not_capture_credential(self):
         payloads = []
         ready = threading.Event()
 
@@ -152,60 +148,18 @@ class BindWorkerLifecycleTest(unittest.TestCase):
         thread, outcome = self._start(on_ready)
         self.assertTrue(ready.wait(3), "data-ready callback was not called promptly")
         self.assertTrue(payloads[0].get("ok"), payloads[0])
-        self.assertEqual(self.order, ["login", "fetch", "capture"])
-        self.assertEqual(self.capture_calls, [self.qr])
-        self.assertFalse(self.allow_cleanup.is_set(),
-                         "capture must run before the safe-logout cleanup starts")
-
-        player_dir = Path(self.data_dir) / "players" / str(self.UID)
-        credential = arcade_sync.credential_path(self.UID, self.data_dir)
-        self.assertTrue(credential.exists())
-        self.assertEqual(credential.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(arcade_sync.load_credential(self.UID, self.data_dir),
-                         "encrypted-test-id")
-        raw = json.loads((player_dir / "raw.json").read_text(encoding="utf-8"))
-        capture = raw["data_meta"]["auto_refresh_capture"]
-        self.assertEqual(capture["state"], "ok")
+        self.assertEqual(self.order, ["login", "fetch"])
+        self.capture_mock.assert_not_called()
+        self.assertFalse(self.allow_cleanup.is_set())
+        self.assertFalse(arcade_sync.credential_path(self.UID, self.data_dir).exists())
+        raw = json.loads((Path(self.data_dir) / "players" / str(self.UID) /
+                          "raw.json").read_text(encoding="utf-8"))
+        self.assertNotIn("auto_refresh_capture", raw["data_meta"])
         self.assertNotIn(self.qr, json.dumps(raw, ensure_ascii=False))
-        self.assertNotIn(self.qr, credential.read_text(encoding="utf-8"))
-        for path in player_dir.glob("*"):
-            if path.is_file() and path.name != "portrait.jpg":
-                self.assertNotIn(self.qr, path.read_text(encoding="utf-8", errors="ignore"))
-
         marker = pending_logout.marker_path(self.UID, self.data_dir)
         self.assertTrue(marker.exists())
         self.allow_cleanup.set()
         thread.join(3)
-        self.assertFalse(thread.is_alive())
-        self.assertNotIn("error", outcome)
-
-    def test_capture_failure_does_not_fail_bind_and_is_recorded(self):
-        payloads = []
-        ready = threading.Event()
-
-        def on_ready(payload):
-            payloads.append(payload)
-            ready.set()
-
-        self.capture_mock.side_effect = arcade_sync.ArcadeSyncError(
-            "凭据捕获失败：AimeServerError")
-        with mock.patch.object(qr_extract, "_bind_log") as log:
-            thread, outcome = self._start(on_ready)
-            self.assertTrue(ready.wait(3))
-            self.assertTrue(payloads[0].get("ok"), payloads[0])
-            self.assertIn("凭据捕获失败", payloads[0]["raw"]["data_meta"]
-                          ["auto_refresh_capture"]["message"])
-            self.assertFalse(arcade_sync.credential_path(self.UID, self.data_dir).exists())
-            raw = json.loads((Path(self.data_dir) / "players" / str(self.UID) /
-                              "raw.json").read_text(encoding="utf-8"))
-            self.assertEqual(raw["data_meta"]["auto_refresh_capture"]["state"], "failed")
-            self.assertNotIn(self.qr, json.dumps(payloads[0], ensure_ascii=False))
-            messages = [str(call.args[0]) % call.args[1:] for call in log.call_args_list
-                        if call.args]
-            self.assertTrue(any("auto-refresh-capture" in m for m in messages), messages)
-            self.assertTrue(all(self.qr not in m for m in messages), messages)
-            self.allow_cleanup.set()
-            thread.join(3)
         self.assertFalse(thread.is_alive())
         self.assertNotIn("error", outcome)
 
@@ -267,7 +221,7 @@ class PendingMarkerStartupTest(unittest.TestCase):
         cls.api_server = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.api_server)
 
-    def test_data_meta_exposes_capture_and_refresh_failure(self):
+    def test_data_meta_exposes_refresh_failure_without_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             raw = {
@@ -279,19 +233,18 @@ class PendingMarkerStartupTest(unittest.TestCase):
                     "last_updated_at": "2026-12-23T00:00:00+00:00",
                     "auto_refresh_capture": {
                         "state": "failed",
-                        "message": "凭据捕获失败：AimeServerError，自动更新未启用",
-                        "at": "2026-12-23T00:00:00+00:00",
+                        "message": "legacy capture should not be exposed",
                     },
                 },
             }
             arcade_sync.save_credential("u-meta", "encrypted", root)
             arcade_sync.record_refresh_failure(
-                "u-meta", "自动更新失效，请重新扫码启用：读取机台成绩失败（RuntimeError）", root)
+                "u-meta", "自动更新失效，请重新启用自动更新：读取机台成绩失败（RuntimeError）", root)
             with mock.patch.object(self.api_server, "DATA_DIR", root), \
                  mock.patch.object(arcade_sync, "available", return_value=True):
                 meta = self.api_server._data_meta("u-meta", raw)
-            self.assertEqual(meta["auto_refresh_capture"]["state"], "failed")
             self.assertTrue(meta["auto_refresh_enabled"])
+            self.assertNotIn("auto_refresh_capture", meta)
             self.assertIn("自动更新失效", meta["auto_refresh_last_error"])
             self.assertNotIn("SGWCMAID", str(meta))
 
@@ -441,7 +394,8 @@ class BindHttpIntegrationTest(unittest.TestCase):
                 "total_pc": 0,
             }
 
-        self.capture_mock = mock.AsyncMock(return_value="encrypted-http-id")
+        self.capture_mock = mock.AsyncMock(
+            side_effect=AssertionError("bind must not capture a credential"))
         self.patches = [
             mock.patch.object(arcade_sync, "available", return_value=True),
             mock.patch.object(arcade_sync, "capture_credential", new=self.capture_mock),
@@ -511,30 +465,6 @@ class BindHttpIntegrationTest(unittest.TestCase):
             parsed = None
         return status, response_headers, parsed
 
-    def test_http_bind_capture_failure_still_returns_and_reports_status(self):
-        self.capture_mock.side_effect = arcade_sync.ArcadeSyncError(
-            "凭据捕获失败：AimeServerError")
-        qr = "SGWCMAID" + "F" * 64
-        status, headers, body = self._request("POST", "/api/b50", {"qr": qr, "invite": ""})
-        self.assertEqual(status, 200, body)
-        self.assertTrue(body.get("ok"))
-        self.assertFalse(body.get("meta", {}).get("auto_refresh_enabled"))
-        capture = body["meta"].get("auto_refresh_capture") or {}
-        self.assertEqual(capture.get("state"), "failed")
-        self.assertIn("凭据捕获失败", capture.get("message", ""))
-        self.assertFalse(arcade_sync.credential_path(self.UID, self.data_dir).exists())
-        self.assertNotIn(qr, json.dumps(body, ensure_ascii=False))
-        self.assertFalse(any(qr in p.read_text(encoding="utf-8", errors="ignore")
-                             for p in (self.data_dir / "players" / self.UID).glob("*")
-                             if p.is_file()))
-        self.assertTrue(self.cleanup_started.wait(3))
-        self.release_cleanup.set()
-        deadline = time.monotonic() + 3
-        marker = pending_logout.marker_path(self.UID, self.data_dir)
-        while time.monotonic() < deadline and marker.exists():
-            time.sleep(0.02)
-        self.assertFalse(marker.exists())
-
     def test_http_returns_before_logout_while_lock_slot_and_409_remain(self):
         qr1 = "SGWCMAID" + "C" * 64
         qr2 = "SGWCMAID" + "D" * 64
@@ -543,10 +473,10 @@ class BindHttpIntegrationTest(unittest.TestCase):
         elapsed = time.monotonic() - started
         self.assertEqual(status, 200, body)
         self.assertTrue(body.get("ok"))
-        self.assertTrue(body.get("meta", {}).get("auto_refresh_enabled"))
-        self.assertEqual(body["meta"]["auto_refresh_capture"]["state"], "ok")
-        self.assertEqual(
-            arcade_sync.load_credential(self.UID, self.data_dir), "encrypted-http-id")
+        self.assertFalse(body.get("meta", {}).get("auto_refresh_enabled"))
+        self.assertNotIn("auto_refresh_capture", body.get("meta", {}))
+        self.capture_mock.assert_not_called()
+        self.assertFalse(arcade_sync.credential_path(self.UID, self.data_dir).exists())
         self.assertLess(elapsed, 3.0, "data should be returned before the logout wait")
         set_cookie = next((v for k, v in headers if k.lower() == "set-cookie"), "")
         self.assertIn("ml_sid=", set_cookie)

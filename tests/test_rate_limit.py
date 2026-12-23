@@ -44,6 +44,7 @@ class RateLimitUnitTest(unittest.TestCase):
 
     def test_route_buckets_and_exemption(self):
         self.assertEqual(api_server._rate_limit_route("GET", "/api/chains"), (60, 60))
+        self.assertEqual(api_server._rate_limit_route("POST", "/api/auto-refresh/enable"), (20, 600))
         self.assertIsNone(api_server._rate_limit_route("GET", "/api/health"))
         self.assertEqual(api_server._rate_limit_route("GET", "/css/app.css"), None)
         self.assertEqual(api_server._rate_limit_route("GET", "/api/unknown"), (300, 60))

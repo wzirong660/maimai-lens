@@ -67,6 +67,7 @@ RATE_LIMITS = {
     ("GET", "/api/b50"): (120, 60),
     ("POST", "/api/b50"): (30, 600),
     ("POST", "/api/refresh"): (20, 60),
+    ("POST", "/api/auto-refresh/enable"): (20, 600),
     ("GET", "/api/avatar"): (120, 60),
     ("GET", "/api/me"): (300, 60),
 }
@@ -348,14 +349,13 @@ def _national_top_percent(uid):
 
 def _data_meta(uid, raw_player):
     meta = player.data_meta(raw_player)
+    # Older binds may carry historical one-code capture results; the current
+    # two-step flow never captures during bind and must not show that red state.
+    meta.pop("auto_refresh_capture", None)
     try:
         from maimai_lens import arcade_sync
         meta["auto_refresh_available"] = arcade_sync.available()
         meta["auto_refresh_enabled"] = arcade_sync.has_credential(uid, DATA_DIR)
-        raw_meta = raw_player.get("data_meta") or {}
-        capture = raw_meta.get("auto_refresh_capture")
-        if isinstance(capture, dict):
-            meta["auto_refresh_capture"] = capture
         state = arcade_sync.load_refresh_state(uid, DATA_DIR)
         if state:
             meta["auto_refresh_last_error"] = state.get("last_error")
@@ -433,6 +433,54 @@ class Handler(SimpleHTTPRequestHandler):
             "retry_after": retry,
         }, headers={"Retry-After": str(retry)})
         return False
+
+    def _handle_auto_refresh_enable(self) -> None:
+        uid = _uid_from_cookie(self)
+        if not uid:
+            return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(n) or b"{}")
+            from maimai_lens import qr_extract
+            qr = qr_extract.normalize_qr(data.get("qr") or "")
+            if not qr:
+                return self._json(400, {
+                    "ok": False,
+                    "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）",
+                })
+            if not player.load_raw(uid, DATA_DIR):
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，请先完成一次完整扫码"})
+            if not _bind_lock.acquire(blocking=False):
+                return self._json(409, {"ok": False, "error": "正在绑定或同步，请稍后再试"})
+            try:
+                from maimai_lens import arcade_sync
+                import sys
+                sys.stderr.write("[auto-refresh-enable] uid=%s start\n" % uid)
+                sys.stderr.flush()
+                result = arcade_sync.enable_credential_sync(uid, qr, DATA_DIR, wait=False)
+                raw_after = player.load_raw(uid, DATA_DIR)
+                if raw_after:
+                    result["meta"] = _data_meta(uid, raw_after)
+                result["auto_refresh_enabled"] = arcade_sync.has_credential(uid, DATA_DIR)
+                sys.stderr.write("[auto-refresh-enable] uid=%s ok saved=%s\n" % (
+                    uid, result.get("credential_saved")))
+                sys.stderr.flush()
+                return self._json(200, result)
+            except PlayerBusyError as e:
+                return self._json(409, {"ok": False, "error": str(e)})
+            except arcade_sync.ArcadeSyncError as e:
+                sys.stderr.write("[auto-refresh-enable] uid=%s failed=%s\n" % (uid, e))
+                sys.stderr.flush()
+                return self._json(400, {"ok": False, "error": str(e)})
+            except Exception as e:
+                sys.stderr.write("[auto-refresh-enable] uid=%s error=%s: %s\n" % (
+                    uid, type(e).__name__, e))
+                sys.stderr.flush()
+                return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+            finally:
+                _bind_lock.release()
+        except Exception as e:
+            return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
     def _cookie_header(self, sid):
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
@@ -566,6 +614,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if not self._rate_limit_allowed():
             return
+        if path == "/api/auto-refresh/enable":
+            return self._handle_auto_refresh_enable()
         if path == "/api/refresh":
             uid = _uid_from_cookie(self)
             if not uid:

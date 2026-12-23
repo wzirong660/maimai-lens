@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from maimai_lens import arcade_sync, player
+from maimai_lens import arcade_sync, concurrency, player
 
 
 def chart(song_id, difficulty, level, title, version):
@@ -167,14 +167,13 @@ class RefreshTest(unittest.TestCase):
 
 
 class QrSaveTest(unittest.TestCase):
-    def test_full_scan_metadata_and_credential_file(self):
+    def test_full_scan_metadata_does_not_create_credential(self):
         from maimai_lens import qr_extract
         with tempfile.TemporaryDirectory() as tmp:
             result = {
                 "user_id": 42,
                 "fetched_at": "2026-01-02T03:04:05+00:00",
                 "api": {"GetUserPortraitApi": {"userPortraitList": []}},
-                "_arcade_credential": "encrypted-id",
             }
             raw_path, portraits = qr_extract.save_raw(result, tmp)
             self.assertEqual(portraits, [])
@@ -183,7 +182,7 @@ class QrSaveTest(unittest.TestCase):
             self.assertEqual(raw["data_meta"]["source"], "full_scan")
             self.assertFalse(raw["data_meta"]["pc_stale"])
             self.assertEqual(raw["data_meta"]["full_scan_at"], "2026-01-02T03:04:05+00:00")
-            self.assertEqual(arcade_sync.load_credential("42", tmp), "encrypted-id")
+            self.assertFalse(arcade_sync.credential_path("42", tmp).exists())
 
 class RefreshAllTest(unittest.TestCase):
     def test_only_stale_players_are_refreshed(self):
@@ -208,65 +207,126 @@ class RefreshAllTest(unittest.TestCase):
             self.assertEqual([r["uid"] for r in results], ["1"])
 
 
-class CaptureCredentialTest(unittest.TestCase):
+class EnableCredentialTest(unittest.TestCase):
     QR = "SGWCMAID" + "Q" * 64
 
-    def test_success_saves_private_credential_without_qr(self):
+    def _raw_file(self, root, raw=None):
+        player_dir = root / "players" / "1"
+        player_dir.mkdir(parents=True)
+        payload = json.loads(json.dumps(raw or RAW))
+        (player_dir / "raw.json").write_text(json.dumps(payload), encoding="utf-8")
+        return player_dir / "raw.json"
+
+    def test_success_validates_then_saves_private_credential_without_qr(self):
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_file = self._raw_file(root)
+            before = raw_file.read_bytes()
+
             async def fake_capture(_qr):
                 return "encrypted-id"
 
+            async def fake_scores(credential):
+                self.assertEqual(credential, "encrypted-id")
+                return [{"musicId": 1, "level": 3, "achievement": 1005000}]
+
             with mock.patch.object(arcade_sync, "available", return_value=True), \
-                 mock.patch.object(arcade_sync, "capture_credential", fake_capture):
-                status = asyncio.run(arcade_sync.capture_and_store_credential(
-                    "1", self.QR, tmp, timeout=1))
-            self.assertEqual(status["state"], "ok")
-            self.assertTrue(status["has_credential"])
-            self.assertNotIn(self.QR, json.dumps(status, ensure_ascii=False))
+                 mock.patch.object(arcade_sync, "capture_credential", fake_capture), \
+                 mock.patch.object(arcade_sync, "_fetch_scores", fake_scores):
+                result = asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["credential_saved"])
+            self.assertEqual(result["validation"]["common_scores"], 1)
+            self.assertTrue(result["validation"]["ok"])
+            self.assertNotIn(self.QR, json.dumps(result, ensure_ascii=False))
             self.assertEqual(arcade_sync.load_credential("1", tmp), "encrypted-id")
             path = arcade_sync.credential_path("1", tmp)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(self.QR, path.read_text(encoding="utf-8"))
-            self.assertFalse(arcade_sync.refresh_state_path("1", tmp).exists())
+            self.assertEqual(raw_file.read_bytes(), before)
 
-    def test_failure_keeps_existing_credential_and_sets_status(self):
+    def test_mismatch_rejects_without_saving_or_changing_raw(self):
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_file = self._raw_file(root)
+            before = raw_file.read_bytes()
+            arcade_sync.save_credential("1", "old-id", tmp)
+
+            async def fake_capture(_qr):
+                return "wrong-account-id"
+
+            async def fake_scores(_credential):
+                return [{"musicId": 2, "level": 3, "achievement": 950000}]
+
+            with mock.patch.object(arcade_sync, "available", return_value=True), \
+                 mock.patch.object(arcade_sync, "capture_credential", fake_capture), \
+                 mock.patch.object(arcade_sync, "_fetch_scores", fake_scores):
+                with self.assertRaises(arcade_sync.ArcadeSyncError) as raised:
+                    asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            self.assertIn("不一致", str(raised.exception))
+            self.assertIn("未保存凭据", str(raised.exception))
+            self.assertEqual(raw_file.read_bytes(), before)
+            self.assertEqual(arcade_sync.load_credential("1", tmp), "old-id")
+
+    def test_capture_failure_does_not_touch_existing_credential(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._raw_file(root)
             arcade_sync.save_credential("1", "old-id", tmp)
             async def fail(_qr):
                 raise arcade_sync.ArcadeSyncError("凭据捕获失败：AimeServerError")
 
             with mock.patch.object(arcade_sync, "available", return_value=True), \
                  mock.patch.object(arcade_sync, "capture_credential", fail):
-                status = asyncio.run(arcade_sync.capture_and_store_credential(
-                    "1", self.QR, tmp, timeout=1))
-            self.assertEqual(status["state"], "failed")
-            self.assertTrue(status["had_credential"])
-            self.assertTrue(status["has_credential"])
-            self.assertIn("沿用已有凭据", status["message"])
+                with self.assertRaises(arcade_sync.ArcadeSyncError) as raised:
+                    asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            self.assertIn("AimeServerError", str(raised.exception))
             self.assertEqual(arcade_sync.load_credential("1", tmp), "old-id")
-            self.assertNotIn(self.QR, json.dumps(status, ensure_ascii=False))
 
-    def test_timeout_is_nonfatal(self):
+    def test_component_missing_and_empty_scores_fail_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp:
-            async def slow(_qr):
-                await asyncio.sleep(0.2)
-                return "too-late"
-
-            with mock.patch.object(arcade_sync, "available", return_value=True), \
-                 mock.patch.object(arcade_sync, "capture_credential", slow):
-                status = asyncio.run(arcade_sync.capture_and_store_credential(
-                    "1", self.QR, tmp, timeout=0.01))
-            self.assertEqual(status["state"], "timeout")
-            self.assertFalse(status["has_credential"])
-            self.assertIn("自动更新未启用", status["message"])
-
-    def test_component_missing_marks_unavailable(self):
-        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._raw_file(root)
             with mock.patch.object(arcade_sync, "available", return_value=False):
-                status = asyncio.run(arcade_sync.capture_and_store_credential(
-                    "1", self.QR, tmp, timeout=1))
-            self.assertEqual(status["state"], "unavailable")
-            self.assertFalse(status["has_credential"])
+                with self.assertRaises(arcade_sync.ArcadeSyncError):
+                    asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            async def fake_capture(_qr):
+                return "encrypted-id"
+            async def no_scores(_credential):
+                return []
+            with mock.patch.object(arcade_sync, "available", return_value=True), \
+                 mock.patch.object(arcade_sync, "capture_credential", fake_capture), \
+                 mock.patch.object(arcade_sync, "_fetch_scores", no_scores):
+                with self.assertRaises(arcade_sync.ArcadeSyncError) as raised:
+                    asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            self.assertIn("没有返回成绩", str(raised.exception))
+
+    def test_extra_candidate_scores_are_allowed_for_same_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._raw_file(root)
+            async def fake_capture(_qr):
+                return "encrypted-id"
+            async def fake_scores(_credential):
+                return [
+                    {"musicId": 1, "level": 3, "achievement": 1005000},
+                    {"musicId": 2, "level": 3, "achievement": 990000},
+                ]
+            with mock.patch.object(arcade_sync, "available", return_value=True), \
+                 mock.patch.object(arcade_sync, "capture_credential", fake_capture), \
+                 mock.patch.object(arcade_sync, "_fetch_scores", fake_scores):
+                result = asyncio.run(arcade_sync.enable_credential("1", self.QR, tmp))
+            self.assertTrue(result["validation"]["overlap_ratio"] == 1.0)
+            self.assertTrue(result["credential_saved"])
+
+    def test_sync_wrapper_respects_player_lock(self):
+        uid = "enable-busy"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._raw_file(root, raw={**RAW, "user_id": 777})
+            with concurrency.player_lock(uid):
+                with self.assertRaises(concurrency.PlayerBusyError):
+                    arcade_sync.enable_credential_sync(uid, self.QR, tmp, wait=False)
 
 
 class RefreshFailureStateTest(unittest.TestCase):
@@ -287,7 +347,7 @@ class RefreshFailureStateTest(unittest.TestCase):
                  mock.patch.object(arcade_sync, "_fetch_scores", fail):
                 with self.assertRaises(arcade_sync.ArcadeSyncError) as raised:
                     arcade_sync.refresh_player_sync("1", tmp, rows=ROWS)
-            self.assertIn("自动更新失效，请重新扫码启用", str(raised.exception))
+            self.assertIn("自动更新失效，请重新启用自动更新", str(raised.exception))
             self.assertEqual(raw_path.read_bytes(), original)
             state_path = arcade_sync.refresh_state_path("1", tmp)
             self.assertTrue(state_path.exists())

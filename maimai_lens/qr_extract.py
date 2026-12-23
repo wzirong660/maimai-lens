@@ -308,38 +308,6 @@ async def _prepare_bind(qr: str):
         raise
 
 
-async def _capture_credential_after_login(qr: str, uid: str, data_dir, bind_id: str = "") -> dict:
-    """Capture the long-lived credential after login + full data fetch.
-
-    Runs only inside the still-open official session, after ``_fetch_all``
-    succeeded.  It is deliberately non-fatal: any failure is returned as a
-    structured status so the bind response/logout continue.  The QR is never
-    logged or persisted.
-    """
-    started = time.monotonic()
-    try:
-        from . import arcade_sync
-        status = await arcade_sync.capture_and_store_credential(uid, qr, data_dir)
-    except Exception as exc:
-        status = {
-            "state": "failed",
-            "message": "凭据捕获失败：%s" % type(exc).__name__,
-            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "elapsed_ms": int((time.monotonic() - started) * 1000),
-            "had_credential": False,
-            "has_credential": False,
-        }
-    try:
-        _bind_log(
-            "%s auto-refresh-capture uid=%s phase=after_login_after_fetch state=%s elapsed=%sms message=%s",
-            bind_id or "b?", uid, status.get("state"), status.get("elapsed_ms"),
-            status.get("message"),
-        )
-    except Exception:
-        pass
-    return status
-
-
 async def bind_worker(
     qr: str,
     data_dir: str | Path | None,
@@ -389,12 +357,10 @@ async def bind_worker(
                     _bind_log("%s pending-logout marker write failed uid=%s: %s", bind_id or "b?", uid, exc)
                 try:
                     raw = await _fetch_all(ctx)
-                    # Capture only after the title-server login and all API reads
-                    # have succeeded.  Failure must not abort binding/logout.
-                    capture_status = await _capture_credential_after_login(
-                        qr, uid, data_dir, bind_id=bind_id)
-                    raw_path, portraits = save_raw(
-                        raw, data_dir, auto_refresh_capture=capture_status)
+                    # Binding never captures the longer-lived Aime credential.
+                    # That is a separate B50 "enable auto-refresh" action using
+                    # a second, fresh QR; see arcade_sync.enable_credential.
+                    raw_path, portraits = save_raw(raw, data_dir)
                     raw["_saved"] = {
                         "raw": str(raw_path),
                         "portraits": [str(p) for p in portraits],
@@ -465,14 +431,13 @@ async def bind_worker(
         if lock_acquired:
             concurrency.release_binding_lock()
 
-def save_raw(result: dict, data_dir: str | Path | None = None, *,
-             auto_refresh_capture: dict | None = None) -> tuple[Path, list[Path]]:
+def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, list[Path]]:
     """Write raw.json and portrait(s) under data/players/<uid>/. Returns paths."""
     root = Path(data_dir) if data_dir is not None else DATA_DIR
     player_dir = root / "players" / str(result["user_id"])
     player_dir.mkdir(parents=True, exist_ok=True)
     raw_path = player_dir / "raw.json"
-    credential = result.pop("_arcade_credential", None)
+    result.pop("_arcade_credential", None)
     fetched = result.get("fetched_at")
     result["data_meta"] = {
         "full_scan_at": fetched,
@@ -480,8 +445,6 @@ def save_raw(result: dict, data_dir: str | Path | None = None, *,
         "source": "full_scan",
         "pc_stale": False,
     }
-    if auto_refresh_capture is not None:
-        result["data_meta"]["auto_refresh_capture"] = auto_refresh_capture
     tmp = raw_path.with_name("raw.json.tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
@@ -489,12 +452,6 @@ def save_raw(result: dict, data_dir: str | Path | None = None, *,
     except OSError:
         pass
     os.replace(tmp, raw_path)
-    if credential:
-        try:
-            from . import arcade_sync
-            arcade_sync.save_credential(result["user_id"], credential, root)
-        except Exception:
-            pass
 
     portraits: list[Path] = []
     portrait = result["api"].get("GetUserPortraitApi") or {}
