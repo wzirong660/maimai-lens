@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -252,6 +253,16 @@ class QQBridge:
                 )
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_bind_attempts_openid ON bind_attempts(openid_hash, attempted_at)")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS short_states (
+                    openid_hash TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    state_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    expires_at REAL NOT NULL,
+                    PRIMARY KEY(openid_hash, kind)
+                )
+            """)
         try:
             os.chmod(self.db_path, 0o600)
         except OSError:
@@ -281,6 +292,7 @@ class QQBridge:
         conn.execute("DELETE FROM codes WHERE expires_at < ?", (float(now),))
         conn.execute("DELETE FROM code_requests WHERE requested_at < ?", (cutoff,))
         conn.execute("DELETE FROM bind_attempts WHERE attempted_at < ?", (cutoff,))
+        conn.execute("DELETE FROM short_states WHERE expires_at < ?", (float(now),))
 
     def _binding_public(self, row) -> dict:
         if row is None:
@@ -447,6 +459,7 @@ class QQBridge:
             )
             conn.execute("DELETE FROM codes WHERE uid=? AND used_at IS NULL", (uid,))
             conn.execute("DELETE FROM bind_attempts WHERE openid_hash=?", (openid_digest,))
+            conn.execute("DELETE FROM short_states WHERE openid_hash=?", (openid_digest,))
             conn.execute("COMMIT")
             binding = self.status_by_uid(uid)
             message = (
@@ -507,8 +520,9 @@ class QQBridge:
         uid = str(uid or "")
         with closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT uid FROM bindings WHERE uid=?", (uid,)).fetchone()
+            row = conn.execute("SELECT uid, openid_hash FROM bindings WHERE uid=?", (uid,)).fetchone()
             if row:
+                conn.execute("DELETE FROM short_states WHERE openid_hash=?", (row["openid_hash"],))
                 conn.execute("DELETE FROM bindings WHERE uid=?", (uid,))
             conn.execute("DELETE FROM codes WHERE uid=? AND used_at IS NULL", (uid,))
             conn.execute("COMMIT")
@@ -534,12 +548,75 @@ class QQBridge:
                 conn.execute("DELETE FROM bindings WHERE openid_hash=?", (digest,))
                 conn.execute("DELETE FROM codes WHERE uid=? AND used_at IS NULL", (uid,))
                 conn.execute("DELETE FROM bind_attempts WHERE openid_hash=?", (digest,))
+                conn.execute("DELETE FROM short_states WHERE openid_hash=?", (digest,))
             conn.execute("COMMIT")
         return {
             "ok": True,
             "unbound": bool(row),
             "message": "已解绑 QQ" if row else "尚未绑定 QQ",
         }
+
+    # --------------------------------------------------------- short state
+    def get_state(self, openid, kind="game", now=None):
+        """Read a short-lived per-openid state; never stores the openid itself."""
+        openid = str(openid or "").strip()
+        if not _valid_openid(openid):
+            return None
+        now = float(self._clock() if now is None else now)
+        digest = self.openid_hash(openid)
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT state_json, expires_at FROM short_states WHERE openid_hash=? AND kind=?",
+                (digest, str(kind)),
+            ).fetchone()
+            if not row:
+                return None
+            if float(row["expires_at"]) <= now:
+                conn.execute("DELETE FROM short_states WHERE openid_hash=? AND kind=?", (digest, str(kind)))
+                return None
+        try:
+            value = json.loads(row["state_json"])
+        except (TypeError, ValueError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    def set_state(self, openid, kind, state, ttl=1800, now=None):
+        openid = str(openid or "").strip()
+        if not _valid_openid(openid):
+            raise QQBridgeError("invalid_openid", "QQ 标识无法识别，请由 QQ 机器人重试")
+        now = float(self._clock() if now is None else now)
+        expires_at = now + max(1.0, float(ttl))
+        payload = json.dumps(state or {}, ensure_ascii=False)
+        digest = self.openid_hash(openid)
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._cleanup(conn, now)
+            conn.execute(
+                "INSERT INTO short_states(openid_hash, kind, state_json, updated_at, expires_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(openid_hash, kind) DO UPDATE SET "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at, expires_at=excluded.expires_at",
+                (digest, str(kind), payload, now, expires_at),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        return _iso(expires_at)
+
+    def clear_state(self, openid, kind=None, now=None):
+        openid = str(openid or "").strip()
+        if not _valid_openid(openid):
+            return
+        digest = self.openid_hash(openid)
+        with closing(self._connect()) as conn:
+            if kind is None:
+                conn.execute("DELETE FROM short_states WHERE openid_hash=?", (digest,))
+            else:
+                conn.execute("DELETE FROM short_states WHERE openid_hash=? AND kind=?", (digest, str(kind)))
 
     # ------------------------------------------------------------- B50
     def _load_rows(self):

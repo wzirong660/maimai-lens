@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from maimai_lens import qq_bridge, qq_bridge_http
+from maimai_lens import qq_bridge, qq_bridge_http, qq_images
 from web import api_server
 
 
@@ -21,6 +21,9 @@ class QQBridgeApiTest(unittest.TestCase):
         os.symlink((data_root / "players").resolve(), cls.root / "players")
         os.symlink((data_root / "features.jsonl").resolve(), cls.root / "features.jsonl")
         cls.bridge = qq_bridge.QQBridge(cls.root)
+        cls.outbox = cls.root / "outbox"
+        cls.patch_outbox = mock.patch.object(qq_images, "OUTBOX", cls.outbox)
+        cls.patch_outbox.start()
         cls.sessions_path = cls.root / "sessions.json"
         cls.patch_sessions = mock.patch.object(api_server, "SESSIONS_PATH", cls.sessions_path)
         cls.patch_bridge = mock.patch.object(api_server, "_QQ_BRIDGE", cls.bridge)
@@ -45,6 +48,7 @@ class QQBridgeApiTest(unittest.TestCase):
         cls.thread.join(3)
         cls.patch_bridge.stop()
         cls.patch_sessions.stop()
+        cls.patch_outbox.stop()
         cls.tmp.cleanup()
 
     def call(self, method, path, *, cookie=None, body=None, port=None, headers=None):
@@ -105,6 +109,7 @@ class QQBridgeApiTest(unittest.TestCase):
     def test_public_server_has_no_internal_bridge_routes(self):
         for method, path, body in (
             ("POST", "/api/qq/bind", {"code": "123456", "qqOpenid": "fake-public"}),
+            ("POST", "/api/qq/command", {"openid": "fake-public", "text": "B50"}),
             ("POST", "/api/qq/unbind-by-openid", {"openid": "fake-public"}),
         ):
             status, data, raw = self.call(method, path, body=body)
@@ -116,6 +121,9 @@ class QQBridgeApiTest(unittest.TestCase):
     def test_loopback_bridge_requires_token_and_returns_b50(self):
         self.assertEqual(self.internal.server_address[0], "127.0.0.1")
         status, _, _ = self.call("GET", "/api/qq/health", port=self.internal_port)
+        self.assertEqual(status, 401)
+        status, _, _ = self.call("POST", "/api/qq/command", port=self.internal_port,
+                                 body={"openid": "fake-public", "text": "B50"})
         self.assertEqual(status, 401)
         status, _, _ = self.call("GET", "/api/qq/health", port=self.internal_port,
                                  headers={"X-QQ-Bridge-Token": "wrong"})
@@ -143,6 +151,18 @@ class QQBridgeApiTest(unittest.TestCase):
         self.assertNotIn(openid, raw)
         self.assertNotIn("11753521", raw)
         self.assertNotIn(self.token, raw)
+        status, data, raw = self.call("POST", "/api/qq/command", port=self.internal_port,
+                                      headers=headers, body={"openid": openid, "text": "B50"})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(len(data["images"]), 1)
+        self.assertTrue(Path(data["images"][0]).is_file())
+        self.assertTrue(str(Path(data["images"][0]).resolve()).startswith(str(self.outbox.resolve())))
+        self.assertIn("B50", data["caption"])
+        self.assertIn("Rating：15289", data["fallback_text"])
+        self.assertTrue(data["link"].endswith("#/b50"))
+        for value in (openid, "11753521", self.token):
+            self.assertNotIn(value, raw)
         status, data, _ = self.call("GET", "/api/qq/status-by-openid?openid=" + openid,
                                     port=self.internal_port, headers=headers)
         self.assertEqual(status, 200)

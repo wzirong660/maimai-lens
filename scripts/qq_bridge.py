@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Local QQ-bot bridge CLI (bind / B50 / status / unbind).
+"""Local QQ-bot bridge CLI (image-first commands / bind / B50 / status / unbind).
 
-Examples for the QQ group prompt:
+Image-first entry for the QQ group agent (returns JSON):
+    python scripts/qq_bridge.py command --openid "$openid" --text "$text"
+    # => {"ok": ..., "caption": ..., "images": ["/.../qq-outbox/..."],
+    #     "link": ..., "fallback_text": ...}
+    # If images is non-empty, send caption + images. Otherwise send fallback_text.
+
+Legacy/plain-text entry and binding helpers:
     python scripts/qq_bridge.py handle --openid "$openid" --text "B50"
     python scripts/qq_bridge.py handle --openid "$openid" --text "绑定 123456" \
         --nickname "$nickname" --group-openid "$group_openid"
+    python scripts/qq_bridge.py --json handle --openid "$openid" --text "B50"
 
 The CLI reads the local binding store directly, so it is not reachable from the
-network.  It never prints the QQ openid, a binding code, or a token.  A token
-is only needed by the optional loopback HTTP bridge.
+network. It never prints the QQ openid, a binding code, or a token; image paths
+under the configured QQ outbox are intentional return values. A token is only
+needed by the optional loopback HTTP bridge.
 """
 from __future__ import annotations
 
@@ -128,7 +136,23 @@ def _unbind(bridge, args) -> int:
     return 0
 
 
+def _rich_command(bridge, args) -> int:
+    """Full image-first structured reply for the QQ group agent."""
+    from maimai_lens import qq_commands
+    result = qq_commands.dispatch_rich(
+        bridge,
+        _openid(args),
+        str(args.text or ""),
+        nickname=_nickname(args),
+        group_openid=_group_openid(args),
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _handle(bridge, args) -> int:
+    if args.json:
+        return _rich_command(bridge, args)
     raw = unicodedata.normalize("NFKC", str(args.text or "")).strip()
     # groupPrompt normally removes the mention; also accept "@机器人 B50".
     text = re.sub(r"^@\S+\s*", "", raw).strip()
@@ -169,11 +193,17 @@ def _parser() -> argparse.ArgumentParser:
     unbind = sub.add_parser("unbind", help="unbind by QQ openid")
     unbind.add_argument("--openid", default="")
 
-    handle = sub.add_parser("handle", help="handle a plain QQ group command (B50 / 绑定 123456)")
+    handle = sub.add_parser("handle", help="handle a plain QQ group command (legacy text output)")
     handle.add_argument("--text", required=True)
     handle.add_argument("--openid", default="")
     handle.add_argument("--nickname", default="")
     handle.add_argument("--group-openid", default="")
+
+    command = sub.add_parser("command", help="image-first structured JSON command for the QQ group agent")
+    command.add_argument("--text", required=True)
+    command.add_argument("--openid", default="")
+    command.add_argument("--nickname", default="")
+    command.add_argument("--group-openid", default="")
     return parser
 
 
@@ -191,6 +221,8 @@ def main(argv=None) -> int:
             return _unbind(bridge, args)
         if args.command == "handle":
             return _handle(bridge, args)
+        if args.command == "command":
+            return _rich_command(bridge, args)
     except Exception as exc:
         if args.json:
             _json_out({"ok": False, "error": "QQ 桥接服务暂不可用，请稍后重试"})

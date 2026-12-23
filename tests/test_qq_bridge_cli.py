@@ -24,11 +24,14 @@ class QQBridgeCliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def cli(self, *args):
+    def cli(self, *args, env=None):
+        merged = dict(os.environ)
+        if env:
+            merged.update(env)
         return subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "qq_bridge.py"),
              "--data-dir", str(self.root), *args],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, timeout=60, check=False, env=merged,
         )
 
     def test_handle_bind_b50_unbind(self):
@@ -67,6 +70,26 @@ class QQBridgeCliTest(unittest.TestCase):
         self.assertIn("尚未绑定", result.stdout)
         result = self.cli("handle", "--openid", "fake-cli-unbound", "--text", "绑定 123456")
         self.assertIn("绑定码无效、已过期或已被使用", result.stdout)
+
+    def test_command_json_images_and_fallback_fields(self):
+        code = self.bridge.generate_code("11753521")["code"]
+        openid = "fake-cli-image-openid"
+        self.cli("handle", "--openid", openid, "--text", "绑定 " + code, "--nickname", "图片CLI")
+        with tempfile.TemporaryDirectory() as outbox:
+            result = self.cli("command", "--openid", openid, "--text", "B50",
+                              env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["ok"], True)
+            self.assertEqual(len(payload["images"]), 1)
+            self.assertTrue(Path(payload["images"][0]).is_file())
+            self.assertTrue(Path(payload["images"][0]).resolve().is_relative_to(Path(outbox).resolve()))
+            self.assertIn("B50", payload["caption"])
+            self.assertIn("Rating：15289", payload["fallback_text"])
+            self.assertTrue(payload["link"].endswith("#/b50"))
+            for value in (openid, "11753521", self.bridge.internal_token()):
+                self.assertNotIn(value, result.stdout)
+                self.assertNotIn(value, result.stderr)
 
     def test_json_output_and_no_token_or_openid(self):
         code = self.bridge.generate_code("11753521")["code"]

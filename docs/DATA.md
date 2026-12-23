@@ -17,6 +17,7 @@
 | 自动更新失败状态 | ❌ | `data/players/<uid>/auto_refresh_state.json`；chmod 600；只记录最近一次失败，不修改旧成绩；刷新成功后删除 |
 | 回顾历史快照 | ❌ | `data/players/<uid>/history.jsonl`；chmod 600；完整绑定/自动或手动刷新追加；只从 2026-12-24 上线后开始，不能回填过去 |
 | QQ 绑定关系 / 绑定码 / 内部桥 token | ❌ | `data/qq_bridge/`（目录 700）；`bridge.sqlite`、`secret`、`token` 600。6 位码和 QQ openid 都只存 HMAC-SHA256 摘要（openid 不存明文，仅可选昵称显示）；不写公开仓库、日志、页面源码；桥只监听 127.0.0.1 并用 token |
+| QQ 图片卡缓存 | ⚠️ 运行产物 | 只写 `~/.dsh-qqbot/workspace/qq-outbox/`（可由 `MAIMAI_LENS_QQ_OUTBOX` 配置），目录 755、PNG 644，文件名为 `qq-<type>-<HMAC>.png`，不含 UID/openid；内容是当前玩家自己的成绩/B50 图卡。旧图 7 天清理；不进入 `data/`、不写入公开仓库，也不暴露整个 `data/` 目录 |
 | 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
 | `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
 | `data/arcades/` 中国机厅子集 | ✅ | Arcadegent 公开数据集衍生，MPL-2.0；4,152 家、字段裁剪、无个人数据；保留 LICENSE/manifest/来源 |
@@ -57,12 +58,14 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 - 最近活动只来自 `GetUserActivityApi.userActivity.playList`（最多 15 条），过滤 login/活动类非游玩事件；展示的是活动，不是每一局成绩。课程记录只来自 `GetUserCourseApi.userCourseList`；当前只映射可确认的 `004..010` 标准段位，其它保留 #ID。
 - PC / FC / FS / 活动封面等来自最近完整扫码；自动更新只刷新达成率/DX/B50，因此回顾页 PC/FC/FS 可能陈旧，页面已标注。回顾不展示排名/百分位；总达成率取 `GetUserDataApi` 汇总（不含宴）。（实现见 `maimai_lens/review.py`、`scores.py`、`history.py`。）
 
-## QQ 绑定与群 B50
+## QQ 绑定与群全功能（图片卡优先）
 
 - 网站 `#/b50` 的“绑定 QQ”只使用当前浏览器会话的 `ml_sid → uid`；`POST /api/qq/bind-code`、`GET /api/qq/status`、`POST /api/qq/unbind` 都不接受 uid/openid 参数。绑定状态只返回昵称和短 HMAC 标识，不返回完整 openid/UID。
 - 6 位绑定码 600 秒有效、一次性；同一玩家重新生成会作废旧码；生成 5 次/10 分钟，绑定尝试 10 次/10 分钟（另有全局上限）。无效/过期/已使用统一中文文案，避免暴露码是否存在。
-- 本地 CLI `scripts/qq_bridge.py` 直接读取 `data/qq_bridge/bridge.sqlite`，不经过网络；供 QQ groupPrompt 调用 `handle --text "B50"` / `"绑定 123456"`。B50 摘要只返回绑定玩家自己的玩家名、Rating、B35/B15、最高达成率（非宴）、刷新时间、B35/B15 前 3 与网站链接；不返回 UID/openid。
-- 内部 HTTP 桥只在主服务进程内的 `127.0.0.1:8766`，要求 `X-QQ-Bridge-Token`（token 文件 600）。公网网站 8765 没有 `/api/qq/bind` 路由；公网 8766 不可达。桥接请求日志只记方法与路径，不记 query/body；网站 API 日志也不记 query。
+- 本地 CLI `scripts/qq_bridge.py` 直接读取 `data/qq_bridge/bridge.sqlite`，不经过网络；新群 agent 入口为 `command --openid ... --text ...`，返回 `caption/images/link/fallback_text`。`handle --text "B50"` / `"绑定 123456"` 保留纯文本兼容；`--json` 返回结构化。B50 摘要只返回绑定玩家自己的玩家名、Rating、B35/B15、最高达成率（非宴）、刷新时间、B35/B15 前 3 与网站链接；不返回 UID/openid。
+- 图片卡由本地 Chromium headless + `web/qqcards.css` 生成，1080 宽；HTML 只含当前玩家显示数据，不含 openid/UID/内部路径。图片写到 `~/.dsh-qqbot/workspace/qq-outbox/`（白名单目录）；缓存按玩家+数据 mtime+模板 `qqcards-v4`，文件名 HMAC，不含 UID/openid；旧图 7 天清理。
+- “最近游玩”接口最多 15 条；117/106 过滤非游玩并按时间/曲目/难度去重后均为 9 条，卡片注明不是逐局历史。缺 features 的 12025 在查成绩中显示定数未知/不参与 Rating，不伪造数值。
+- 内部 HTTP 桥只在主服务进程内的 `127.0.0.1:8766`，要求 `X-QQ-Bridge-Token`（token 文件 600），提供 `/api/qq/command` 等。公网网站 8765 没有 `/api/qq/bind`、`/api/qq/command` 路由；公网 8766 不可达。桥接请求日志只记方法与路径，不记 query/body；网站 API 日志也不记 query。
 - 绑定关系数据库、secret、token 都不进 Git；`data/` 已被 `.gitignore` 忽略。`pipeline/qq_group.json` 测试群标识保持本地 600，未写入仓库/报告。
 
 ## 机厅地图数据

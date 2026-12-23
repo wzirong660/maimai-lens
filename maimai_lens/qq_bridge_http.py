@@ -2,10 +2,11 @@
 """Loopback-only HTTP bridge for the QQ bot.
 
 The listener binds 127.0.0.1 and requires the secret token from
-``data/qq_bridge/token``.  It is a separate server from the public website
-(port 8765); the public site has no /api/qq/bind route.  Request logs contain
-only the HTTP method and path, never query strings or bodies, so openids are
-not written to server logs.
+``data/qq_bridge/token``. It is a separate server from the public website
+(port 8765); the public site has no /api/qq/bind or /api/qq/command route.
+Request logs contain only the HTTP method and path, never query strings or
+bodies, so openids are not written to server logs. ``POST /api/qq/command``
+returns the image-first structured payload produced by qq_commands.
 """
 from __future__ import annotations
 
@@ -133,6 +134,16 @@ class QQBridgeHandler(BaseHTTPRequestHandler):
                     data.get("code") or "",
                     data.get("qqOpenid") or data.get("openid") or "",
                     nickname=data.get("qqNickname") or data.get("nickname") or "",
+                    group_openid=data.get("groupOpenid") or "",
+                )
+                return self._json(200, result)
+            if path == "/api/qq/command":
+                from . import qq_commands
+                result = qq_commands.dispatch_rich(
+                    self.server.bridge,
+                    data.get("openid") or data.get("qqOpenid") or "",
+                    data.get("text") or "",
+                    nickname=data.get("nickname") or data.get("qqNickname") or "",
                     group_openid=data.get("groupOpenid") or "",
                 )
                 return self._json(200, result)
