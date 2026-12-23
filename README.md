@@ -78,7 +78,7 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 - **扫码并发与安全登出**：`MAIMAI_LENS_BIND_CONCURRENCY` 默认 `12`（0/负数/非整数也回退到 12），当前测试服配置为 `12`；最多同时处理 N 个不同玩家的“绑定/后台安全登出”。POST 在数据抓取、raw 保存、profile 构建后返回，随后后台继续原始 62 秒等待、退出请求和 `isLogin=false` 确认；返回后玩家锁和槽位仍保留到登出确认（或清理失败）后才释放，因此第 N+1 个请求会等待约 60–70 秒。同一玩家在后台登出完成前再次绑定会返回 409，手动 `/api/refresh` 也会立即返回 409。服务日志会区分“data-visible / 返回”“background safe logout confirmed / failed”“slot-released”“auto-refresh-enable”；另有 `GET /api/health` 显示并发配置和未完成的登出 marker 数。
 - **依赖**：`pip install -e '.[arcade]'`；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」，也不会显示启用按钮。
 - **官方没有公开的长期成绩 API**；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；规则变化或 AP 加成仍以完整扫码为准。
-- **真机验证状态**：2026-12-24 03:03 首次“一码捕获”尝试失败（绑定 200/5.4s，捕获 `AimeServerError`，无凭据）；用户选择方案 A。2026-12-24 03:17 第二张新码走 `POST /api/auto-refresh/enable` 成功：uid 11753521，捕获只调 Aime、无标题登录/无 62 秒等待，`arcade_credential.json` 600 已保存，`auto_refresh_enabled=true`；随后不扫码 `POST /api/refresh` 200（0.384s），B50 更新为 `arcade_auto`，PC/FC/FS 仍标“来自 03:03 完整扫码”。错误/过期码和不同账号码仍未真机验收；这两项完成前不把全部失败分支写成通过。
+- **真机验证状态**：2026-12-24 03:03 首次“一码捕获”尝试失败（绑定 200/5.4s，捕获 `AimeServerError`，无凭据）；用户选择方案 A。2026-12-24 03:17 第二张新码走 `POST /api/auto-refresh/enable` **真机成功**：uid 11753521，HTTP 200，1.53s；捕获只调 Aime、无标题登录/无 62 秒等待；账号指纹 1613/1613/1613（overlap 1.0、not_lower 1.0）；`arcade_credential.json` 600 已保存，`auto_refresh_enabled=true`。随后不扫码 `POST /api/refresh` 200（0.42s，03:17:41），merge 0/0/1613，Rating 15289，`source=arcade_auto`、`pc_stale=true`，PC/FC/FS 仍标“来自 03:03 完整扫码”。我另在 03:18:36 复核一次无码刷新（200/0.384s）。错误/过期码和不同账号码仍未真机验收；成功路径已通过。
 
 小范围分享（测试服）时，建议加一个共享邀请码（**至少 16 位随机码**；API 已加滑动窗口限流，但限流不是鉴权），并只通过 HTTPS 隧道对外：
 
