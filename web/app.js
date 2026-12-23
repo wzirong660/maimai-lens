@@ -2262,8 +2262,8 @@
     if (!pageAlive(page)) return;
     var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
     var desc = rebind
-      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）。可粘贴二维码文本或机台/微信链接（会自动转换）。约 1 分钟，期间请不要上机。'
-      : '尚未绑定。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后会登录并抓取全部数据（全成绩 / PC / 收藏等），约 1 分钟，期间请不要上机。';
+      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）。可粘贴二维码文本或机台/微信链接（会自动转换）。通常约 5–10 秒返回结果；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。'
+      : '尚未绑定。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后通常约 5–10 秒返回全部数据（全成绩 / PC / 收藏等）；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。';
     var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
     page.innerHTML =
       '<div class="b50-bind-card">' +
@@ -2286,9 +2286,9 @@
             '<span class="field-label">邀请码（测试服需要时填写）</span>' +
             '<input id="b50Invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="向分享链接的人要">' +
           '</label>' +
-          '<p class="form-hint" id="b50BindConcurrencyHint">最多同时绑定 3 人；如已满会自动排队，可能需要等待下一轮。二维码通常几分钟内过期，过期请重新获取。</p>' +
+          '<p class="form-hint" id="b50BindConcurrencyHint">正在读取并发配置；返回结果后槽位仍会保留到后台约 62 秒安全登出完成。满员时新请求会排队。二维码通常几分钟内过期，过期请重新获取。</p>' +
           '<div class="form-error" id="b50BindError" role="alert"></div>' +
-          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟；若前面有人，需要等待绑定槽位）…</p>' +
+          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 5–10 秒；若前面有人，需等待绑定槽位）…</p>' +
           '<button type="submit" class="primary-btn wide" id="b50BindBtn">' + submitLabel + '</button>' +
         '</form>' +
       '</div>';
@@ -2344,8 +2344,8 @@
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
       if (cfg && cfg.bind_concurrency && concurrencyHint) {
-        concurrencyHint.textContent = '最多同时绑定 ' + cfg.bind_concurrency +
-          ' 人；如已满会自动排队，可能需要等待下一轮。二维码通常几分钟内过期，过期请重新获取。';
+        concurrencyHint.textContent = '最多同时处理 ' + cfg.bind_concurrency +
+          ' 人的绑定/安全登出；返回结果后槽位仍会保留到后台约 62 秒安全登出完成。满员时新请求会排队。二维码通常几分钟内过期，过期请重新获取。';
       }
     }).catch(function () {});
 
@@ -2362,11 +2362,11 @@
       button.textContent = '提取中…';
       if (progressEl) {
         progressEl.hidden = false;
-        progressEl.textContent = '正在登录并提取全部数据（约 1 分钟；若前面有人，需要等待绑定槽位）…';
+        progressEl.textContent = '正在登录并提取全部数据（约 5–10 秒；若前面有人，需等待绑定槽位）…';
       }
       var slowTimer = setTimeout(function () {
         if (progressEl) {
-          progressEl.textContent = '仍在处理，可能正在等待绑定槽位；二维码通常几分钟内过期，请留意有效期。';
+          progressEl.textContent = '仍在处理，可能在等待绑定槽位/前一批后台安全登出；二维码通常几分钟内过期，请留意有效期。';
         }
       }, 80000);
 
@@ -2391,7 +2391,7 @@
             Array.isArray(data.b35) && Array.isArray(data.b15)) {
           markAccessBound();
           renderB50Data(page, data);
-          showToast(rebind ? '完整同步完成' : '绑定成功，已刷新全部数据');
+          showToast(rebind ? '完整同步完成；后台安全登出稍后结束' : '绑定成功，数据已刷新；后台安全登出稍后结束');
           return;
         }
         if (data && data.error) {

@@ -57,8 +57,8 @@ def _get_player_lock(uid: str) -> threading.Lock:
 def try_acquire_binding_lock(uid) -> bool:
     """Non-blocking per-player lock for a bind.
 
-    The lock is held across QR login, data fetch, and the atomic raw.json write
-    (the caller releases it after saving).  A second bind for the same player
+    The lock is held across QR login, data fetch, the atomic raw.json write,
+    and the background 62-second safe logout.  A second bind for the same player
     fails fast instead of consuming another QR or fighting over the account.
     """
     lock = _get_player_lock(str(uid))
@@ -91,8 +91,8 @@ def held_binding_uid():
 def player_lock(uid, blocking: bool = True):
     """Serialize a refresh against a bind/refresh for the same player.
 
-    Refresh waits for an in-flight bind; a bind uses the non-blocking helper
-    above and receives PlayerBusyError if a refresh is already running.
+    Auto-refresh waits for an in-flight bind by default; manual /api/refresh
+    passes blocking=False and receives PlayerBusyError during that window.
     """
     lock = _get_player_lock(str(uid))
     acquired = lock.acquire(blocking=blocking)

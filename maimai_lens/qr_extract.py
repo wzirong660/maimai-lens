@@ -6,21 +6,25 @@ This module is import-safe without that dependency; it is imported lazily by
 the web API and the CLI extractor.
 
 The QR code is single-use.  ``sdgb_client`` keeps the title-server session for
-about one minute and then logs out, so a bind takes roughly 60-75 seconds.
+about one minute and then logs out.  The web server returns fetched data before
+that wait and keeps the player lock/slot until logout is confirmed via
+``bind_worker``.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import concurrency
+from . import concurrency, pending_logout
 from .paths import DATA_DIR
 
 USER_ENDPOINTS = [
@@ -38,6 +42,13 @@ USER_ENDPOINTS = [
 _QR_API_PATCH_LOCK = threading.Lock()
 _QR_API_PATCHED = False
 _QR_CACHE = threading.local()
+
+# A fresh QR may be submitted by more than one browser at the same time.  We
+# reserve its hash before the single Aime parse and release it only after the
+# background safe logout, so the duplicate request gets an immediate 409 and
+# the one-time QR is never parsed twice.  Only a hash is held, in memory.
+_ACTIVE_QR_LOCK = threading.Lock()
+_ACTIVE_QRS: dict[str, object] = {}
 
 
 def _install_qr_api_cache() -> None:
@@ -244,6 +255,191 @@ async def fetch_raw(qr: str, *, hold_lock: bool = False) -> dict:
     return raw
 
 
+
+def _bind_log(fmt: str, *args) -> None:
+    try:
+        sys.stderr.write("[bind] " + (fmt % args) + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def _active_qr_digest(qr: str) -> str:
+    return hashlib.sha256(qr.encode("utf-8")).hexdigest()
+
+
+def _reserve_active_qr(qr: str) -> str:
+    digest = _active_qr_digest(qr)
+    with _ACTIVE_QR_LOCK:
+        if digest in _ACTIVE_QRS:
+            raise concurrency.PlayerBusyError(
+                "该二维码正在绑定或同步，或正在等待后台安全登出，请勿重复提交"
+            )
+        _ACTIVE_QRS[digest] = None
+    return digest
+
+
+def _release_active_qr(digest: str | None) -> None:
+    if not digest:
+        return
+    with _ACTIVE_QR_LOCK:
+        _ACTIVE_QRS.pop(digest, None)
+
+
+async def _prepare_bind(qr: str):
+    """Parse a QR once, take the per-uid lock, and return (qr, uid, client, digest)."""
+    qr = normalize_qr(qr)
+    if not qr:
+        raise ValueError(
+            "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"
+        )
+    digest = _reserve_active_qr(qr)
+    try:
+        try:
+            from nonebot_plugin_rikka_extra._client import sdgb_client
+            from nonebot_plugin_rikka_extra.sdgb.chime import qr_api as raw_qr_api
+        except Exception as exc:  # pragma: no cover - depends on optional env
+            raise RuntimeError("QR 抓取需要 nonebot-plugin-rikka-extra（Python 3.10/3.11）") from exc
+        _install_qr_api_cache()
+        qr_response = await raw_qr_api(qr)
+        if qr_response.get("errorID") != 0:
+            raise RuntimeError("二维码解析失败。可能使用了过期的二维码或是二维码格式不正确。")
+        uid = str(qr_response.get("userID") or "")
+        if not uid or uid in ("-1", "0"):
+            raise RuntimeError("二维码解析失败。可能使用了过期的二维码或是二维码格式不正确。")
+        if not concurrency.try_acquire_binding_lock(uid):
+            raise concurrency.PlayerBusyError(
+                "该玩家正在绑定或同步成绩，请稍后再试；如二维码将过期请重新获取"
+            )
+        with _ACTIVE_QR_LOCK:
+            _ACTIVE_QRS[digest] = uid
+        _QR_CACHE.response = (qr, qr_response)
+        return qr, uid, sdgb_client, digest
+    except BaseException:
+        _release_active_qr(digest)
+        raise
+
+
+async def bind_worker(
+    qr: str,
+    data_dir: str | Path | None,
+    on_ready,
+    *,
+    bind_id: str = "",
+    request_started: float | None = None,
+    request_started_at: float | None = None,
+    queue_seconds: float = 0.0,
+) -> None:
+    """Fetch data, signal the HTTP waiter, then finish the 62s safe logout.
+
+    ``on_ready`` is called exactly once after raw.json has been atomically
+    saved, or when the bind fails before data is available.  It runs *before*
+    the official logout wait.  The per-uid lock is deliberately released only
+    after ``sdgb_client`` exits (logout confirmed or failed), so the web layer
+    keeps the concurrency slot until the same point.
+    """
+    started = request_started if request_started is not None else time.monotonic()
+    ready_sent = False
+    lock_acquired = False
+    session_started = False
+    active_qr = None
+    uid = None
+
+    def signal(payload: dict) -> None:
+        nonlocal ready_sent
+        if ready_sent:
+            return
+        ready_sent = True
+        try:
+            on_ready(payload)
+        except Exception as exc:  # keep the logout lifecycle independent of UI
+            _bind_log("%s ready-callback failed: %s", bind_id or "b?", exc)
+
+    try:
+        qr, uid, sdgb_client, active_qr = await _prepare_bind(qr)
+        lock_acquired = True
+        try:
+            async with sdgb_client(qr) as ctx:
+                session_started = True
+                try:
+                    pending_logout.mark_pending(
+                        uid, data_dir, bind_id, request_started_at
+                    )
+                except Exception as exc:
+                    _bind_log("%s pending-logout marker write failed uid=%s: %s", bind_id or "b?", uid, exc)
+                try:
+                    raw = await _fetch_all(ctx)
+                    raw_path, portraits = save_raw(raw, data_dir)
+                    raw["_saved"] = {
+                        "raw": str(raw_path),
+                        "portraits": [str(p) for p in portraits],
+                        "elapsed_seconds": round(time.monotonic() - started, 1),
+                    }
+                    signal({
+                        "ok": True,
+                        "raw": raw,
+                        "uid": uid,
+                        "queue_seconds": queue_seconds,
+                        "data_seconds": round(time.monotonic() - started, 1),
+                    })
+                except BaseException as exc:
+                    signal({
+                        "ok": False,
+                        "error": exc,
+                        "uid": uid,
+                        "queue_seconds": queue_seconds,
+                        "phase": "fetch/save",
+                        "busy": False,
+                    })
+        except BaseException as exc:
+            # This is either a login failure (session never started) or a
+            # background logout failure (session started and cleanup raised).
+            if session_started:
+                try:
+                    pending_logout.mark_error(
+                        uid, data_dir, bind_id,
+                        "%s: %s" % (type(exc).__name__, exc),
+                        request_started_at,
+                    )
+                except Exception as marker_exc:
+                    _bind_log("%s pending-logout error marker failed uid=%s: %s", bind_id or "b?", uid, marker_exc)
+                _bind_log(
+                    "%s background safe logout failed uid=%s total=%.1fs error=%s: %s",
+                    bind_id or "b?", uid, time.monotonic() - started,
+                    type(exc).__name__, exc,
+                )
+            if not ready_sent:
+                signal({
+                    "ok": False,
+                    "error": exc,
+                    "uid": uid,
+                    "queue_seconds": queue_seconds,
+                    "phase": "cleanup" if session_started else "login",
+                    "busy": False,
+                })
+        else:
+            if session_started:
+                pending_logout.clear(uid, data_dir)
+                _bind_log(
+                    "%s background safe logout confirmed uid=%s total=%.1fs",
+                    bind_id or "b?", uid, time.monotonic() - started,
+                )
+    except BaseException as exc:
+        if not ready_sent:
+            signal({
+                "ok": False,
+                "error": exc,
+                "uid": uid,
+                "queue_seconds": queue_seconds,
+                "phase": "prepare",
+                "busy": isinstance(exc, concurrency.PlayerBusyError),
+            })
+    finally:
+        _QR_CACHE.response = None
+        _release_active_qr(active_qr)
+        if lock_acquired:
+            concurrency.release_binding_lock()
+
 def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, list[Path]]:
     """Write raw.json and portrait(s) under data/players/<uid>/. Returns paths."""
     root = Path(data_dir) if data_dir is not None else DATA_DIR
@@ -291,10 +487,11 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
 
 
 def bind_sync(qr: str, data_dir: str | Path | None = None) -> dict:
-    """Synchronous helper for the web server (runs one asyncio loop).
+    """Legacy synchronous helper that waits for logout before returning.
 
-    The per-player lock is held until raw.json (and any credential/portrait
-    side files) has been atomically written.
+    The web server now uses :func:`bind_worker` so the HTTP response can be
+    written before the 62-second safe logout.  This function remains for
+    compatibility and holds the per-player lock until everything finishes.
     """
     started = time.time()
     try:

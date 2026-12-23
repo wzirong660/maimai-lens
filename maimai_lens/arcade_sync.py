@@ -359,12 +359,15 @@ def _write_raw(uid, raw, data_dir=None) -> Path:
     return path
 
 
-def refresh_player_sync(uid, data_dir=None, rows=None) -> dict:
-    """Fetch Arcade scores and update one player's raw.json."""
-    # A QR bind for this same uid holds the same lock from login through its
-    # raw.json write.  Waiting here is safe and prevents the bind/refresh
-    # pair from overwriting each other's snapshot.
-    with concurrency.player_lock(uid):
+def refresh_player_sync(uid, data_dir=None, rows=None, *, wait: bool = True) -> dict:
+    """Fetch Arcade scores and update one player's raw.json.
+
+    A QR bind for this uid holds the same lock through its raw.json write and
+    its background safe logout.  Manual /api/refresh passes wait=False so it
+    can return 409 immediately during that window; background auto-refresh
+    keeps the default wait=True.
+    """
+    with concurrency.player_lock(uid, blocking=wait):
         return _refresh_player_sync_locked(uid, data_dir, rows)
 
 
