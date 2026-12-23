@@ -120,10 +120,11 @@
     return Math.abs(hash) % 360;
   }
 
-  // Two external sources then a local CSS/initial placeholder.  The service
-  // worker deliberately ignores cross-origin requests, so covers are never
-  // precached or runtime-cached by this app.
-  function coverHtml(songId, title, sizeClass) {
+  // Prefer the local cover; the generic pages then try two external sources
+  // before the CSS/initial placeholder.  Chain pages pass localOnly so a
+  // missing local file becomes an immediate placeholder instead of a network
+  // dependency while generating or viewing a chain.
+  function coverHtml(songId, title, sizeClass, localOnly) {
     var id = songId === null || songId === undefined ? '' : String(songId);
     var hue = coverHue(id || title);
     var initial = esc(coverInitial(title));
@@ -137,10 +138,12 @@
     var primary = local;
     var fallback = 'https://www.diving-fish.com/covers/' + encoded + '.png';
     var fallback2 = 'https://assets.lxns.net/maimai/jacket/' + encoded + '.png';
+    var remoteFallback = localOnly ? '' :
+      'data-cover-fallback="' + esc(fallback) + '" data-cover-fallback2="' + esc(fallback2) + '" ';
     return '<span class="cover ' + sizeClass + '" style="--cover-hue:' + hue + '" aria-hidden="true">' +
       '<span class="cover-fallback">' + initial + '</span>' +
       '<img class="cover-img" src="' + esc(primary) + '" ' +
-        'data-cover-fallback="' + esc(fallback) + '" data-cover-fallback2="' + esc(fallback2) + '" ' +
+        remoteFallback +
         'alt="" loading="lazy" decoding="async" ' +
         'referrerpolicy="no-referrer" onerror="window.__maimaiCoverError(this)">' +
     '</span>';
@@ -570,7 +573,7 @@
       '<article class="detail">' +
         '<a class="back-link" href="#/charts">← 返回列表</a>' +
         '<header class="detail-head detail-head-cover">' +
-          '<div class="detail-cover">' + coverHtml(chart.song_id, chart.title, 'cover-lg') + '</div>' +
+          '<div class="detail-cover">' + coverHtml(chart.song_id, chart.title, 'cover-lg', true) + '</div>' +
           '<div class="detail-head-main">' +
             '<h1 class="detail-title">' + esc(chart.title) + '</h1>' +
             (aliases[String(chart.song_id)] ? '<div class="detail-aliases">别名：' + esc(aliases[String(chart.song_id)].join(' / ')) + '</div>' : '') +
@@ -760,7 +763,7 @@
       : '';
     var practice = model.practice || [];
     var stepsHtml = practice.map(function (step) {
-      var cover = coverHtml(step.songId, step.fullTitle, 'cover-path-step');
+      var cover = coverHtml(step.songId, step.fullTitle, 'cover-path-step', true);
       var title = step.index !== undefined && step.index !== null
         ? '<a class="simple-step-title" href="' + chartLink(step.index) + '">' + esc(step.title) + '</a>'
         : '<span class="simple-step-title">' + esc(step.title) + '</span>';
@@ -791,7 +794,7 @@
     var targetStep = '<li class="simple-step simple-step-target">' +
         '<div class="simple-step-rail"><span class="simple-step-number">终</span></div>' +
         '<article class="simple-target-card">' +
-          '<div class="simple-step-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-step') + '</div>' +
+          '<div class="simple-step-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-step', true) + '</div>' +
           '<div class="simple-step-body">' +
             '<p class="simple-target-label">最后回到目标</p>' +
             '<div class="simple-step-head">' +
@@ -821,7 +824,7 @@
     }
     return '<section class="simple-plan">' +
       '<div class="simple-hero">' +
-        '<div class="simple-hero-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-target') + '</div>' +
+        '<div class="simple-hero-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-target', true) + '</div>' +
         '<div class="simple-hero-main">' +
           '<p class="eyebrow">推荐练法</p>' +
           '<div class="simple-hero-head">' +
@@ -1129,7 +1132,7 @@
       return '<tr' + (isTarget ? ' class="is-target"' : '') + '>' +
         '<td class="num">' + (i + 1) + '</td>' +
         '<td class="title-cell"><span class="title-with-cover">' +
-          coverHtml(chart.song_id, chart.title, 'cover-sm') +
+          coverHtml(chart.song_id, chart.title, 'cover-chain', true) +
           '<a href="' + chartLink(chart.index) + '">' + esc(chart.title) + '</a>' +
         '</span></td>' +
         '<td class="nowrap">' + esc(chart.difficulty_name) + ' / ' + esc(levelText(chart)) + '</td>' +
@@ -1146,7 +1149,7 @@
       var sim = isTarget ? 1.0 : (chart._sim || 0);
       return '<section class="step-card' + (isTarget ? ' target-step' : '') + '">' +
         '<div class="step-head">' +
-          coverHtml(chart.song_id, chart.title, 'cover-sm') +
+          coverHtml(chart.song_id, chart.title, 'cover-chain', true) +
           '<span class="step-num">' + (i + 1) + '</span>' +
           '<a class="step-title" href="' + chartLink(chart.index) + '">' + esc(chart.title) + '</a>' +
           '<span class="step-meta">' + badgeHtml(chart) + ' ' + esc(levelText(chart)) + '</span>' +
@@ -1260,7 +1263,7 @@
     return '<tr' + (isTarget ? ' class="is-target"' : '') + '>' +
       '<td class="num">' + (index + 1) + '</td>' +
       '<td class="title-cell"><span class="title-with-cover">' +
-        coverHtml(step.song_id, step.title, 'cover-sm') + titleHtml +
+        coverHtml(step.song_id, step.title, 'cover-chain', true) + titleHtml +
       '</span></td>' +
       '<td class="nowrap">' + esc(step.difficulty_name || '—') + ' / ' + esc(levelText(step)) + '</td>' +
       '<td class="num">' + deltaPrev + '</td>' +
@@ -1734,7 +1737,7 @@
         'data-song-id="' + esc(step.song_id) + '" ' +
         'data-difficulty="' + esc(step.difficulty_name) + '">' +
         '<td class="focus-title-cell"><span class="title-with-cover">' +
-          coverHtml(step.song_id, step.title, 'cover-sm') +
+          coverHtml(step.song_id, step.title, 'cover-chain', true) +
           '<span class="focus-title-text">' +
             '<span class="focus-title">' + esc(step.title) + '</span>' +
             difficultyBadgeHtml(step.difficulty_name) +

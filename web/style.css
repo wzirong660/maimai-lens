@@ -3164,17 +3164,24 @@ body.image-preview-open {
 
 /* ------------------------------------------------------- simple practice */
 .cover-path-target {
-  width: 108px;
-  height: 108px;
-  border-radius: 22px;
-  font-size: 38px;
+  width: 128px;
+  height: 128px;
+  border-radius: 24px;
+  font-size: 44px;
 }
 
 .cover-path-step {
-  width: 82px;
-  height: 82px;
-  border-radius: 18px;
-  font-size: 29px;
+  width: 88px;
+  height: 88px;
+  border-radius: 19px;
+  font-size: 31px;
+}
+
+.cover-chain {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  font-size: 18px;
 }
 
 .simple-result {
@@ -3215,7 +3222,7 @@ body.image-preview-open {
 
 .simple-hero {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
   grid-template-areas:
     "cover main"
     "cover detail";
@@ -3293,7 +3300,7 @@ body.image-preview-open {
 
 .simple-chip-row {
   display: flex;
-  flex: 1 1 160px;
+  flex: 1 1 120px;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
@@ -3416,7 +3423,7 @@ body.image-preview-open {
 .simple-step-card,
 .simple-target-card {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 14px;
   align-items: start;
   min-width: 0;
@@ -3599,7 +3606,7 @@ body.image-preview-open {
 
 @media (max-width: 600px) {
   .simple-hero {
-    grid-template-columns: 82px minmax(0, 1fr);
+    grid-template-columns: 96px minmax(0, 1fr);
     grid-template-areas:
       "cover main"
       "detail detail";
@@ -3609,17 +3616,17 @@ body.image-preview-open {
   }
 
   .cover-path-target {
-    width: 78px;
-    height: 78px;
-    border-radius: 18px;
-    font-size: 28px;
+    width: 96px;
+    height: 96px;
+    border-radius: 20px;
+    font-size: 34px;
   }
 
   .cover-path-step {
-    width: 64px;
-    height: 64px;
-    border-radius: 15px;
-    font-size: 23px;
+    width: 72px;
+    height: 72px;
+    border-radius: 16px;
+    font-size: 26px;
   }
 
   .simple-hero-title {
@@ -3654,7 +3661,7 @@ body.image-preview-open {
 
   .simple-step-card,
   .simple-target-card {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
     gap: 10px;
     padding: 11px;
     border-radius: 18px;

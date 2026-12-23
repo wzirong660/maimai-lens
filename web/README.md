@@ -15,7 +15,7 @@
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与练习顺序；练习起点可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制，在站内预览后可保存 PNG。
 - 只看某一个难点：详情页折叠区「只看某一个难点」里点「查看各段难点」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 选择难点后按 `/api/focus` 给出只练这些难点的顺序（按钮已改成玩家文案），行可点击跳详情。默认页面不显示 NPS/峰值。
-- 曲绘：谱面库结果 40px、详情 180px、练法步骤卡 64–82px、高级表 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
+- 曲绘：谱面库结果 40px、详情/目标头部 180px、练法页目标头 128px/96px、步骤卡 88px/72px、高级/回退表 44px、B50 行 36px；链条交互页只读本地 `web/covers/<song_id>.webp`，缺失时直接显示首字渐变占位（不外链）。分享图/技术树节点用本地封面，缺失为首字占位；封面加载 4 秒超时。
 - 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/只看某一个难点永远读取实时数据；外链曲绘断网时自然走占位。
 - 算法：复刻 `maimai_lens/chain.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
 
@@ -98,8 +98,8 @@ python3 web/api_server.py 8765
 
 ## 曲绘
 
-- 来源顺序：本地 `web/covers/{song_id}.webp` → `https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。
-- 位置：谱面库结果列表 40px；详情页 180px；练法步骤卡 64–82px；高级表和 B50 行 36px；分析卡点行和只练难点结果行使用小图。
+- 来源顺序：本地 `web/covers/{song_id}.webp` → 通用页面再试 `https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。链条交互页（目标头、步骤卡、高级/回退表、焦点表）使用 `localOnly`，本地缺失立即首字占位，不等待外链；分享图/技术树的 `loadImage` 每张封面 4 秒超时后也转占位。
+- 位置：谱面库结果列表 40px；详情页/目标头 180px；练法页目标头 128px/96px；步骤卡 88px/72px；高级/回退表和焦点表 44px；B50 行 36px；分析卡点行使用小图。
 - B50 行优先使用标题 + 难度 + 定数匹配到的 charts `song_id` 请求曲绘（当前 50 首 B50 全部匹配成功），匹配不到时退回 API 返回的 score `id`。
 - 所有曲绘 `<img>` 使用 `loading="lazy"`、`referrerpolicy="no-referrer"`；`onerror` 里依次切换下一级源，全部失败后隐藏图片并显示占位，不留破图。
 - 本地 `covers/` 命中时是同源资源，由 Service Worker 按现有运行时逻辑缓存；未命中时才跨域请求外链，SW 对跨域请求直接放行、不预缓存、不做 runtime cache。离线且本地未命中时显示占位。
@@ -300,12 +300,13 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
+- 2026-12-23 链条封面验收（WKWebView，生产 8765）：raputa/Re:MASTER 的目标头 180/96/128px、步骤卡 72/88px、5 首步骤封面全部加载；高级表 50/60 个封面中缺本地图的 2/4 个显示首字占位，其余加载；简单分享图（1200×1612）与技术树（1800×2035 / 1928×2078）节点均有封面/占位；静态回退单链 5 张封面全部加载；390px 无横向滚动。
 - 2026-12-23 练法页用户化验收（WKWebView，生产 8765）：raputa/PANDORA 两个目标默认路径均自动出 4 首练习 + 目标，首屏有结论/路线一览/主按钮/第一首；390px 无横向滚动；banned 词只命中站点品牌「舞萌链路」；高级 5 条链（10 首）默认仍与改造前 API 响应哈希一致；技术树图 1800×2035、焦点链 7 首；简单分享图 1200×1612。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。
 - 模拟服务停掉后，SW 下 `fetch('/api/b50')` 仍走网络并失败（证明没有被旧缓存返回），B50 页降级为本地服务提示；此时应用壳仍由 SW 离线提供。
-- 曲绘：本地 `covers/` 优先，未命中再走 diving-fish / lxns，最后占位；沿用 `loading="lazy"`、`referrerpolicy="no-referrer"`、`onerror` 逐级切换，SW 不缓存外链、`/api/*` 也始终绕过缓存。
+- 曲绘：通用页面本地 `covers/` 优先，未命中再走 diving-fish / lxns，最后占位；链条交互页只读本地，缺失立即占位。沿用 `loading="lazy"`、`referrerpolicy="no-referrer"`、`onerror` 逐级切换，SW 不缓存外链、`/api/*` 也始终绕过缓存。
 - headless Chromium（390px 宽）验证新界面：分析页加载全成绩记录、四象限计数、弱项/强项标签、真卡点 20 行、下拉 13.0/13.5/14.0/14.4 重取；点卡点行可进入详情。详情页「拆歌（分段）」得到 8 段，默认选中 3 个标签；chips 可点选/取消；「按这些难点生成链」得到焦点链表，含 similar / 定数 / 我的 ach/PC，行可跳详情。floor=13.0/13.5/12.5、max_drop=0.6/0.8/1.0。
 - 静态 `http.server` 验证：分析页和详情页拆歌都显示「需要本地服务」，B50 仍显示自己的降级提示，不影响静态的搜索/详情/训练链路。
 - `python3 -m http.server` 下 `curl` 检查 `index.html / app.js / path.js / b50.js / data/charts.json / manifest / sw.js / icons` 均返回 200。

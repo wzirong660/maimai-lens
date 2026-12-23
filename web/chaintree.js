@@ -195,8 +195,16 @@
         return;
       }
       var image = new Image();
-      image.onload = function () { resolve(image); };
-      image.onerror = function () { resolve(null); };
+      var settled = false;
+      var timer = setTimeout(function () { finish(null); }, 4000);
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      }
+      image.onload = function () { finish(image); };
+      image.onerror = function () { finish(null); };
       image.decoding = 'async';
       image.src = src;
     });
