@@ -27,6 +27,7 @@ PWA = Path(__file__).resolve().parent
 ROOT = PWA.parent
 sys.path.insert(0, str(ROOT))
 
+from maimai_lens.audio import cue_id_for_row  # noqa: E402
 from maimai_lens.taxonomy import (  # noqa: E402
     COARSE_CLASS_NAMES,
     FINE_GROUP_BY_TAG,
@@ -62,6 +63,7 @@ SHELL_FILES = [
     "vendor/leaflet/LICENSE",
     "arcadetools.js",
     "arcades.js",
+    "audio.js",
     "app.js",
     "manifest.webmanifest",
     "sw.js",
@@ -113,6 +115,7 @@ def build_charts() -> list[dict]:
                     {
                         "chart_id": row["chart_id"],
                         "song_id": row["song_id"],
+                        "cue_id": cue_id_for_row(row),
                         "title": row["title"],
                         "regions": list((region_map.get(str(row["chart_id"])) or {}).get("regions") or []),
                         "difficulty_name": row["difficulty_name"],

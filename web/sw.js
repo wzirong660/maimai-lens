@@ -24,6 +24,7 @@ const APP_SHELL = [
   './vendor/leaflet/LICENSE',
   './arcadetools.js',
   './arcades.js',
+  './audio.js',
   './app.js',
   './manifest.webmanifest',
   './data/charts.json',

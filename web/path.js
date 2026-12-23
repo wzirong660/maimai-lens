@@ -108,6 +108,7 @@
           index: index,
           chart_id: row.chart_id,
           song_id: row.song_id,
+          cue_id: row.cue_id,
           title: row.title,
           regions: Array.isArray(row.regions) ? row.regions.slice() : [],
           difficulty_name: row.difficulty_name,

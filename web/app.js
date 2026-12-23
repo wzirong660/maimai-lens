@@ -24,6 +24,7 @@
   var chartsScrollY = 0;
   var searchTimer = null;
   var toastTimer = null;
+  var audioPreview = null;
 
   var PAGE_SIZE = 80;
   var DIFF_NAMES = ['Basic', 'Advanced', 'Expert', 'Master', 'Re:MASTER', '宴'];
@@ -1332,9 +1333,208 @@
     updateChartsList();
   }
 
+  // -------------------------------------------------------------- detail audio
+
+  function audioSourceForChart(chart) {
+    if (!chart || !window.MaimaiAudio ||
+        typeof window.MaimaiAudio.sourceForChart !== 'function') return null;
+    return window.MaimaiAudio.sourceForChart(chart);
+  }
+
+  function stopAudioPreview() {
+    if (!audioPreview) return;
+    var session = audioPreview;
+    audioPreview = null;
+    try {
+      session.audio.pause();
+      session.audio.removeAttribute('src');
+      session.audio.load();
+    } catch (err) {
+      /* the element may already be detached */
+    }
+  }
+
+  function setupDetailAudio(chart, source) {
+    if (!source) return;
+    var button = document.querySelector('[data-listen-toggle]');
+    var status = document.querySelector('[data-listen-status]');
+    var audio = document.querySelector('[data-listen-audio]');
+    if (!button || !status || !audio) return;
+    var session = {
+      audio: audio,
+      button: button,
+      status: status,
+      source: source,
+      state: 'idle',
+      chartId: chart && chart.chart_id
+    };
+    audioPreview = session;
+    audio.preload = 'none';
+    audio.playsInline = true;
+    try { audio.referrerPolicy = 'no-referrer'; } catch (err) {}
+
+    function active() { return audioPreview === session; }
+    function setButton(label, pressed, disabled) {
+      if (!active()) return;
+      button.textContent = label;
+      button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      button.disabled = !!disabled;
+    }
+    function setStatus(text, state) {
+      if (!active()) return;
+      status.textContent = text;
+      status.className = 'listen-status' + (state ? ' is-' + state : '');
+    }
+    function setLoading() {
+      session.state = 'loading';
+      setButton('加载中…', false, true);
+      setStatus('正在加载 LXNS 落雪咖啡屋公开音源…', 'loading');
+    }
+    function setPlaying() {
+      session.state = 'playing';
+      setButton('暂停', true, false);
+      setStatus('正在播放 · LXNS 落雪咖啡屋公开音源（在线播放，不存储音频）', 'playing');
+    }
+    function setPaused() {
+      session.state = 'paused';
+      setButton('继续试听', false, false);
+      setStatus('已暂停 · 在线播放，不存储音频', '');
+    }
+    function setEnded() {
+      session.state = 'ended';
+      setButton('重播', false, false);
+      setStatus('播放结束 · 可重播或关闭页面', '');
+    }
+    function setError() {
+      session.state = 'error';
+      setButton('重试', false, false);
+      setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点外链打开。', 'error');
+    }
+    function loadAndPlay(force) {
+      if (!active()) return;
+      try {
+        if (force || !audio.getAttribute('src')) {
+          audio.pause();
+          if (force) {
+            audio.removeAttribute('src');
+            audio.load();
+          }
+          audio.src = source.url;
+          audio.load();
+        }
+      } catch (err) {
+        setError();
+        return;
+      }
+      setLoading();
+      var promise = null;
+      try {
+        promise = audio.play();
+      } catch (err) {
+        setError();
+        return;
+      }
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(function (err) {
+          if (!active()) return;
+          if (err && err.name === 'NotAllowedError') {
+            setPaused();
+            setStatus('请再点一次试听（浏览器需要用户手势）', 'error');
+            return;
+          }
+          if (audio.error) {
+            setError();
+            return;
+          }
+          if (session.state === 'loading') {
+            session.state = 'error';
+            setButton('重试', false, false);
+            setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点外链打开。', 'error');
+          }
+        });
+      }
+    }
+
+    audio.addEventListener('loadstart', function () {
+      if (active() && session.state !== 'error') setLoading();
+    });
+    audio.addEventListener('waiting', function () {
+      if (active() && session.state === 'playing') {
+        setStatus('正在缓冲 LXNS 公开音源…', 'loading');
+      }
+    });
+    audio.addEventListener('playing', function () {
+      if (active()) setPlaying();
+    });
+    audio.addEventListener('pause', function () {
+      if (!active()) return;
+      if (audio.ended || session.state === 'error' || session.state === 'loading') return;
+      if (audio.currentTime > 0) setPaused();
+    });
+    audio.addEventListener('ended', function () {
+      if (active()) setEnded();
+    });
+    audio.addEventListener('stalled', function () {
+      if (active() && session.state === 'playing') {
+        setStatus('音源响应较慢，正在等待…', 'loading');
+      }
+    });
+    audio.addEventListener('error', function () {
+      if (active()) setError();
+    });
+    button.addEventListener('click', function () {
+      if (!active()) return;
+      if (session.state === 'loading') return;
+      if (session.state === 'playing') {
+        audio.pause();
+        setPaused();
+        return;
+      }
+      if (session.state === 'error') {
+        loadAndPlay(true);
+        return;
+      }
+      if (session.state === 'ended') {
+        try { audio.currentTime = 0; } catch (err) {}
+        loadAndPlay(false);
+        return;
+      }
+      loadAndPlay(false);
+    });
+  }
+
+  function listenButtonHtml(source) {
+    if (source) {
+      return '<button type="button" class="ghost-btn compact listen-toggle" data-listen-toggle ' +
+        'aria-pressed="false" title="在线试听（LXNS 落雪咖啡屋公开音源）">试听</button>';
+    }
+    return '<button type="button" class="ghost-btn compact" disabled ' +
+      'title="没有可用的 LXNS cueId">试听暂不可用</button>';
+  }
+
+  function listenBoxHtml(source) {
+    if (!source) {
+      return '<p class="simple-listen-unavailable">试听暂不可用：这张谱没有可用的 LXNS cueId（缺 features 或曲目 ID），不伪造、不换源。</p>';
+    }
+    var attribution = (window.MaimaiAudio && window.MaimaiAudio.ATTRIBUTION) || 'LXNS 落雪咖啡屋公开音源';
+    return '<div class="listen-box" data-listen-box>' +
+      '<p class="listen-source">' + esc(attribution) +
+        ' · 非盈利社区工具，仅在线播放，不存储音频</p>' +
+      '<p class="listen-status" data-listen-status role="status">点击试听后将在线加载音源。</p>' +
+      '<div class="listen-links">' +
+        '<a class="listen-external" href="' + esc(source.url) + '" target="_blank" ' +
+          'rel="noopener noreferrer">外链打开</a>' +
+        '<span>cueId ' + esc(source.cueId) + '</span>' +
+      '</div>' +
+      '<audio class="listen-audio" data-listen-audio preload="none" playsinline ' +
+        'referrerpolicy="no-referrer"></audio>' +
+    '</div>';
+  }
+
   // -------------------------------------------------------------- detail
 
   function renderDetail(chart) {
+    stopAudioPreview();
     setTitle(chart.title);
     var tags = engine.topFineTags(chart, 15);
     var tagHtml = tags.length
@@ -1376,6 +1576,7 @@
           '</div>' +
         '</section>'
       : '';
+    var listenSource = audioSourceForChart(chart);
 
     appEl.innerHTML =
       '<article class="detail">' +
@@ -1395,9 +1596,9 @@
         '</header>' +
         '<div class="actions detail-primary-action">' +
           '<a class="primary-btn wide" href="#/path/' + chart.index + '">这首歌难在哪 / 给我一条练法</a>' +
-          '<button type="button" class="ghost-btn compact" disabled title="当前没有授权音频源">试听暂不可用</button>' +
+          listenButtonHtml(listenSource) +
         '</div>' +
-        '<p class="simple-listen-unavailable">试听暂不可用：当前没有授权音频源，不编造、不接盗版外链。</p>' +
+        listenBoxHtml(listenSource) +
         '<section class="panel my-score-panel" id="myScorePanel">' +
           '<div class="review-section-head"><h2>我的成绩</h2>' +
             '<span class="review-section-meta">当前绑定账号</span></div>' +
@@ -1458,6 +1659,7 @@
     if (breakdownButton) {
       breakdownButton.addEventListener('click', function () { loadBreakdown(chart); });
     }
+    setupDetailAudio(chart, listenSource);
     loadMyScore(chart);
   }
 
@@ -5985,6 +6187,7 @@
     var next = parseRoute();
     var previous = renderedRoute;
 
+    stopAudioPreview();
     clearTimeout(searchTimer);
     if (qqBindOverlay) qqBindClose();
     if (previous && previous.name === 'charts') {
@@ -6140,6 +6343,7 @@
       aliases = aliasMap || {};
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
+      window.addEventListener('pagehide', stopAudioPreview);
       document.addEventListener('change', function (event) {
         var lock = event.target && event.target.id === 'lockMinLevel' ? event.target : null;
         if (!lock) return;

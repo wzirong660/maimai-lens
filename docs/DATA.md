@@ -58,6 +58,13 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 - 最近活动只来自 `GetUserActivityApi.userActivity.playList`（最多 15 条），过滤 login/活动类非游玩事件；展示的是活动，不是每一局成绩。课程记录只来自 `GetUserCourseApi.userCourseList`；当前只映射可确认的 `004..010` 标准段位，其它保留 #ID。
 - PC / FC / FS / 活动封面等来自最近完整扫码；自动更新只刷新达成率/DX/B50，因此回顾页 PC/FC/FS 可能陈旧，页面已标注。回顾不展示排名/百分位；总达成率取 `GetUserDataApi` 汇总（不含宴）。（实现见 `maimai_lens/review.py`、`scores.py`、`history.py`。）
 
+## 曲库试听（LXNS 公开音源）
+
+- 本项目不盈利；试听只在线流播；不生成/不保存音频文件：浏览器 `audio` 元素直接在线流播 `https://assets2.lxns.net/maimai/music/{cueId}.mp3`。`cueId = song.id % 10000`；构建时若 feature 行有显式 `cueId`/`cue_id` 则优先，生成 `cue_id` 写入 `web/data/charts.json`（被 gitignore 的构建产物）。
+- 项目目录、数据包、Release 不含音频；服务端不代理/不下载/不缓存音频；不提供下载按钮。浏览器媒体缓冲是播放所需，不是项目存储。
+- 详情固定标注“LXNS 落雪咖啡屋公开音源 · 非盈利社区工具，仅在线播放，不存储音频”；源失败只显示“试听暂不可用”和外链，不换源。
+- 缺 features/缺 ID 的曲目没有 cueId，保持不可用；`web/test_audio.js`、`tests/test_audio_preview.py` 覆盖 cueId 映射和“无音频文件入库”。
+
 ## QQ 绑定与群全功能（图片卡优先）
 
 - 网站 `#/b50` 的“绑定 QQ”只使用当前浏览器会话的 `ml_sid → uid`；`POST /api/qq/bind-code`、`GET /api/qq/status`、`POST /api/qq/unbind` 都不接受 uid/openid 参数。绑定状态只返回昵称和短 HMAC 标识，不返回完整 openid/UID。

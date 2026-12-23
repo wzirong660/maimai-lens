@@ -5959,6 +5959,52 @@ body.access-gated .topnav {
   font-size: 11px;
 }
 
+.listen-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: -2px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass-soft);
+}
+.listen-source {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.listen-status {
+  flex: 1 1 280px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.listen-status.is-loading { color: var(--amber); }
+.listen-status.is-playing { color: var(--green); }
+.listen-status.is-error { color: var(--pink); }
+.listen-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.listen-external {
+  color: var(--pink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.listen-audio { display: none; }
+.listen-toggle { min-width: 76px; }
+
 @media (max-width: 980px) {
   .arcade-map-layout {
     grid-template-columns: minmax(0, 1fr);
