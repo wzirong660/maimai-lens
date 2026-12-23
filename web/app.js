@@ -39,10 +39,97 @@
   var state = {
     charts: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
-    pathSimpleSettings: { steps: 5, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
+    pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     analysis: { level: '14' },
     ability: { floor: '' }
   };
+
+
+  var CHAIN_DEFAULT_SETTINGS = { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 };
+  var CHAIN_DEFAULT_SETTINGS_API = { steps: 10, min_level: 0, min_gap: 0.45, max_gap: 1.10 };
+
+  function chainSettingsToApi(settings) {
+    return {
+      steps: Number(settings.steps),
+      min_level: Number(settings.minLevel),
+      min_gap: Number(settings.minGap),
+      max_gap: Number(settings.maxGap)
+    };
+  }
+
+  function chainSettingsFromApi(api) {
+    return {
+      steps: Number(api.steps),
+      minLevel: Number(api.min_level),
+      minGap: Number(api.min_gap),
+      maxGap: Number(api.max_gap)
+    };
+  }
+
+  function chainRecommendedApi() {
+    return {
+      steps: CHAIN_DEFAULT_SETTINGS_API.steps,
+      min_level: CHAIN_DEFAULT_SETTINGS_API.min_level,
+      min_gap: CHAIN_DEFAULT_SETTINGS_API.min_gap,
+      max_gap: CHAIN_DEFAULT_SETTINGS_API.max_gap
+    };
+  }
+
+  function chainSuggestionApi(settings) {
+    var api = chainSettingsToApi(settings);
+    return {
+      steps: api.steps,
+      min_level: 0,
+      min_gap: Math.round(Math.min(api.min_gap, 0.45) * 100) / 100,
+      max_gap: Math.round(Math.max(api.max_gap, 1.10) * 100) / 100
+    };
+  }
+
+  function chainFeedbackHtml(data, options) {
+    options = options || {};
+    var requested = data && data.requested ? data.requested : {};
+    var requestedSteps = Number(requested.steps || 0);
+    var actualSteps = options.actualSteps !== undefined
+      ? Number(options.actualSteps)
+      : Number(data && data.actual && data.actual.steps || 0);
+    var relaxed = data && Array.isArray(data.relaxed) ? data.relaxed : [];
+    var fallback = !!(data && data.fallback);
+    var shortfall = requestedSteps > 0 && actualSteps > 0 && actualSteps < requestedSteps;
+    if (!shortfall && !relaxed.length && !fallback) return '';
+    var reason = String((data && data.reason) || '').trim();
+    if (options.simple) {
+      reason = reason.replace(/相邻步长/g, '每首之间的难度跨度')
+        .replace(/整谱单链/g, '整首练法')
+        .replace(/多链/g, '分段练法');
+    }
+    if (!reason) {
+      reason = shortfall
+        ? '条件太严，只能排到 ' + actualSteps + ' 首（含目标）。'
+        : '已自动调整条件。';
+    }
+    var actions = [];
+    if (shortfall) {
+      actions.push('<button type="button" class="ghost-btn compact" data-chain-action="relax">一键放宽到建议设置重试</button>');
+      actions.push('<button type="button" class="ghost-btn compact" data-chain-action="accept">就按 ' + actualSteps + ' 首练</button>');
+    }
+    actions.push('<button type="button" class="ghost-btn compact" data-chain-action="restore">恢复推荐设置</button>');
+    return '<div class="chain-feedback ' + ((shortfall || fallback) ? 'is-warn' : 'is-info') + '">' +
+      '<p>' + esc(reason) + '</p>' +
+      '<div class="chain-feedback-actions">' + actions.join('') + '</div>' +
+    '</div>';
+  }
+
+  function simpleLengthControlHtml(settings) {
+    var steps = Number(settings.steps) || 0;
+    return '<div class="simple-length-controls" aria-label="练习首数控制">' +
+      '<span class="simple-length-label" id="simpleTargetCount">共 ' + esc(steps) + ' 首（含目标）</span>' +
+      '<button type="button" class="mini-action" data-chain-action="shorter"' +
+        (steps <= 2 ? ' disabled' : '') + '>短一点</button>' +
+      '<button type="button" class="mini-action" data-chain-action="longer"' +
+        (steps >= 14 ? ' disabled' : '') + '>长一点</button>' +
+      '<button type="button" class="mini-action" data-chain-action="restore">恢复推荐设置</button>' +
+    '</div>';
+  }
 
   function esc(value) {
     return String(value === null || value === undefined ? '' : value).replace(
@@ -653,20 +740,21 @@
       '&max_gap=' + encodeURIComponent(settings.maxGap);
   }
 
-  function readPathSettings(prefix, errorEl) {
+  function readPathSettings(prefix, errorEl, quiet) {
     var stepsEl = document.getElementById(prefix + 'Steps');
     var minLevelEl = document.getElementById(prefix + 'MinLevel');
     var minGapEl = document.getElementById(prefix + 'MinGap');
     var maxGapEl = document.getElementById(prefix + 'MaxGap');
     if (!stepsEl || !minLevelEl || !minGapEl || !maxGapEl) return null;
     function fail(message, element) {
+      if (quiet) return null;
       if (errorEl) errorEl.textContent = message;
       if (element && typeof element.focus === 'function') element.focus();
       return null;
     }
     var steps = Number(stepsEl.value);
     if (!Number.isInteger(steps) || steps < 2 || steps > 14) {
-      return fail('一共练几首必须是 2–14 的整数。', stepsEl);
+      return fail('目标首数必须是 2–14 的整数。', stepsEl);
     }
     var minLevel = minLevelEl.value.trim() === '' ? 0 : Number(minLevelEl.value);
     if (!Number.isFinite(minLevel) || minLevel < 0) {
@@ -753,7 +841,7 @@
     return lines.join('\n');
   }
 
-  function simplePathHtml(chart, model) {
+  function simplePathHtml(chart, model, settings) {
     var mainTags = (model.mainTags || []).map(function (tag) {
       return '<span class="simple-chip">' + esc(tag) + '</span>';
     }).join('');
@@ -807,9 +895,11 @@
       '</li>';
     var routeHead = practice.length
       ? '<div class="simple-route-head"><div><h2>先从这 ' + practice.length + ' 首开始</h2>' +
-          '<p>从易到难，最后回到目标。</p></div></div>'
+          '<p>从易到难，最后回到目标。</p></div>' +
+          simpleLengthControlHtml(settings || state.pathSimpleSettings) + '</div>'
       : '<div class="simple-route-head"><div><h2>直接回到目标</h2>' +
-          '<p>先看目标，再决定从哪首开始。</p></div></div>';
+          '<p>先看目标，再决定从哪首开始。</p></div>' +
+          simpleLengthControlHtml(settings || state.pathSimpleSettings) + '</div>';
     var overview = '';
     if (practice.length) {
       var overviewItems = practice.map(function (step) {
@@ -818,8 +908,10 @@
       });
       overviewItems.push('<span class="simple-overview-item is-target"><b>终</b>' +
         esc(model.target.title) + '</span>');
+      var overviewSeparator = practice.length > 5 ? '' :
+        '<span class="simple-overview-arrow" aria-hidden="true">→</span>';
       overview = '<div class="simple-route-overview" aria-label="练习顺序">' +
-        overviewItems.join('<span class="simple-overview-arrow" aria-hidden="true">→</span>') +
+        overviewItems.join(overviewSeparator) +
       '</div>';
     }
     return '<section class="simple-plan">' +
@@ -884,11 +976,10 @@
     }
   }
 
-  function renderSimplePathPlan(chart, model, notice) {
+  function renderSimplePathPlan(chart, model, feedbackHtml, settings) {
     var resultEl = document.getElementById('pathSimpleResult');
     if (!resultEl) return;
-    resultEl.innerHTML = (notice ? '<div class="path-notice">' + esc(notice) + '</div>' : '') +
-      simplePathHtml(chart, model);
+    resultEl.innerHTML = (feedbackHtml || '') + simplePathHtml(chart, model, settings);
     bindSimplePathActions(chart, model);
   }
 
@@ -913,11 +1004,11 @@
             '<form class="advanced-form" id="simplePathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">换个练法</h3>' +
-                '<p class="form-hint">日常直接用上面的推荐；想自己定一共练几首、从什么难度开始，在这里改。</p>' +
+                '<p class="form-hint">日常直接用上面的推荐；想自己定目标首数、从什么难度开始，在这里改。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
-                  '<span class="field-label">一共练几首（含目标）</span>' +
+                  '<span class="field-label">目标首数（含目标）</span>' +
                   '<input id="simplePathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sSimple.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -933,17 +1024,18 @@
                   '<input id="simplePathMaxGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sSimple.maxGap) + '">' +
                 '</label>' +
               '</div>' +
+              '<div class="chain-feasibility" id="simplePathFeasibility" role="status"></div>' +
               '<div class="form-error" id="simplePathError" role="alert"></div>' +
               '<button class="primary-btn compact" id="generateSimple" type="submit">更新推荐练法</button>' +
             '</form>' +
             '<form class="advanced-form" id="fullPathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">完整多链</h3>' +
-                '<p class="form-hint">保留原来的 5 条难点段，默认每条 10 首（含目标）；技术树图和原始数据也在这里。</p>' +
+                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；技术树图和原始数据也在这里。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
-                  '<span class="field-label">一共练几首（含目标）</span>' +
+                  '<span class="field-label">目标首数（含目标）</span>' +
                   '<input id="pathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sFull.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -959,6 +1051,7 @@
                   '<input id="pathMaxGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sFull.maxGap) + '">' +
                 '</label>' +
               '</div>' +
+              '<div class="chain-feasibility" id="pathFeasibility" role="status"></div>' +
               '<div class="form-error" id="pathError" role="alert"></div>' +
               '<button class="ghost-btn" id="generatePath" type="submit">查看全部难点链 / 高级分析</button>' +
             '</form>' +
@@ -978,8 +1071,194 @@
     var fullButton = document.getElementById('generatePath');
     var advancedSection = document.getElementById('pathAdvancedSection');
     var advancedResultEl = document.getElementById('pathResult');
+    var advancedDetails = document.getElementById('pathAdvancedOptions');
+    var simpleFeasibilityEl = document.getElementById('simplePathFeasibility');
+    var fullFeasibilityEl = document.getElementById('pathFeasibility');
     var simpleToken = 0;
     var fullToken = 0;
+    var lastSimpleData = null;
+    var lastFullData = null;
+
+    function syncPathForm(prefix, settings) {
+      var pairs = [['Steps', 'steps'], ['MinLevel', 'minLevel'], ['MinGap', 'minGap'], ['MaxGap', 'maxGap']];
+      pairs.forEach(function (pair) {
+        var el = document.getElementById(prefix + pair[0]);
+        if (el) el.value = settings[pair[1]];
+      });
+      if (prefix === 'simplePath') {
+        scheduleFeasibility('simplePath', simpleFeasibilityEl);
+      } else if (prefix === 'path') {
+        scheduleFeasibility('path', fullFeasibilityEl);
+      }
+    }
+
+    function applySimpleApiSettings(api) {
+      state.pathSimpleSettings = chainSettingsFromApi(api);
+      syncPathForm('simplePath', state.pathSimpleSettings);
+    }
+
+    function applyFullApiSettings(api) {
+      state.pathSettings = chainSettingsFromApi(api);
+      syncPathForm('path', state.pathSettings);
+    }
+
+    function recommendedFor(data) {
+      return data && data.recommended ? data.recommended : chainRecommendedApi();
+    }
+
+    function suggestedFor(data, mode) {
+      if (data && data.suggested) return data.suggested;
+      return chainSuggestionApi(mode === 'simple' ? state.pathSimpleSettings : state.pathSettings);
+    }
+
+    function updateSimpleLengthLabel(steps) {
+      var label = document.getElementById('simpleTargetCount');
+      if (label) label.textContent = '共 ' + steps + ' 首（含目标）';
+      var shorter = document.querySelector('#pathSimpleResult [data-chain-action="shorter"]');
+      var longer = document.querySelector('#pathSimpleResult [data-chain-action="longer"]');
+      if (shorter) shorter.disabled = steps <= 2;
+      if (longer) longer.disabled = steps >= 14;
+    }
+
+    function removeFeedback(container) {
+      if (!container) return;
+      Array.prototype.forEach.call(container.querySelectorAll('.chain-feedback'), function (node) {
+        node.remove();
+      });
+    }
+
+    function acceptShortfall(mode) {
+      var data = mode === 'simple' ? lastSimpleData : lastFullData;
+      var actual = data && data.actual ? Number(data.actual.steps) : 0;
+      if (!actual) return;
+      if (mode === 'simple') {
+        state.pathSimpleSettings.steps = actual;
+        syncPathForm('simplePath', state.pathSimpleSettings);
+        updateSimpleLengthLabel(actual);
+        removeFeedback(simpleResultEl);
+      } else {
+        state.pathSettings.steps = actual;
+        syncPathForm('path', state.pathSettings);
+        removeFeedback(advancedResultEl);
+      }
+      showToast('已按 ' + actual + ' 首练');
+    }
+
+    function handleSimpleAction(action) {
+      if (!action) return;
+      if (action === 'shorter' || action === 'longer') {
+        var current = Number(state.pathSimpleSettings.steps) || 10;
+        var next = Math.max(2, Math.min(14, current + (action === 'longer' ? 1 : -1)));
+        if (next === current) return;
+        state.pathSimpleSettings.steps = next;
+        syncPathForm('simplePath', state.pathSimpleSettings);
+        generateSimple(false);
+        return;
+      }
+      if (action === 'restore' || action === 'relax') {
+        var api = action === 'restore'
+          ? recommendedFor(lastSimpleData)
+          : suggestedFor(lastSimpleData, 'simple');
+        applySimpleApiSettings(api);
+        generateSimple(false);
+        return;
+      }
+      if (action === 'accept') acceptShortfall('simple');
+    }
+
+    function handleFullAction(action) {
+      if (!action) return;
+      if (action === 'restore' || action === 'relax') {
+        var api = action === 'restore'
+          ? recommendedFor(lastFullData)
+          : suggestedFor(lastFullData, 'full');
+        applyFullApiSettings(api);
+        generateFull();
+        return;
+      }
+      if (action === 'accept') acceptShortfall('full');
+    }
+
+    var probeTimers = { simplePath: 0, path: 0 };
+    var probeSeq = { simplePath: 0, path: 0 };
+
+    function feasibilitySuggestion(requested, suggested) {
+      if (!suggested) return '';
+      var bits = [];
+      if (Math.abs(Number(suggested.min_level) - Number(requested.min_level)) > 0.001) {
+        bits.push('起点 ' + fmtFixed(suggested.min_level, 1));
+      }
+      if (Math.abs(Number(suggested.min_gap) - Number(requested.min_gap)) > 0.001 ||
+          Math.abs(Number(suggested.max_gap) - Number(requested.max_gap)) > 0.001) {
+        bits.push('每首难度升幅 ' + fmtFixed(suggested.min_gap, 2) + '–' + fmtFixed(suggested.max_gap, 2));
+      }
+      if (Number(suggested.steps) !== Number(requested.steps)) {
+        bits.push('目标 ' + suggested.steps + ' 首');
+      }
+      return bits.length ? ' 建议：' + bits.join('、') + '。' : '';
+    }
+
+    function checkFeasibility(prefix, hintEl) {
+      if (!hintEl) return;
+      var settings = readPathSettings(prefix, null, true);
+      if (!settings) {
+        hintEl.className = 'chain-feasibility';
+        hintEl.textContent = '先填好合法的目标首数、起点和难度升幅，再检查当前条件。';
+        return;
+      }
+      var seq = ++probeSeq[prefix];
+      hintEl.className = 'chain-feasibility is-checking';
+      hintEl.textContent = '正在检查当前条件…';
+      fetchJsonApi(pathChainUrl(chart, settings) + '&probe=1').then(function (result) {
+        if (seq !== probeSeq[prefix] || !pageAlive(hintEl)) return;
+        var data = result.data;
+        if (!result.response.ok || !data || data.ok !== true) {
+          throw new Error('probe failed');
+        }
+        var feasibility = data.feasibility || {};
+        var feasible = feasibility.feasible === true;
+        var actual = data.actual;
+        var requested = data.requested || chainSettingsToApi(settings);
+        var short = feasible && actual && Number(actual.steps) < Number(requested.steps);
+        hintEl.className = 'chain-feasibility ' + (feasible && !short ? 'is-ok' : 'is-warn');
+        hintEl.textContent = (data.reason || feasibility.reason || '当前条件无法预检。') +
+          feasibilitySuggestion(requested, data.suggested || chainSuggestionApi(settings));
+      }).catch(function () {
+        if (seq !== probeSeq[prefix] || !pageAlive(hintEl)) return;
+        hintEl.className = 'chain-feasibility is-warn';
+        hintEl.textContent = '暂时无法预检当前条件；生成时会再尝试放宽。';
+      });
+    }
+
+    function scheduleFeasibility(prefix, hintEl) {
+      if (!advancedDetails || !advancedDetails.open) return;
+      if (probeTimers[prefix]) clearTimeout(probeTimers[prefix]);
+      probeTimers[prefix] = setTimeout(function () {
+        checkFeasibility(prefix, hintEl);
+      }, 300);
+    }
+
+    function chainActionFromEvent(event) {
+      var el = event.target && event.target.closest
+        ? event.target.closest('[data-chain-action]') : null;
+      return el ? el.getAttribute('data-chain-action') : null;
+    }
+
+    function localFallbackData(settings, actualSteps, message) {
+      var requested = chainSettingsToApi(settings);
+      var short = actualSteps < requested.steps;
+      return {
+        requested: requested,
+        actual: { steps: actualSteps },
+        relaxed: short ? [{ field: 'steps', from: requested.steps, to: actualSteps }] : [],
+        reason: message + (short
+          ? '条件太严，只能排到 ' + actualSteps + ' 首（含目标）。'
+          : ''),
+        fallback: 'whole_path',
+        suggested: chainSuggestionApi(settings),
+        recommended: chainRecommendedApi()
+      };
+    }
 
     function publishSimpleFallback(token, settings, isAuto) {
       if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
@@ -988,14 +1267,24 @@
         if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
         var chain = fallbackSimpleChain(chart, settings, fallback);
         var model = simplePathModelFor(chart, chain);
-        renderSimplePathPlan(chart, model, '本地多链服务暂时不可用，已用备用方式给你一条练法。');
+        var feedback = localFallbackData(settings, model.practice.length + 1,
+          '本地分段练法服务暂时不可用，已用备用方式给你一条整首练法。');
+        lastSimpleData = feedback;
+        renderSimplePathPlan(chart, model,
+          chainFeedbackHtml(feedback, { simple: true, actualSteps: model.practice.length + 1 }), settings);
         if (!isAuto) simpleResultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (err) {
         if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
+        lastSimpleData = null;
         simpleResultEl.innerHTML = '<div class="simple-empty">' +
           '<p class="eyebrow">推荐练法</p>' +
           '<h2>暂时没找到合适的练法</h2>' +
-          '<p>可以打开下面的高级选项，换几首或换个起点再试。</p>' +
+          '<p>可以放宽条件、换一个目标，或用推荐设置重试。</p>' +
+          '<div class="chain-empty-actions">' +
+            '<button type="button" class="ghost-btn compact" data-chain-action="relax">放宽条件</button>' +
+            '<button type="button" class="primary-btn compact" data-chain-action="restore">用推荐设置重试</button>' +
+            '<a class="ghost-btn compact" href="#/charts">换一个目标</a>' +
+          '</div>' +
         '</div>';
       }
     }
@@ -1003,6 +1292,7 @@
     function generateSimple(isAuto) {
       var settings = state.pathSimpleSettings;
       var token = ++simpleToken;
+      lastSimpleData = null;
       if (simpleButton) {
         simpleButton.disabled = true;
         simpleButton.textContent = '正在找…';
@@ -1024,7 +1314,11 @@
             publishSimpleFallback(token, settings, isAuto);
           } else {
             var model = simplePathModelFor(chart, chain);
-            renderSimplePathPlan(chart, model);
+            var possible = Number(chain.path && chain.path.length) ||
+              (model.practice.length + 1);
+            lastSimpleData = data;
+            renderSimplePathPlan(chart, model,
+              chainFeedbackHtml(data, { simple: true, actualSteps: possible }), settings);
             if (!isAuto) simpleResultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
           return;
@@ -1045,16 +1339,24 @@
       try {
         var fallback = engine.findPath(chart, charts, settings);
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
+        var actualSteps = fallback.path.length;
+        var feedback = localFallbackData(settings, actualSteps,
+          '完整分段练法服务暂时不可用，已用备用整谱练法。');
+        lastFullData = feedback;
         renderPathResult(chart, fallback, settings);
-        var note = document.createElement('div');
-        note.className = 'path-notice';
-        note.textContent = '完整多链服务暂时不可用，下面显示一条备用练法。';
-        advancedResultEl.insertBefore(note, advancedResultEl.firstChild);
+        advancedResultEl.insertAdjacentHTML('afterbegin',
+          chainFeedbackHtml(feedback, { actualSteps: actualSteps }));
       } catch (err) {
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
+        lastFullData = null;
         advancedResultEl.innerHTML = '<div class="simple-empty">' +
           '<h2>暂时没法打开全部难点链</h2>' +
-          '<p>可以换个难度起点，或少练几首再试。</p>' +
+          '<p>可以放宽条件、换一个目标，或用推荐设置重试。</p>' +
+          '<div class="chain-empty-actions">' +
+            '<button type="button" class="ghost-btn compact" data-chain-action="relax">放宽条件</button>' +
+            '<button type="button" class="primary-btn compact" data-chain-action="restore">用推荐设置重试</button>' +
+            '<a class="ghost-btn compact" href="#/charts">换一个目标</a>' +
+          '</div>' +
         '</div>';
       }
     }
@@ -1063,6 +1365,7 @@
       if (!advancedSection || !advancedResultEl) return;
       var settings = state.pathSettings;
       var token = ++fullToken;
+      lastFullData = null;
       advancedSection.hidden = false;
       advancedResultEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在整理全部难点链…</div>';
       if (fullButton) {
@@ -1074,6 +1377,7 @@
         var response = result.response;
         var data = result.data;
         if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {
+          lastFullData = data;
           renderMultiChainResult(chart, data, settings);
         } else {
           fullFallback(token, settings);
@@ -1107,6 +1411,35 @@
         if (!settings) return;
         state.pathSettings = settings;
         generateFull();
+      });
+    }
+
+    if (simpleResultEl) {
+      simpleResultEl.addEventListener('click', function (event) {
+        handleSimpleAction(chainActionFromEvent(event));
+      });
+    }
+    if (advancedResultEl) {
+      advancedResultEl.addEventListener('click', function (event) {
+        handleFullAction(chainActionFromEvent(event));
+      });
+    }
+    if (simpleForm) {
+      simpleForm.addEventListener('input', function () {
+        scheduleFeasibility('simplePath', simpleFeasibilityEl);
+      });
+    }
+    if (fullForm) {
+      fullForm.addEventListener('input', function () {
+        scheduleFeasibility('path', fullFeasibilityEl);
+      });
+    }
+    if (advancedDetails) {
+      advancedDetails.addEventListener('toggle', function () {
+        if (advancedDetails.open) {
+          scheduleFeasibility('simplePath', simpleFeasibilityEl);
+          scheduleFeasibility('path', fullFeasibilityEl);
+        }
       });
     }
 
@@ -1170,7 +1503,7 @@
     }).join('');
 
     var requestedNote = result.steps !== settings.steps
-      ? '（请求 ' + settings.steps + ' 步，实际 ' + result.steps + ' 步）'
+      ? '（目标 ' + settings.steps + ' 首，实际 ' + result.steps + ' 首）'
       : '';
 
     var resultEl = document.getElementById('pathResult');
@@ -1178,7 +1511,7 @@
       '<div class="result-head">' +
         '<div>' +
           '<h2 class="section-title">训练链路</h2>' +
-          '<p class="result-summary">' + result.path.length + ' 步' + requestedNote +
+          '<p class="result-summary">' + result.path.length + ' 首' + requestedNote +
             ' · ' + esc(result.tierLabel) +
             ' · 平均相似度 ' + fmtFixed(result.averageSimilarity, 3) +
             ' · 步长 ' + fmtFixed(result.minGap, 2) + '–' + fmtFixed(result.maxGap, 2) +
@@ -1199,7 +1532,7 @@
           '<tbody>' + rows + '</tbody>' +
         '</table>' +
       '</div>' +
-      '<h2 class="section-title step-list-title">每一步练什么</h2>' +
+      '<h2 class="section-title step-list-title">每首练什么</h2>' +
       '<div class="step-cards">' + stepCards + '</div>';
 
     var text = buildPathText(target, result, settings);
@@ -1277,6 +1610,7 @@
     var chains = Array.isArray(data.chains) ? data.chains : [];
     var resultEl = document.getElementById('pathResult');
     if (!resultEl || !chains.length) return;
+    var isFallback = data.fallback === 'whole_path';
     var cards = chains.map(function (chain, ci) {
       var path = Array.isArray(chain.path) ? chain.path : [];
       var rows = path.map(function (step, i) {
@@ -1288,22 +1622,24 @@
       var rep = chain.representative || {};
       var actualSteps = Number(chain.steps || path.length);
       var requestedSteps = Number(chain.requested_steps || actualSteps);
-      var stepLabel = actualSteps + ' 首（含目标）' +
-        (requestedSteps && requestedSteps !== actualSteps ? ' · 设置 ' + requestedSteps + ' 首' : '');
+      var stepLabel = requestedSteps && requestedSteps !== actualSteps
+        ? '只能排到 ' + actualSteps + ' 首（含目标）'
+        : actualSteps + ' 首（含目标）';
       var advanced = [];
-      if (rep.nps !== undefined) advanced.push('NPS ' + fmtFixed(rep.nps, 2));
-      if (rep.peak !== undefined) advanced.push('2 秒峰值 ' + esc(rep.peak));
-      advanced.push('代表段 ' + fmtSegRange(rep.t0, rep.t1));
+      if (rep && rep.nps !== undefined) advanced.push('NPS ' + fmtFixed(rep.nps, 2));
+      if (rep && rep.peak !== undefined) advanced.push('2 秒峰值 ' + esc(rep.peak));
+      if (rep && rep.t0 !== undefined) advanced.push('代表段 ' + fmtSegRange(rep.t0, rep.t1));
       return '<article class="chain-card">' +
         '<header class="chain-head">' +
           '<div class="chain-head-main">' +
-            '<p class="eyebrow">难点段 ' + (ci + 1) + ' / ' + chains.length + '</p>' +
-            '<h2 class="chain-title">' + esc(chain.label || '主要难点') + '</h2>' +
-            '<details class="advanced-data chain-advanced-data">' +
-              '<summary>高级数据</summary>' +
-              '<p class="chain-meta">' + advanced.join(' · ') + '</p>' +
-              '<p class="chain-meta chain-ranges">对应的目标段落：' + esc(ranges || '—') + '</p>' +
-            '</details>' +
+            '<p class="eyebrow">' + (isFallback ? '整谱单链' : '难点段 ' + (ci + 1) + ' / ' + chains.length) + '</p>' +
+            '<h2 class="chain-title">' + esc(chain.label || (isFallback ? '整谱单链' : '主要难点')) + '</h2>' +
+            (isFallback ? '' :
+              '<details class="advanced-data chain-advanced-data">' +
+                '<summary>高级数据</summary>' +
+                '<p class="chain-meta">' + advanced.join(' · ') + '</p>' +
+                '<p class="chain-meta chain-ranges">对应的目标段落：' + esc(ranges || '—') + '</p>' +
+              '</details>') +
           '</div>' +
           '<div class="chain-stats">' +
             '<span class="chain-badge">' + esc(stepLabel) + '</span>' +
@@ -1322,22 +1658,33 @@
       '</article>';
     }).join('');
     var skipped = Array.isArray(data.skipped) ? data.skipped.length : 0;
-    var requested = Number(data.settings && data.settings.steps);
-    var mismatch = chains.some(function (chain) {
-      return Number(chain.requested_steps) !== Number(chain.steps);
-    });
-    var summary = '共 ' + chains.length + ' 条难点段练习顺序 · 每条都从易到难，最后回到目标。' +
-      (mismatch ? ' · 部分实际首数与设置不同' : '') +
-      (skipped ? ' · ' + skipped + ' 条没有找到可行顺序' : '');
-    resultEl.innerHTML =
+    var requested = Number(data.requested && data.requested.steps || data.settings && data.settings.steps);
+    var summary = isFallback
+      ? '多链条件无法满足，已退回整谱单链；仍然从易到难，最后回到目标。'
+      : '共 ' + chains.length + ' 条难点段练习顺序 · 每条都从易到难，最后回到目标。' +
+        (skipped ? ' · ' + skipped + ' 条没有找到可行顺序' : '');
+    var feedback = chainFeedbackHtml(data);
+    var treeActions = isFallback ? '' :
+      '<button type="button" class="ghost-btn" id="chainTreeBtn">技术树图</button>';
+    var posterCta = isFallback ? '' :
+      '<div class="chain-poster-cta">' +
+        '<div class="chain-poster-copy">' +
+          '<p class="eyebrow">高级版</p>' +
+          '<h3>技术型多分支树图</h3>' +
+          '<p>保留全部难点段，节点大小按匹配程度绘制；日常分享请用页面顶部的简单练习分享图。</p>' +
+        '</div>' +
+        '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成技术树图 →</button>' +
+      '</div>';
+    resultEl.innerHTML = feedback +
       '<div class="result-head">' +
         '<div>' +
-          '<p class="eyebrow">高级分析</p>' +
-          '<h2 class="section-title">全部难点链</h2>' +
+          '<p class="eyebrow">' + (isFallback ? '回退练法' : '高级分析') + '</p>' +
+          '<h2 class="section-title">' + (isFallback ? '整谱单链' : '全部难点链') + '</h2>' +
           '<p class="result-summary">' + summary + '</p>' +
         '</div>' +
         '<div class="result-actions">' +
-          '<button type="button" class="ghost-btn" id="chainTreeBtn">技术树图</button>' +
+          '<button type="button" class="ghost-btn" data-chain-action="restore">恢复推荐设置</button>' +
+          treeActions +
           '<button type="button" class="ghost-btn" id="copyChainsBtn">复制全部练法</button>' +
           '<button type="button" class="ghost-btn" id="downloadChainsBtn">导出 .md</button>' +
           '<button type="button" class="ghost-btn" id="downloadRawBtn">下载原始数据</button>' +
@@ -1348,16 +1695,8 @@
         '<summary>高级数据与算法说明</summary>' +
         '<p class="table-hint">匹配程度来自目标难点段与候选谱各段中最佳一段的局部比较；不是整首歌的相似程度。表格中的“练的是哪一段”就是候选谱里被选中的那一小段。</p>' +
         '<p class="path-method-note">每条顺序只约束定数递增和相邻难度升幅，不因整首谱的 NPS 更低而排除局部相似段；所以一首难谱可以拆成多条不同难点段的练习顺序。' +
-        (requested ? ' 本次设置：' + requested + ' 首。' : '') + '</p>' +
-      '</details>' +
-      '<div class="chain-poster-cta">' +
-        '<div class="chain-poster-copy">' +
-          '<p class="eyebrow">高级版</p>' +
-          '<h3>技术型 5 分支树图</h3>' +
-          '<p>保留 5 条分支，节点大小按匹配程度绘制；日常分享请用页面顶部的简单练习分享图。</p>' +
-        '</div>' +
-        '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成技术树图 →</button>' +
-      '</div>';
+        (requested ? ' 本次目标：' + requested + ' 首（含目标）。' : '') + '</p>' +
+      '</details>' + posterCta;
 
     var text = buildMultiChainText(target, data, settings);
     var copyBtn = document.getElementById('copyChainsBtn');
@@ -1604,7 +1943,7 @@
     });
     lines.push('## 4. 说明');
     lines.push('');
-    lines.push('- 步数：请求 ' + settings.steps + ' 步，实际 ' + result.steps + ' 步（含目标）。');
+    lines.push('- 目标首数：' + settings.steps + ' 首，实际 ' + result.steps + ' 首（含目标）。');
     lines.push('- 最低定数：' + settings.minLevel + '。');
     lines.push('- 数据来源：analysis/features.jsonl；谱面与音乐版权归 SEGA 所有，本工具仅供个人学习。');
     lines.push('');
@@ -1637,7 +1976,7 @@
         (rep.nps !== undefined ? '，NPS ' + fmtFixed(rep.nps, 2) : '') +
         (rep.peak !== undefined ? '，2s 峰值 ' + rep.peak : ''));
       lines.push('- 同配置目标段：' + (ranges || '—'));
-      lines.push('- 实际步数：' + (chain.steps || path.length) + '（含目标）；配置均值：' +
+      lines.push('- 实际首数：' + (chain.steps || path.length) + '（含目标）；配置匹配程度：' +
         fmtFixed(chain.average_similarity, 3));
       lines.push('');
       lines.push('| # | 曲名 | 难度 / 定数 | 与上一步 Δ定数 | 与目标 Δ定数 | 配置相似度 | 匹配段 |');
@@ -1661,7 +2000,7 @@
     lines.push('- 相似度：目标配置段与候选谱 8 个等分段中最佳一段的 fine-tag 加权余弦；' +
       '它不是整谱相似度。');
     lines.push('- 每条链只约束定数递增和相邻 gap，不因候选谱整谱 BPM / NPS 更低而剔除局部相似段。');
-    lines.push('- 生成参数：步数 ' + (settings && settings.steps) + '，最低定数 ' +
+    lines.push('- 生成参数：目标首数 ' + (settings && settings.steps) + '，最低定数 ' +
       (settings && settings.minLevel) + '，gap ' + (settings && settings.minGap) + '–' +
       (settings && settings.maxGap) + '。');
     lines.push('- 数据来源：本地 features 与分段索引；谱面与音乐版权归 SEGA 所有，仅供个人学习。');

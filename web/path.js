@@ -341,7 +341,7 @@
       options = options || {};
       var steps = options.steps === undefined ? 10 : Number(options.steps);
       if (!Number.isInteger(steps) || steps < 2 || steps > 14) {
-        throw new Error('步数必须是 2–14 的整数');
+        throw new Error('目标首数必须是 2–14 的整数');
       }
       var minLevel = options.minLevel === undefined ? 0 : Number(options.minLevel);
       if (!Number.isFinite(minLevel)) minLevel = 0;

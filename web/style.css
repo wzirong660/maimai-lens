@@ -3775,3 +3775,127 @@ body.image-preview-open {
   color: #c9b9dc;
   font-size: 12px;
 }
+
+/* Chain feedback, simple count controls, and live feasibility hints. */
+.ghost-btn.compact {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.simple-length-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.simple-length-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.mini-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass-soft);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mini-action:active {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.mini-action:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.chain-feedback {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(224, 154, 43, 0.34);
+  border-radius: 14px;
+  background: rgba(255, 248, 229, 0.9);
+  color: #6f5100;
+  line-height: 1.65;
+}
+
+.chain-feedback.is-info {
+  border-color: rgba(124, 88, 196, 0.25);
+  background: rgba(247, 243, 255, 0.92);
+  color: #5d487f;
+}
+
+.chain-feedback.is-warn {
+  border-color: rgba(224, 154, 43, 0.38);
+  background: rgba(255, 247, 226, 0.94);
+  color: #6f5100;
+}
+
+.chain-feedback p {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chain-feedback-actions,
+.chain-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.chain-feasibility {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.chain-feasibility:empty {
+  display: none;
+}
+
+.chain-feasibility.is-checking {
+  color: var(--muted);
+  background: var(--glass-soft);
+}
+
+.chain-feasibility.is-ok {
+  border-color: rgba(34, 145, 103, 0.25);
+  background: rgba(232, 248, 240, 0.75);
+  color: #236b4f;
+}
+
+.chain-feasibility.is-warn {
+  border-color: rgba(224, 154, 43, 0.3);
+  background: rgba(255, 248, 229, 0.82);
+  color: #765500;
+}
+
+@media (max-width: 560px) {
+  .simple-length-controls {
+    justify-content: flex-start;
+  }
+
+  .chain-feedback {
+    padding: 11px 12px;
+  }
+}

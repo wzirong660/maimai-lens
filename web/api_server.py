@@ -565,25 +565,325 @@ def _segment_index():
     return _CACHE["segment_index"]
 
 
-def _api_chains(qs):
-    from maimai_lens import multichain
-    rows = _rows()
-    target, _ = _api_target_lookup(qs)
+CHAIN_RECOMMENDED = {
+    "steps": 10,
+    "min_level": 0.0,
+    "min_gap": 0.45,
+    "max_gap": 1.10,
+}
+
+
+def _chain_settings(steps, min_level, min_gap, max_gap):
+    return {
+        "steps": int(steps),
+        "min_level": float(min_level),
+        "min_gap": float(min_gap),
+        "max_gap": float(max_gap),
+    }
+
+
+def _chain_parse_settings(qs):
     try:
         steps = int(_qs(qs, "steps", 10))
         min_level = float(_qs(qs, "min_level", 0.0) or 0.0)
         min_gap = float(_qs(qs, "min_gap", 0.45) or 0.45)
         max_gap = float(_qs(qs, "max_gap", 1.10) or 1.10)
     except (TypeError, ValueError):
-        raise ValueError("步数 / 最低定数 / gap 参数格式不正确")
+        raise ValueError("首数 / 起点定数 / 相邻步长参数格式不正确")
     if steps < 2 or steps > 14:
-        raise ValueError("步数必须在 2–14 之间")
+        raise ValueError("目标首数必须在 2–14 之间")
     if min_level < 0 or min_gap <= 0 or max_gap < min_gap:
-        raise ValueError("最低定数或 gap 参数不合法")
-    return multichain.build_multichain(
-        rows, target, _segment_index(),
-        steps=steps, min_level=min_level, min_gap=min_gap, max_gap=max_gap,
-    )
+        raise ValueError("起点定数或相邻步长参数不合法")
+    return _chain_settings(steps, min_level, min_gap, max_gap)
+
+
+def _chain_actual(result, requested):
+    """Describe what the returned chains actually contain."""
+    chains = result.get("chains") or []
+    lengths = []
+    starts = []
+    min_gaps = []
+    max_gaps = []
+    for chain in chains:
+        path = chain.get("path") or []
+        lengths.append(int(chain.get("steps") or len(path)))
+        levels = [float(step["level_num"]) for step in path
+                  if step.get("level_num") is not None]
+        if levels:
+            starts.append(min(levels))
+        if chain.get("min_gap") is not None:
+            min_gaps.append(float(chain["min_gap"]))
+        if chain.get("max_gap") is not None:
+            max_gaps.append(float(chain["max_gap"]))
+    actual = {
+        "steps": min(lengths) if lengths else 0,
+        "max_steps": max(lengths) if lengths else 0,
+        "chain_steps": lengths,
+        "min_level": round(min(starts), 2) if starts else round(requested["min_level"], 2),
+        "min_gap": round(min(min_gaps), 2) if min_gaps else round(requested["min_gap"], 2),
+        "max_gap": round(max(max_gaps), 2) if max_gaps else round(requested["max_gap"], 2),
+    }
+    return actual
+
+
+def _chain_relaxed(requested, actual):
+    out = []
+    if actual["steps"] < requested["steps"]:
+        out.append({"field": "steps", "from": requested["steps"], "to": actual["steps"]})
+    if actual["min_level"] + 0.005 < requested["min_level"]:
+        out.append({"field": "min_level", "from": round(requested["min_level"], 2),
+                    "to": round(actual["min_level"], 2)})
+    if actual["min_gap"] + 0.005 < requested["min_gap"]:
+        out.append({"field": "min_gap", "from": round(requested["min_gap"], 2),
+                    "to": round(actual["min_gap"], 2)})
+    if actual["max_gap"] > requested["max_gap"] + 0.005:
+        out.append({"field": "max_gap", "from": round(requested["max_gap"], 2),
+                    "to": round(actual["max_gap"], 2)})
+    return out
+
+
+def _chain_reason(requested, actual, relaxed, fallback=False):
+    """A readable summary of why the result differs from the request."""
+    fields = {item["field"]: item for item in relaxed}
+    parts = []
+    if "steps" in fields:
+        parts.append("条件太严，只能排到 %d 首（含目标）" % actual["steps"])
+    if "min_level" in fields:
+        parts.append("%.1f 以上可选的歌太少，已从 %.1f 起排了 %d 首" % (
+            requested["min_level"], actual["min_level"], actual["steps"]))
+    if "min_gap" in fields or "max_gap" in fields:
+        parts.append("相邻步长由 %.2f–%.2f 放宽到 %.2f–%.2f" % (
+            requested["min_gap"], requested["max_gap"],
+            actual["min_gap"], actual["max_gap"]))
+    if fallback:
+        parts.append("多链条件无法满足，已退回整谱单链")
+    if not parts:
+        parts.append("已按当前条件排满 %d 首（含目标）" % actual["steps"])
+    return "；".join(parts) + "。"
+
+
+def _chain_suggested(requested):
+    # Suggested relaxation keeps the requested length but lowers the entry
+    # floor and widens at least to the normal defaults.
+    return {
+        "steps": int(requested["steps"]),
+        "min_level": 0.0,
+        "min_gap": round(min(float(requested["min_gap"]), 0.45), 2),
+        "max_gap": round(max(float(requested["max_gap"]), 1.10), 2),
+    }
+
+
+def _chain_decorate(result, requested, fallback=None):
+    data = dict(result)
+    actual = _chain_actual(data, requested)
+    relaxed = _chain_relaxed(requested, actual)
+    data["requested"] = dict(requested)
+    data["actual"] = actual
+    data["relaxed"] = relaxed
+    data["reason"] = _chain_reason(requested, actual, relaxed, fallback=bool(fallback))
+    data["suggested"] = _chain_suggested(requested)
+    data["recommended"] = dict(CHAIN_RECOMMENDED)
+    data["fallback"] = fallback or None
+    return data
+
+
+def _chain_target_brief(target):
+    return {
+        "chart_id": target.get("chart_id"),
+        "title": target.get("title"),
+        "difficulty_name": target.get("difficulty_name"),
+        "level": target.get("level"),
+        "level_num": target.get("level_num"),
+        "duration": target.get("duration"),
+    }
+
+
+def _try_multichain(rows, target, index, settings):
+    from maimai_lens import multichain
+    try:
+        return multichain.build_multichain(
+            rows, target, index,
+            steps=settings["steps"], min_level=settings["min_level"],
+            min_gap=settings["min_gap"], max_gap=settings["max_gap"],
+        ), None
+    except (ValueError, multichain.SegmentsUnavailable) as exc:
+        return None, exc
+
+
+def _fallback_single_chain(rows, target, settings):
+    """Last-resort whole-chart ladder, used only when config chains fail."""
+    from maimai_lens import chain as chain_mod
+    try:
+        path, tier, average = chain_mod.find_path(
+            target, rows, settings["steps"],
+            min_level=settings["min_level"],
+            min_gap=settings["min_gap"], max_gap=settings["max_gap"],
+        )
+    except SystemExit:
+        return None
+
+    by_chart = {str(row.get("chart_id")): pos for pos, row in enumerate(rows)}
+    target_id = str(target.get("chart_id"))
+    target_pos = by_chart.get(target_id)
+    steps_out = []
+    for row in path:
+        chart_id = str(row.get("chart_id"))
+        is_target = chart_id == target_id
+        step = {
+            "index": by_chart.get(chart_id),
+            "chart_id": row.get("chart_id"),
+            "song_id": row.get("song_id"),
+            "title": row.get("title"),
+            "difficulty_name": row.get("difficulty_name"),
+            "level": row.get("level"),
+            "level_num": float(row.get("level_num") or 0.0),
+            "coarse_class": row.get("coarse_class"),
+            "is_target": is_target,
+            "similarity": 1.0 if is_target else round(float(row.get("_sim") or 0.0), 4),
+            "_sim": 1.0 if is_target else float(row.get("_sim") or 0.0),
+        }
+        steps_out.append(step)
+
+    levels = [step["level_num"] for step in steps_out]
+    gaps = [levels[i] - levels[i - 1] for i in range(1, len(levels))]
+    actual_min_gap = min(gaps) if gaps else settings["min_gap"]
+    actual_max_gap = max(gaps) if gaps else settings["max_gap"]
+    chain = {
+        "label": "整谱单链",
+        "tags": [],
+        "segments": [],
+        "representative": {},
+        "steps": len(steps_out),
+        "requested_steps": settings["steps"],
+        "min_gap": round(actual_min_gap, 2),
+        "max_gap": round(actual_max_gap, 2),
+        "average_similarity": round(float(average), 4),
+        "path": steps_out,
+        "tier": tier,
+    }
+    return {
+        "ok": True,
+        "target": {
+            "chart_id": target.get("chart_id"),
+            "title": target.get("title"),
+            "difficulty_name": target.get("difficulty_name"),
+            "level": target.get("level"),
+            "level_num": float(target.get("level_num") or 0.0),
+            "duration": float(target.get("duration") or 0.0),
+            "index": target_pos,
+        },
+        "segment_count": 0,
+        "chain_count": 1,
+        "chains": [chain],
+        "skipped": [],
+        "settings": dict(settings),
+        "tier_label": tier,
+    }
+
+
+def _relax_and_build(rows, target, index, base):
+    """Lower the floor, widen gaps, reduce the target-count, then fall back."""
+    attempts = []
+    lowered = dict(base)
+    lowered["min_level"] = 0.0
+    if base["min_level"] > 0:
+        attempts.append(lowered)
+    widened = dict(lowered)
+    widened["min_gap"] = round(min(float(base["min_gap"]), 0.45), 2)
+    widened["max_gap"] = round(max(float(base["max_gap"]), 1.10), 2)
+    if widened != lowered and widened not in attempts:
+        attempts.append(widened)
+
+    best = None
+    best_steps = -1
+    for candidate in attempts:
+        result, _ = _try_multichain(rows, target, index, candidate)
+        if not result:
+            continue
+        actual = _chain_actual(result, base)
+        if actual["steps"] >= base["steps"]:
+            return result, candidate, None
+        if actual["steps"] > best_steps:
+            best = (result, candidate)
+            best_steps = actual["steps"]
+    if best:
+        return best[0], best[1], None
+
+    # Reduce the target count only after floor/gap relaxation did not produce
+    # any usable config chain.  The builder's own ±3 step ladder still runs
+    # inside each attempt.
+    for steps in range(base["steps"] - 1, 1, -1):
+        candidate = dict(widened)
+        candidate["steps"] = steps
+        result, _ = _try_multichain(rows, target, index, candidate)
+        if result:
+            return result, candidate, None
+
+    fallback = _fallback_single_chain(rows, target, widened)
+    if fallback:
+        return fallback, widened, "whole_path"
+    return None, None, None
+
+
+def _probe_chains(rows, target, index, base):
+    result, _ = _try_multichain(rows, target, index, base)
+    if result:
+        actual = _chain_actual(result, base)
+        relaxed = _chain_relaxed(base, actual)
+        feasible = True
+        if actual["steps"] < base["steps"]:
+            reason = "条件太严，当前最多只能排到 %d 首（含目标）。" % actual["steps"]
+        elif relaxed:
+            reason = _chain_reason(base, actual, relaxed)
+        else:
+            reason = "当前条件可行，可以排满 %d 首（含目标）。" % actual["steps"]
+        return {
+            "ok": True,
+            "probe": True,
+            "target": _chain_target_brief(target),
+            "requested": dict(base),
+            "actual": actual,
+            "relaxed": relaxed,
+            "reason": reason,
+            "feasibility": {"feasible": True, "steps": actual["steps"], "reason": reason},
+            "suggested": _chain_suggested(base),
+            "recommended": dict(CHAIN_RECOMMENDED),
+        }
+    if base["min_level"] > 0:
+        reason = "当前条件排不出链；起点 %.1f 偏高，生成时会自动降低起点并放宽相邻步长。" % base["min_level"]
+    else:
+        reason = "当前条件排不出链；生成时会自动放宽相邻步长、减少首数或退回整谱单链。"
+    return {
+        "ok": True,
+        "probe": True,
+        "target": _chain_target_brief(target),
+        "requested": dict(base),
+        "actual": None,
+        "relaxed": [],
+        "reason": reason,
+        "feasibility": {"feasible": False, "steps": 0, "reason": reason},
+        "suggested": _chain_suggested(base),
+        "recommended": dict(CHAIN_RECOMMENDED),
+    }
+
+
+def _api_chains(qs):
+    rows = _rows()
+    target, _ = _api_target_lookup(qs)
+    settings = _chain_parse_settings(qs)
+    index = _segment_index()
+    probe = str(_qs(qs, "probe", "") or "").lower() in ("1", "true", "yes")
+    if probe:
+        return _probe_chains(rows, target, index, settings)
+
+    result, _ = _try_multichain(rows, target, index, settings)
+    if result:
+        return _chain_decorate(result, settings)
+
+    relaxed_result, _, fallback = _relax_and_build(rows, target, index, settings)
+    if relaxed_result is None:
+        raise ValueError("多链和整谱单链都没排出来；请降低起点、放宽相邻步长，或换一个目标。")
+    return _chain_decorate(relaxed_result, settings, fallback=fallback)
 
 
 def _api_breakdown(qs):
