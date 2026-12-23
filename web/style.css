@@ -5207,3 +5207,29 @@ body.image-preview-open {
     font-size: 12px;
   }
 }
+
+/* Chain V2: suggestion/lock switch and ability-band note */
+.stamina-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stamina-lock input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--pink);
+}
+
+.simple-band-note {
+  margin: 7px 0 0;
+  color: #6a5c7e;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

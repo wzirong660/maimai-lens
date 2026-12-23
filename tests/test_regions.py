@@ -219,7 +219,8 @@ class RegionFilteringTest(unittest.TestCase):
     def test_region_limited_chain_explains_and_allows_region_switch(self):
         data = api_server._api_chains({
             "chart_id": ["11663-6"], "region": ["cn"], "steps": ["14"],
-            "min_level": ["15.0"], "min_gap": ["0.6"], "max_gap": ["0.8"],
+            "min_level": ["15.0"], "lock_min_level": ["1"],
+            "min_gap": ["0.6"], "max_gap": ["0.8"],
         })
         self.assertTrue(data.get("region_limited"))
         self.assertIn("当前仅使用国服谱面", data["reason"])

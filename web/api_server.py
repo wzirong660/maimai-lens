@@ -951,25 +951,44 @@ def _chain_actual_v2(result, requested):
 
 
 def _chain_reason_v2(result, requested, actual, relaxed, fallback=False, today="standard"):
+    mode = str(result.get("min_level_mode") or "ability")
+    suggestion = result.get("min_level_suggestion")
+    band = result.get("ability_band") or {}
+    low = band.get("comfort_low")
+    high = band.get("comfort_high")
     parts = []
+    if mode == "locked":
+        parts.append("已锁定最低难度 %.1f" % float(requested.get("min_level") or 0.0))
+    elif result.get("suggestion_fallback"):
+        parts.append("建议起点 %.1f 在部分路线高段不足，已回退到能力带 %s–%s" % (
+            float(suggestion or requested.get("min_level") or 0.0),
+            ("%.1f" % float(low)) if low is not None else "?",
+            ("%.1f" % float(high)) if high is not None else "?",
+        ))
+    elif mode == "suggested" and suggestion and low is not None and float(suggestion) < float(low) - 1e-9:
+        parts.append("按玩家能力带 %.1f–%.1f 安排" % (float(low), float(high)))
+    elif mode == "suggested" and suggestion:
+        parts.append("已按建议起点 %.1f 优先安排" % float(suggestion))
+    elif low is not None and high is not None:
+        parts.append("按玩家能力带 %.1f–%.1f 安排" % (float(low), float(high)))
+    chains = result.get("chains") or []
+    if chains:
+        dist = chains[0].get("distribution") or {}
+        if dist:
+            parts.append("首链 %d 首舒适带 + %d 首挑战带（含目标）" % (
+                int(dist.get("comfort") or 0), int(dist.get("challenge") or 0)))
+        sessions = int(chains[0].get("session_count") or 1)
+        if sessions > 1:
+            parts.append("建议拆成 %d 次练" % sessions)
     if int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
         if today == "light":
-            parts.append("按今日轻体力先保留 %d 首（含目标）" % int(actual["steps"]))
+            parts.append("按今日轻体力保留 %d 首（含目标）" % int(actual["steps"]))
         else:
-            parts.append("条件太严，只能排到 %d 首（含目标）" % int(actual["steps"]))
-        if float(requested.get("min_level") or 0.0) > 0:
-            parts.append("起点 %.1f 保持不变" % float(requested["min_level"]))
+            parts.append("高段只保留 %d 首（含目标）" % int(actual["steps"]))
     if actual.get("short_chains"):
         parts.append("另有 %d 条路线只保留更少首数" % len(actual["short_chains"]))
     if fallback:
         parts.append("分段练法不可用，已退回整谱单链")
-    chains = result.get("chains") or []
-    if chains:
-        sessions = int(chains[0].get("session_count") or 1)
-        if sessions > 1:
-            parts.append("建议拆成 %d 次练" % sessions)
-        elif int(actual.get("steps") or 0) > 0:
-            parts.append("可一次练完")
     if not parts:
         parts.append("已按新模型排满 %d 首（含目标）" % int(actual.get("steps") or 0))
     return "；".join(parts) + "。"
@@ -978,8 +997,17 @@ def _chain_reason_v2(result, requested, actual, relaxed, fallback=False, today="
 def _chain_decorate_v2(result, requested, profile, today, fallback=None):
     data = dict(result)
     actual = _chain_actual_v2(data, requested)
-    if actual["min_level"] + 0.005 < requested["min_level"]:
-        raise ValueError("生成结果低于请求的起点定数，已拒绝返回")
+    band = data.get("ability_band") or {}
+    locked = bool(data.get("min_level_locked"))
+    suggestion = data.get("min_level_suggestion")
+    suggestion_fallback = bool(data.get("suggestion_fallback"))
+    # The effective hard floor is the ability band; an explicit suggestion is
+    # soft.  Only a locked suggestion is allowed to reject a lower result.
+    effective_floor = band.get("comfort_low")
+    if locked and actual["min_level"] + 0.005 < requested["min_level"]:
+        raise ValueError("已锁定最低难度，生成结果低于锁定值，已拒绝返回")
+    if effective_floor is not None and actual["min_level"] + 0.005 < float(effective_floor):
+        raise ValueError("生成结果低于玩家能力带下限，已拒绝返回")
     steps_relaxed = []
     if int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
         steps_relaxed.append({
@@ -987,20 +1015,50 @@ def _chain_decorate_v2(result, requested, profile, today, fallback=None):
             "from": int(requested["steps"]),
             "to": int(actual["steps"]),
         })
+    min_relaxed = []
+    if (suggestion_fallback and not locked and suggestion is not None
+            and float(suggestion) > actual["min_level"] + 0.005):
+        min_relaxed.append({
+            "field": "min_level",
+            "from": float(suggestion),
+            "to": float(actual["min_level"]),
+            "mode": "suggestion",
+            "reason": "ability_band",
+        })
     data["requested"] = dict(requested)
     data["actual"] = actual
-    data["relaxed"] = steps_relaxed
-    data["reason"] = _chain_reason_v2(data, requested, actual, steps_relaxed,
+    data["relaxed"] = min_relaxed + steps_relaxed
+    data["reason"] = _chain_reason_v2(data, requested, actual, data["relaxed"],
                                        fallback=bool(fallback), today=today)
-    data["suggested"] = _chain_suggested(requested, actual)
-    data["manual_lower_floor"] = _chain_manual_lower(requested, actual)
+    suggested = _chain_suggested(requested, actual)
+    if suggestion_fallback and band.get("comfort_low") is not None and not locked:
+        suggested["min_level"] = float(band["comfort_low"])
+    data["suggested"] = suggested
+    manual = None
+    if locked and band.get("comfort_low") is not None and int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
+        manual = round(float(band["comfort_low"]), 2)
+    data["manual_lower_floor"] = manual
     data["floor_honored"] = True
+    data["suggestion_honored"] = bool(
+        suggestion is None or actual["min_level"] + 0.005 >= float(suggestion)
+    )
+    data["min_level_mode"] = data.get("min_level_mode") or "ability"
+    data["min_level_locked"] = locked
+    data["min_level_suggestion"] = suggestion
+    data["min_level_effective_floor"] = (
+        round(float(effective_floor), 2) if effective_floor is not None else None
+    )
     data["recommended"] = dict(CHAIN_RECOMMENDED)
     data["fallback"] = fallback or None
     data["model"] = "v2"
     data["today_stamina"] = today
     data["stamina_profile"] = profile
     return data
+
+
+def _chain_min_level_locked(qs):
+    raw = str(_qs(qs, "lock_min_level", "") or "").lower()
+    return raw in ("1", "true", "yes", "on")
 
 
 def _chain_actual(result, requested):
@@ -1291,29 +1349,36 @@ def _probe_chains(rows, target, index, base):
     }
 
 
-def _try_v2_multichain(rows, target, index, profile, settings, today):
+def _try_v2_multichain(rows, target, index, profile, settings, today,
+                       min_level_explicit=False, lock_min_level=False):
     from maimai_lens import chain_v2
     try:
         return chain_v2.build_multichain_v2(
             rows, target, index, profile, steps=settings["steps"],
             min_level=settings["min_level"], today=today, stats=_chart_stats(),
+            min_level_explicit=min_level_explicit,
+            lock_min_level=lock_min_level,
         ), None
     except Exception as exc:
         return None, exc
 
 
-def _try_v2_single(rows, target, profile, settings, today):
+def _try_v2_single(rows, target, profile, settings, today,
+                   min_level_explicit=False, lock_min_level=False):
     from maimai_lens import chain_v2
     try:
         return chain_v2.build_single_v2(
             rows, target, profile, steps=settings["steps"],
             min_level=settings["min_level"], today=today, stats=_chart_stats(),
+            min_level_explicit=min_level_explicit,
+            lock_min_level=lock_min_level,
         ), None
     except Exception as exc:
         return None, exc
 
 
-def _v2_build(rows, target, settings, profile, today, probe=False):
+def _v2_build(rows, target, settings, profile, today, probe=False,
+              min_level_explicit=False, lock_min_level=False):
     """Build V2 multi or whole-chart fallback; returns decorated metadata."""
     from maimai_lens import chain_v2
     index = None
@@ -1325,9 +1390,13 @@ def _v2_build(rows, target, settings, profile, today, probe=False):
     fallback = None
     error = None
     if index is not None:
-        result, error = _try_v2_multichain(rows, target, index, profile, settings, today)
+        result, error = _try_v2_multichain(rows, target, index, profile, settings, today,
+                                          min_level_explicit=min_level_explicit,
+                                          lock_min_level=lock_min_level)
     if result is None:
-        result, error = _try_v2_single(rows, target, profile, settings, today)
+        result, error = _try_v2_single(rows, target, profile, settings, today,
+                                      min_level_explicit=min_level_explicit,
+                                      lock_min_level=lock_min_level)
         if result is not None:
             fallback = "whole_path"
     if result is None:
@@ -1367,12 +1436,15 @@ def _api_chains(qs, uid=None):
     model = _chain_model(qs)
     stamina = _chain_stamina(qs)
     explicit_floor = _chain_min_level_explicit(qs)
+    locked = _chain_min_level_locked(qs)
     floor_source = "explicit" if explicit_floor else "auto"
+    default_floor_applied = False
     if not explicit_floor and uid:
         default_floor = _chain_default_min_level(uid, target)
         if default_floor is not None:
             settings["min_level"] = default_floor
             floor_source = "player_b50"
+            default_floor_applied = True
     if float(settings["min_level"]) > float(target.get("level_num") or 0.0) + 0.001:
         raise ValueError("起点定数不能高于目标定数")
     probe = str(_qs(qs, "probe", "") or "").lower() in ("1", "true", "yes")
@@ -1397,7 +1469,8 @@ def _api_chains(qs, uid=None):
     else:
         profile = _chain_profile(uid, rows, stamina)
         try:
-            out = _v2_build(rows, target, settings, profile, stamina, probe=probe)
+            out = _v2_build(rows, target, settings, profile, stamina, probe=probe,
+                            min_level_explicit=explicit_floor, lock_min_level=locked)
         except Exception as exc:
             if not probe:
                 raise ValueError("新模型没有排出链：" + str(exc))
@@ -1418,8 +1491,23 @@ def _api_chains(qs, uid=None):
                 "today_stamina": stamina,
                 "stamina_profile": _chain_v2_probe.public_profile(profile),
             }
+    if model == "v2":
+        if locked:
+            floor_source = "locked"
+        elif explicit_floor:
+            floor_source = "suggested"
+        elif default_floor_applied:
+            floor_source = "player_b50"
+        else:
+            floor_source = "ability_band"
     out["floor_source"] = floor_source
     out["min_level_explicit"] = bool(explicit_floor)
+    out["min_level_locked"] = bool(locked)
+    if model == "legacy":
+        out["min_level_mode"] = "legacy"
+    else:
+        out["min_level_mode"] = out.get("min_level_mode") or ("locked" if locked else
+                                                               ("suggested" if explicit_floor else "ability"))
     out = _attach_chain_regions(out)
     out["region"] = mode
     if mode != "all":

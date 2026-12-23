@@ -43,6 +43,7 @@
   var state = {
     region: 'cn',
     stamina: 'standard',
+    lockMinLevel: false,
     charts: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
@@ -940,6 +941,7 @@
       '&max_gap=' + encodeURIComponent(settings.maxGap) +
       '&region=' + encodeURIComponent(regionMode()) +
       '&stamina=' + encodeURIComponent(staminaMode()) +
+      '&lock_min_level=' + (state.lockMinLevel ? '1' : '0') +
       '&model=v2';
   }
 
@@ -1032,6 +1034,12 @@
         sessionCount: Number(chain.session_count || 1),
         sessions: Array.isArray(chain.sessions) ? chain.sessions.slice() : [],
         averageHit: Number(chain.average_hit || 0),
+        abilityBand: chain.ability_band || null,
+        comfortCount: Number(chain.comfort_count || 0),
+        challengeCount: Number(chain.challenge_count || 0),
+        distribution: chain.distribution || null,
+        minLevelMode: chain.min_level_mode || '',
+        suggestionFallback: !!chain.suggestion_fallback,
         today: staminaMode()
       };
     }
@@ -1065,6 +1073,17 @@
     var split = plan.sessionCount > 1
       ? '建议拆 ' + plan.sessionCount + ' 次练'
       : '可一次练完';
+    var band = plan.abilityBand || {};
+    var bandNote = '';
+    if (band.comfort_low !== undefined && band.comfort_high !== undefined) {
+      var mode = plan.minLevelMode === 'locked'
+        ? '已锁定最低难度'
+        : (plan.minLevelMode === 'suggested' ? '按建议起点优先' : '按能力带');
+      bandNote = '<p class="simple-band-note">' + esc(mode) + ' · 能力带 ' +
+        fmtFixed(band.comfort_low, 1) + '–' + fmtFixed(band.comfort_high, 1) +
+        ' · 舒适 ' + esc(plan.comfortCount) + ' 首 / 挑战 ' + esc(plan.challengeCount) +
+        ' 首（含目标）</p>';
+    }
     return '<div class="simple-load-summary" role="status">' +
       '<div class="simple-load-item"><span>预计时长</span><b>约 ' + esc(minutes) + ' 分钟</b></div>' +
       '<div class="simple-load-item"><span>总物量</span><b>' + esc(plan.totalNotes) + '</b></div>' +
@@ -1072,7 +1091,7 @@
         (plan.loadCapacity ? ' / ' + fmtFixed(plan.loadCapacity, 1) : '') + '</b></div>' +
       '<div class="simple-load-item simple-load-split"><span>今天体力</span><b>' + esc(staminaLabel(plan.today)) +
         ' · ' + esc(split) + '</b></div>' +
-    '</div>';
+    '</div>' + bandNote;
   }
 
   function simplePathHtml(chart, model, settings) {
@@ -1268,7 +1287,10 @@
         '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
           regionSwitchHtml(regionNow) + '</div>' +
         '<div class="region-bar stamina-bar"><span class="region-filter-label">今天体力</span>' +
-          staminaSwitchHtml() + '</div>' +
+          staminaSwitchHtml() +
+          '<label class="stamina-lock"><input type="checkbox" id="lockMinLevel"' +
+            (state.lockMinLevel ? ' checked' : '') + '>锁定最低难度</label>' +
+        '</div>' +
         '<div id="pathSimpleResult" class="path-result simple-result">' + loadingHtml + '</div>' +
         '<details class="advanced path-advanced" id="pathAdvancedOptions">' +
           '<summary>高级选项</summary>' +
@@ -1276,7 +1298,7 @@
             '<form class="advanced-form" id="simplePathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">换个练法</h3>' +
-                '<p class="form-hint">日常直接用上面的推荐；起点填 0 会按玩家 B50 难度带自动取值，填正数则是硬底线，条件不足时不会自动降低。</p>' +
+                '<p class="form-hint">日常直接用上面的推荐；起点填 0 会按玩家能力带自动取值，填正数是建议起点。默认只会回退到能力带；勾选“锁定最低难度”才会硬卡。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
@@ -1284,7 +1306,7 @@
                   '<input id="simplePathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sSimple.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">从什么难度开始（0=自动）</span>' +
+                  '<span class="field-label">建议起点（0=按能力带）</span>' +
                   '<input id="simplePathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 12.5" value="' + esc(sSimple.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -1303,7 +1325,7 @@
             '<form class="advanced-form" id="fullPathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">完整多链</h3>' +
-                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；起点 0 按玩家 B50 自动，填正数则严格保底。</p>' +
+                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；起点 0 按玩家能力带自动，填正数是建议起点，锁定开关才硬卡。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
@@ -1311,7 +1333,7 @@
                   '<input id="pathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sFull.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">从什么难度开始（0=自动）</span>' +
+                  '<span class="field-label">建议起点（0=按能力带）</span>' +
                   '<input id="pathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 13.7" value="' + esc(sFull.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -2502,7 +2524,7 @@
       '<div class="focus-controls">' +
         '<p class="focus-selected" id="focusSelected">' + esc(selectedText) + '</p>' +
         '<div class="focus-control-fields">' +
-          '<label class="field"><span class="field-label">从什么难度开始（0=自动）</span>' +
+          '<label class="field"><span class="field-label">建议起点（0=按能力带）</span>' +
             '<select id="focusFloor">' + floorOptions + '</select></label>' +
           '<label class="field"><span class="field-label">每首最多难多少</span>' +
             '<select id="focusMaxDrop">' + maxDropOptions + '</select></label>' +
@@ -4889,6 +4911,12 @@
       aliases = aliasMap || {};
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
+      document.addEventListener('change', function (event) {
+        var lock = event.target && event.target.id === 'lockMinLevel' ? event.target : null;
+        if (!lock) return;
+        state.lockMinLevel = !!lock.checked;
+        handleRoute();
+      });
       document.addEventListener('click', function (event) {
         var staminaBtn = event.target && event.target.closest
           ? event.target.closest('[data-stamina-action]') : null;

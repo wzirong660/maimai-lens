@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import ability, b50, multichain
+from . import ability, b50, multichain, player
 
 try:  # numpy is optional for the rest of the project, but required for segments
     import numpy as np
@@ -152,6 +152,12 @@ def build_player_profile(uid: Optional[str], raw: Optional[dict], rows: Sequence
         "weak_total": 0.0,
         "bucket_res": {},
         "overall_residual": 0.0,
+        "b50_min": None,
+        "b50_max": None,
+        "stable_level": None,
+        "stable_level_any": None,
+        "stable_count": 0,
+        "stable_basis": "no_data",
     }
     if not raw:
         return profile
@@ -185,6 +191,44 @@ def build_player_profile(uid: Optional[str], raw: Optional[dict], rows: Sequence
     profile["matched"] = len(records)
     if not records:
         return profile
+
+    # B50 lower band and the highest level where the player has at least three
+    # 100.5%+ results (fallback: highest level with any 100.5%+ through this
+    # level).  This is the player's "stable" ability anchor; the comfort band
+    # never goes below the B50 lower edge.
+    try:
+        rating = player.build_b50(raw, rows)
+        levels = []
+        for section in ("b35", "b15"):
+            for item in rating.get(section) or []:
+                try:
+                    value = float(item.get("level_value"))
+                except (TypeError, ValueError):
+                    continue
+                if value > 0:
+                    levels.append(value)
+        if levels:
+            profile["b50_min"] = round(min(levels), 2)
+            profile["b50_max"] = round(max(levels), 2)
+    except Exception:
+        pass
+    counts = defaultdict(int)
+    for record in records:
+        chart = record.get("chart") or {}
+        level = _f(chart, "level_num")
+        if float(record.get("achievement") or 0.0) >= 100.5:
+            counts[round(level, 2)] += 1
+    stable = [level for level, count in counts.items() if count >= 3]
+    any_stable = [level for level, count in counts.items() if count >= 1]
+    profile["stable_level_any"] = round(max(any_stable), 2) if any_stable else None
+    if stable:
+        profile["stable_level"] = round(max(stable), 2)
+        profile["stable_basis"] = ">=3"
+        profile["stable_count"] = counts[max(stable)]
+    elif any_stable:
+        profile["stable_level"] = round(max(any_stable), 2)
+        profile["stable_basis"] = "any"
+        profile["stable_count"] = counts[max(any_stable)]
 
     residuals = []
     buckets = defaultdict(list)
@@ -287,6 +331,139 @@ def public_profile(profile: dict) -> dict:
     return {
         key: value for key, value in profile.items()
         if key not in CONTROL_KEYS
+    }
+
+
+def ability_band(profile: dict, target_level: float) -> dict:
+    """Derive the player's comfort band from B50 lower edge and stable ability.
+
+    60% of a 10-song route is intended for the comfort band and the remaining
+    40% (including the target) for the challenge band above comfort_high.
+    Examples: target 14.9 for 11753521 -> comfort 13.2-14.0; target 11 with
+    stable ability 9 -> comfort 9-10.  It never falls back to a fixed 9: no
+    player data uses target-2.0 as the lower edge.
+    """
+    target = float(target_level or 0.0)
+    stable = profile.get("stable_level")
+    b50_min = profile.get("b50_min")
+    target_minus_nine = math.floor((target - 0.9) * 2.0) / 2.0
+    stable_ceiling = (float(stable) + 1.0) if stable is not None else target - 0.5
+    comfort_high = min(target - 0.5, target_minus_nine, stable_ceiling)
+    comfort_high = max(1.0, comfort_high)
+    base_low = float(b50_min) if b50_min is not None else max(1.0, target - 2.0)
+    comfort_low = min(base_low, comfort_high, target - 0.5)
+    comfort_low = max(1.0, comfort_low)
+    return {
+        "comfort_low": round(comfort_low, 2),
+        "comfort_high": round(comfort_high, 2),
+        "target_level": round(target, 2),
+        "stable_level": stable,
+        "b50_min": b50_min,
+        "source": "player" if (b50_min is not None or stable is not None) else "fallback",
+    }
+
+
+def _target_level_allowed(rows: Sequence[dict], target_pos: int, target_level: float,
+                          index, floor: float, steps: int) -> bool:
+    """Allow same-target-level peers only for a near-target or scarce pool."""
+    below = 0
+    for row_i, row in enumerate(rows):
+        if row_i == target_pos:
+            continue
+        level = row.get("level_num")
+        if level is None or multichain._is_utage(row):
+            continue
+        if float(level) < floor - 1e-9 or float(level) >= target_level - 1e-9:
+            continue
+        if index is not None and index.chart_pos.get(str(row.get("chart_id") or "")) is None:
+            continue
+        below += 1
+    return bool(floor >= target_level - 0.25 - 1e-9
+                or (floor > 0.0 and below < max(0, int(steps) - 1)))
+
+
+def _pick_by_band(candidates: List[dict], target_level: float, want: int,
+                  band: dict, pass_floor: float,
+                  allow_target_level: bool, allow_fill: bool,
+                  min_hit: float) -> dict:
+    """Select candidates into warm comfort / challenge quotas (target excluded)."""
+    want = max(1, int(want))
+    comfort_slots = min(max(0, want - 1), int(round(want * 0.6)))
+    challenge_candidates = max(0, want - comfort_slots - 1)
+    comfort_low = max(float(pass_floor), float(band["comfort_low"]))
+    comfort_high = float(band["comfort_high"])
+    available = []
+    for candidate in candidates:
+        level = float(candidate.get("level_num") or 0.0)
+        if level < pass_floor - 1e-9 or level > target_level + 1e-9:
+            continue
+        if not allow_target_level and level >= target_level - 1e-9:
+            continue
+        if float(candidate.get("hit_score") or 0.0) < min_hit:
+            continue
+        if float(candidate.get("trainability") or 0.0) <= 0.0:
+            continue
+        available.append(candidate)
+    comfort = [c for c in available if comfort_low - 1e-9 <= float(c.get("level_num") or 0.0) <= comfort_high + 1e-9]
+    challenge = [c for c in available if float(c.get("level_num") or 0.0) > comfort_high + 1e-9]
+    comfort.sort(key=lambda c: (-c["hit_score"], -c["similarity"], c["level_num"], c.get("chart_id") or ""))
+    challenge.sort(key=lambda c: (-c["hit_score"], -c["similarity"], c["level_num"], c.get("chart_id") or ""))
+    chosen_comfort = comfort[:comfort_slots]
+    chosen_challenge = challenge[:challenge_candidates]
+    selected = chosen_comfort + chosen_challenge
+    if allow_fill and len(selected) < want - 1:
+        used = {str(c.get("chart_id") or "") for c in selected}
+        rest = [c for c in available if str(c.get("chart_id") or "") not in used]
+        rest.sort(key=lambda c: (-c["hit_score"], -c["similarity"], c["level_num"], c.get("chart_id") or ""))
+        selected += rest[:max(0, want - 1 - len(selected))]
+    ok = (len(chosen_comfort) >= comfort_slots
+          and len(chosen_challenge) >= challenge_candidates)
+    # Keep the final target out of the candidate count; the caller appends it.
+    return {
+        "selected": selected,
+        "ok": bool(ok),
+        "comfort_slots": comfort_slots,
+        "challenge_slots": challenge_candidates,
+        "comfort_count": len(chosen_comfort),
+        "challenge_count": len(chosen_challenge),
+        "target_challenge": True,
+        "total": len(selected) + 1,
+        "candidates": len(available),
+    }
+
+
+def _selection_plans(profile: dict, target_level: float, min_level: float,
+                     min_level_explicit: bool, locked: bool) -> dict:
+    """Return the ordered selection plans for suggestion/lock/ability modes."""
+    band = ability_band(profile, target_level)
+    ability_low = float(band["comfort_low"])
+    suggestion = float(min_level or 0.0)
+    if locked:
+        floor = max(ability_low, suggestion) if suggestion > 0 else ability_low
+        return {
+            "band": band,
+            "mode": "locked",
+            "suggestion": suggestion if suggestion > 0 else None,
+            "suggestion_floor": floor,
+            "plans": [{"floor": floor, "allow_fill": True, "source": "locked"}],
+        }
+    if min_level_explicit and suggestion > ability_low + 1e-9:
+        return {
+            "band": band,
+            "mode": "suggested",
+            "suggestion": suggestion,
+            "suggestion_floor": suggestion,
+            "plans": [
+                {"floor": suggestion, "allow_fill": False, "source": "suggested"},
+                {"floor": ability_low, "allow_fill": True, "source": "ability"},
+            ],
+        }
+    return {
+        "band": band,
+        "mode": "suggested" if min_level_explicit else "ability",
+        "suggestion": suggestion if min_level_explicit and suggestion > 0 else None,
+        "suggestion_floor": ability_low,
+        "plans": [{"floor": ability_low, "allow_fill": True, "source": "ability"}],
     }
 
 
@@ -501,7 +678,9 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
                         allow_target_level: Optional[bool] = None,
                         today: str = "standard",
                         stats: Optional[dict] = None,
-                        weights: Optional[dict] = None) -> dict:
+                        weights: Optional[dict] = None,
+                        min_level_explicit: bool = False,
+                        lock_min_level: bool = False) -> dict:
     """Select+schedule V2 chains, grouped by the target's configuration clusters."""
     if np is None:
         raise multichain.SegmentsUnavailable("分段多链需要 numpy；请安装 web 依赖")
@@ -535,28 +714,20 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
             break
     if target_pos is None:
         raise multichain.SegmentsUnavailable("找不到目标谱面")
-    floor = max(1.0, target_level - multichain.MAX_LEVEL_SPAN, float(min_level or 0.0))
-    if allow_target_level is None:
-        below = 0
-        for row_i, row in enumerate(rows):
-            if row_i == target_pos:
-                continue
-            level = row.get("level_num")
-            if level is None or multichain._is_utage(row):
-                continue
-            if float(level) < floor - 1e-9 or float(level) >= target_level - 1e-9:
-                continue
-            if index.chart_pos.get(str(row.get("chart_id") or "")) is None:
-                continue
-            below += 1
-        allow_target_level = bool(float(min_level or 0.0) > 0.0 and below < max(0, int(steps) - 1))
+    plan_info = _selection_plans(profile, target_level, min_level,
+                                 min_level_explicit, lock_min_level)
+    band = plan_info["band"]
+    plans = plan_info["plans"]
+    collect_floor = min(float(plan["floor"]) for plan in plans)
+    allow_any_target_level = (
+        bool(allow_target_level) if allow_target_level is not None
+        else any(_target_level_allowed(rows, target_pos, target_level, index,
+                                       float(plan["floor"]), int(steps))
+                 for plan in plans)
+    )
 
     today = today if today in TODAY_FACTORS else "standard"
     weights = weights or WEIGHTS[today]
-    # A very high floor near the target has a tiny pool; use the in-pool
-    # candidates instead of reducing to a one-song target-only chain.  The
-    # normal 0.70 hit gate still applies to the 14.0-14.9 discovery case.
-    min_hit = MIN_HIT_NEAR if floor >= target_level - 0.25 - 1e-9 else MIN_HIT
     target_step = _step_from_row(target, True)
     target_step["index"] = target_pos
     target_metrics = _candidate_metrics(profile, stats, target, 1.0, weights)
@@ -585,15 +756,15 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
             if level is None or multichain._is_utage(row):
                 continue
             level = float(level)
-            if level < floor - 1e-9 or level > target_level + 1e-9:
+            if level < collect_floor - 1e-9 or level > target_level + 1e-9:
                 continue
-            if not allow_target_level and level >= target_level - 1e-9:
+            if not allow_any_target_level and level >= target_level - 1e-9:
                 continue
             similarity = float(best_sims[pos])
             if similarity < 0.28:
                 continue
             metrics = _candidate_metrics(profile, stats, row, similarity, weights)
-            if metrics["trainability"] <= 0.0 or metrics["hit_score"] < min_hit:
+            if metrics["trainability"] <= 0.0:
                 continue
             candidate = dict(row)
             candidate.update(metrics)
@@ -612,9 +783,29 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
                 "reason": "没有达到命中/可练性门槛的高段候选",
             })
             continue
-        want = int(steps) - (2 if today == "light" else 0)
-        want = max(2, want)
-        selected = _select_and_schedule(candidates, target_step, want, profile, session_capacity, today)
+        want = max(2, int(steps) - (2 if today == "light" else 0))
+        pick = None
+        used_plan = None
+        for plan in plans:
+            allow_plan_target = (
+                bool(allow_target_level) if allow_target_level is not None
+                else _target_level_allowed(rows, target_pos, target_level, index,
+                                           float(plan["floor"]), int(steps))
+            )
+            pass_hit = (MIN_HIT_NEAR if float(plan["floor"]) >= target_level - 0.25 - 1e-9
+                        else MIN_HIT)
+            attempt = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
+                                    allow_plan_target, bool(plan["allow_fill"]), pass_hit)
+            if plan["allow_fill"] or attempt["ok"]:
+                pick = attempt
+                used_plan = plan
+                break
+        if pick is None:
+            plan = plans[-1]
+            pick = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
+                                 bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT)
+            used_plan = plan
+        selected = _select_and_schedule(pick["selected"], target_step, want, profile, session_capacity, today)
         path = selected["path"]
         steps_out: List[dict] = []
         sims: List[float] = []
@@ -668,6 +859,20 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
         average_nps = (statistics.mean(_f(step, "notes_per_sec") for step in path) if path else 0.0)
         tags = multichain._top_tags(
             {multichain.TAG_NAMES[i]: float(rep_vec[i]) for i in range(len(multichain.TAG_NAMES))}, 4)
+        final_candidates = [step for step in path if not step.get("is_target")]
+        comfort_count = sum(
+            1 for step in final_candidates
+            if band["comfort_low"] - 1e-9 <= float(step.get("level_num") or 0.0) <= band["comfort_high"] + 1e-9
+            and float(step.get("level_num") or 0.0) >= float(used_plan["floor"]) - 1e-9
+        )
+        challenge_count = sum(
+            1 for step in final_candidates
+            if float(step.get("level_num") or 0.0) > band["comfort_high"] + 1e-9
+        )
+        suggestion_fallback = bool(
+            plan_info["mode"] == "suggested" and len(plans) > 1
+            and used_plan.get("source") == "ability"
+        )
         chains.append({
             "model": MODEL_ID,
             "label": " · ".join(tag["name"] for tag in tags) or "综合配置",
@@ -697,6 +902,21 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
             "session_count": len(selected["sessions"]),
             "split_recommended": len(selected["sessions"]) > 1,
             "sessions": selected["sessions"],
+            "ability_band": band,
+            "comfort_low": band["comfort_low"],
+            "comfort_high": band["comfort_high"],
+            "comfort_count": comfort_count,
+            "challenge_count": challenge_count + 1,
+            "target_challenge": 1,
+            "distribution": {
+                "comfort": comfort_count,
+                "challenge": challenge_count + 1,
+                "target": 1,
+                "total": len(steps_out),
+            },
+            "floor_used": round(float(used_plan["floor"]), 2),
+            "min_level_mode": plan_info["mode"],
+            "suggestion_fallback": suggestion_fallback,
             "path": steps_out,
         })
     if not chains:
@@ -727,6 +947,12 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
         "weights": dict(weights),
         "session_load_capacity": round(session_capacity, 2),
         "stamina_profile": public_profile(profile),
+        "ability_band": band,
+        "min_level_mode": plan_info["mode"],
+        "min_level_suggestion": plan_info["suggestion"],
+        "min_level_suggestion_floor": round(float(plan_info["suggestion_floor"]), 2),
+        "min_level_locked": bool(lock_min_level),
+        "suggestion_fallback": any(chain.get("suggestion_fallback") for chain in chains),
     }
 
 
@@ -746,7 +972,9 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
                     allow_target_level: Optional[bool] = None,
                     today: str = "standard",
                     stats: Optional[dict] = None,
-                    weights: Optional[dict] = None) -> dict:
+                    weights: Optional[dict] = None,
+                    min_level_explicit: bool = False,
+                    lock_min_level: bool = False) -> dict:
     """Whole-chart single fallback using the same V2 hit/load model.
 
     No segment index is required.  It applies the same floor and 100.5%+
@@ -754,7 +982,6 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
     """
     target_id = str(target.get("chart_id") or "")
     target_level = float(target.get("level_num") or 0.0)
-    floor = max(1.0, target_level - multichain.MAX_LEVEL_SPAN, float(min_level or 0.0))
     target_pos = None
     for i, row in enumerate(rows):
         if str(row.get("chart_id") or "") == target_id:
@@ -762,24 +989,19 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
             break
     if target_pos is None:
         raise ValueError("找不到目标谱面")
-    if allow_target_level is None:
-        below = 0
-        for row_i, row in enumerate(rows):
-            if row_i == target_pos:
-                continue
-            level = row.get("level_num")
-            if level is None or multichain._is_utage(row):
-                continue
-            if float(level) < floor - 1e-9 or float(level) >= target_level - 1e-9:
-                continue
-            below += 1
-        allow_target_level = bool(float(min_level or 0.0) > 0.0 and below < max(0, int(steps) - 1))
+    plan_info = _selection_plans(profile, target_level, min_level,
+                                 min_level_explicit, lock_min_level)
+    band = plan_info["band"]
+    plans = plan_info["plans"]
+    collect_floor = min(float(plan["floor"]) for plan in plans)
+    allow_any_target_level = (
+        bool(allow_target_level) if allow_target_level is not None
+        else any(_target_level_allowed(rows, target_pos, target_level, None,
+                                       float(plan["floor"]), int(steps))
+                 for plan in plans)
+    )
     today = today if today in TODAY_FACTORS else "standard"
     weights = weights or WEIGHTS[today]
-    # A very high floor near the target has a tiny pool; use the in-pool
-    # candidates instead of reducing to a one-song target-only chain.  The
-    # normal 0.70 hit gate still applies to the 14.0-14.9 discovery case.
-    min_hit = MIN_HIT_NEAR if floor >= target_level - 0.25 - 1e-9 else MIN_HIT
     target_step = _step_from_row(target, True)
     target_step["index"] = target_pos
     target_metrics = _candidate_metrics(profile, stats, target, 1.0, weights)
@@ -794,15 +1016,15 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
         if row.get("level_num") is None or multichain._is_utage(row):
             continue
         level = float(row.get("level_num") or 0.0)
-        if level < floor - 1e-9 or level > target_level + 1e-9:
+        if level < collect_floor - 1e-9 or level > target_level + 1e-9:
             continue
-        if not allow_target_level and level >= target_level - 1e-9:
+        if not allow_any_target_level and level >= target_level - 1e-9:
             continue
         similarity = _whole_chart_similarity(target, row)
         if similarity < 0.28:
             continue
         metrics = _candidate_metrics(profile, stats, row, similarity, weights)
-        if metrics["trainability"] <= 0.0 or metrics["hit_score"] < min_hit:
+        if metrics["trainability"] <= 0.0:
             continue
         candidate = dict(row)
         candidate.update(metrics)
@@ -810,14 +1032,29 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
         candidate["_sim"] = similarity
         candidate["_row_index"] = row_i
         candidates.append(candidate)
-    if not candidates:
-        # Target-only is a valid, honest result for a floor with no usable
-        # candidate (e.g. a 15.0 target with only low-confidence 15.0 peers).
-        # The caller keeps the floor and may offer a manual lower-floor button.
-        want = 2
-    else:
-        want = max(2, int(steps) - (2 if today == "light" else 0))
-    selected = _select_and_schedule(candidates, target_step, want, profile, session_capacity, today)
+    want = max(2, int(steps) - (2 if today == "light" else 0))
+    pick = None
+    used_plan = None
+    for plan in plans:
+        allow_plan_target = (
+            bool(allow_target_level) if allow_target_level is not None
+            else _target_level_allowed(rows, target_pos, target_level, None,
+                                       float(plan["floor"]), int(steps))
+        )
+        pass_hit = (MIN_HIT_NEAR if float(plan["floor"]) >= target_level - 0.25 - 1e-9
+                    else MIN_HIT)
+        attempt = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
+                                allow_plan_target, bool(plan["allow_fill"]), pass_hit)
+        if plan["allow_fill"] or attempt["ok"]:
+            pick = attempt
+            used_plan = plan
+            break
+    if pick is None:
+        plan = plans[-1]
+        pick = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
+                             bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT)
+        used_plan = plan
+    selected = _select_and_schedule(pick["selected"], target_step, want, profile, session_capacity, today)
     steps_out = []
     sims = []
     hits = []
@@ -853,6 +1090,20 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
     total_notes = sum(int(_f(step, "total_notes")) for step in path)
     costs = [float(step.get("stamina_cost") or 0.0) for step in path]
     tags = [{"name": str(tag), "value": 0.0} for tag in (target.get("top_fine_tags") or [])[:4]]
+    final_candidates = [step for step in path if not step.get("is_target")]
+    comfort_count = sum(
+        1 for step in final_candidates
+        if band["comfort_low"] - 1e-9 <= float(step.get("level_num") or 0.0) <= band["comfort_high"] + 1e-9
+        and float(step.get("level_num") or 0.0) >= float(used_plan["floor"]) - 1e-9
+    )
+    challenge_count = sum(
+        1 for step in final_candidates
+        if float(step.get("level_num") or 0.0) > band["comfort_high"] + 1e-9
+    )
+    suggestion_fallback = bool(
+        plan_info["mode"] == "suggested" and len(plans) > 1
+        and used_plan.get("source") == "ability"
+    )
     chain = {
         "model": MODEL_ID,
         "label": "整谱单链（V2）",
@@ -877,6 +1128,21 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
         "session_count": len(selected["sessions"]),
         "split_recommended": len(selected["sessions"]) > 1,
         "sessions": selected["sessions"],
+        "ability_band": band,
+        "comfort_low": band["comfort_low"],
+        "comfort_high": band["comfort_high"],
+        "comfort_count": comfort_count,
+        "challenge_count": challenge_count + 1,
+        "target_challenge": 1,
+        "distribution": {
+            "comfort": comfort_count,
+            "challenge": challenge_count + 1,
+            "target": 1,
+            "total": len(steps_out),
+        },
+        "floor_used": round(float(used_plan["floor"]), 2),
+        "min_level_mode": plan_info["mode"],
+        "suggestion_fallback": suggestion_fallback,
         "path": steps_out,
     }
     return {
@@ -905,4 +1171,10 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
         "weights": dict(weights),
         "session_load_capacity": round(session_capacity, 2),
         "stamina_profile": public_profile(profile),
+        "ability_band": band,
+        "min_level_mode": plan_info["mode"],
+        "min_level_suggestion": plan_info["suggestion"],
+        "min_level_suggestion_floor": round(float(plan_info["suggestion_floor"]), 2),
+        "min_level_locked": bool(lock_min_level),
+        "suggestion_fallback": bool(chain.get("suggestion_fallback")),
     }
