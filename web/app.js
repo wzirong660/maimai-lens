@@ -1078,7 +1078,7 @@
     if (band.comfort_low !== undefined && band.comfort_high !== undefined) {
       var mode = plan.minLevelMode === 'locked'
         ? '已锁定最低难度'
-        : (plan.minLevelMode === 'suggested' ? '按建议起点优先' : '按能力带');
+        : (plan.minLevelMode === 'suggested' ? '建议起点优先 · 动态分配' : '按能力带 · 动态分配');
       bandNote = '<p class="simple-band-note">' + esc(mode) + ' · 能力带 ' +
         fmtFixed(band.comfort_low, 1) + '–' + fmtFixed(band.comfort_high, 1) +
         ' · 舒适 ' + esc(plan.comfortCount) + ' 首 / 挑战 ' + esc(plan.challengeCount) +

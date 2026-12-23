@@ -58,7 +58,8 @@ def chart_stamina_cost(row: dict) -> float:
     Components (all from features.jsonl):
       duration, total notes, NPS, 2s/4s peaks, BPM, hold+slide sustain share,
       long-note/peak fine tags, with a rest-segment relief.
-    The 14.0 median is about 0.90; a long dense 14.9 can be 1.5.
+    A typical high-level median is around 0.90; long dense charts can reach
+    about 1.5.
     """
     duration = _f(row, "duration")
     notes = _f(row, "total_notes")
@@ -337,16 +338,16 @@ def public_profile(profile: dict) -> dict:
 def ability_band(profile: dict, target_level: float) -> dict:
     """Derive the player's comfort band from B50 lower edge and stable ability.
 
-    60% of a 10-song route is intended for the comfort band and the remaining
-    40% (including the target) for the challenge band above comfort_high.
-    Examples: target 14.9 for 11753521 -> comfort 13.2-14.0; target 11 with
-    stable ability 9 -> comfort 9-10.  It never falls back to a fixed 9: no
-    player data uses target-2.0 as the lower edge.
+    The comfort/challenge split is derived adaptively by _band_slot_plan from
+    target, band, stamina budget and candidates; this function only derives the
+    band anchors.  Data-poor profiles use a target-relative fallback rather
+    than a global low-level floor.
     """
     target = float(target_level or 0.0)
     stable = profile.get("stable_level")
     b50_min = profile.get("b50_min")
     target_minus_nine = math.floor((target - 0.9) * 2.0) / 2.0
+    confidence = float(profile.get("confidence") or 0.0)
     stable_ceiling = (float(stable) + 1.0) if stable is not None else target - 0.5
     comfort_high = min(target - 0.5, target_minus_nine, stable_ceiling)
     comfort_high = max(1.0, comfort_high)
@@ -359,6 +360,10 @@ def ability_band(profile: dict, target_level: float) -> dict:
         "target_level": round(target, 2),
         "stable_level": stable,
         "b50_min": b50_min,
+        "confidence": round(confidence, 2),
+        "pc": int(profile.get("pc") or 0),
+        "stable_count": int(profile.get("stable_count") or 0),
+        "stable_basis": str(profile.get("stable_basis") or ""),
         "source": "player" if (b50_min is not None or stable is not None) else "fallback",
     }
 
@@ -382,14 +387,63 @@ def _target_level_allowed(rows: Sequence[dict], target_pos: int, target_level: f
                 or (floor > 0.0 and below < max(0, int(steps) - 1)))
 
 
+def _band_slot_plan(want: int, band: dict, target_level: float,
+                     comfort: List[dict], challenge: List[dict],
+                     session_capacity: float) -> Tuple[int, int]:
+    """Derive the comfort/challenge split from target, band, load and candidates.
+
+    The split is deliberately derived rather than a fixed ratio.  The target's
+    distance above the comfort band, band width, top-candidate hit quality,
+    stamina cost pressure, session capacity and candidate availability all
+    move the share.
+    The target itself always consumes one challenge slot.
+    """
+    slots = max(0, int(want) - 1)
+    if slots <= 0:
+        return 0, 0
+    comfort_high = float(band["comfort_high"])
+    comfort_low = float(band["comfort_low"])
+    target = max(1.0, float(target_level))
+    rel_gap = max(0.0, target - comfort_high) / target
+    rel_width = max(0.0, comfort_high - comfort_low) / target
+    challenge_share = 0.32 + 0.80 * rel_gap + 0.30 * rel_width
+    n = min(4, slots)
+    qc = comfort[:n]
+    qh = challenge[:n]
+    if qc and qh:
+        quality_diff = (
+            statistics.mean(float(c["hit_score"]) for c in qh)
+            - statistics.mean(float(c["hit_score"]) for c in qc)
+        )
+        challenge_share += 0.15 * clamp(quality_diff)
+        cost_comfort = statistics.mean(float(c["stamina_cost"]) for c in qc)
+        cost_challenge = statistics.mean(float(c["stamina_cost"]) for c in qh)
+        cost_ratio = clamp((cost_challenge - cost_comfort) / max(0.5, cost_comfort), -1.0, 1.0)
+        challenge_share -= 0.10 * cost_ratio
+    if session_capacity > 0:
+        per_slot = float(session_capacity) / max(1, int(want))
+        pool = comfort[:n] + challenge[:n]
+        if pool:
+            average = statistics.mean(float(c["stamina_cost"]) for c in pool)
+            pressure = clamp((average - per_slot) / max(0.5, per_slot), -1.0, 1.0)
+            challenge_share -= 0.06 * pressure
+    pool_size = len(comfort) + len(challenge)
+    if pool_size > 0:
+        challenge_share += 0.10 * clamp(
+            (len(challenge) - len(comfort)) / float(pool_size), -1.0, 1.0
+        )
+    challenge_share = clamp(challenge_share, 0.20, 0.62)
+    challenge_total = max(1, min(int(want) - 1, int(round(float(want) * challenge_share))))
+    comfort_slots = max(0, int(want) - challenge_total)
+    return comfort_slots, challenge_total - 1
+
+
 def _pick_by_band(candidates: List[dict], target_level: float, want: int,
                   band: dict, pass_floor: float,
                   allow_target_level: bool, allow_fill: bool,
-                  min_hit: float) -> dict:
-    """Select candidates into warm comfort / challenge quotas (target excluded)."""
+                  min_hit: float, session_capacity: float = 0.0) -> dict:
+    """Select candidates into comfort/challenge quotas (target excluded)."""
     want = max(1, int(want))
-    comfort_slots = min(max(0, want - 1), int(round(want * 0.6)))
-    challenge_candidates = max(0, want - comfort_slots - 1)
     comfort_low = max(float(pass_floor), float(band["comfort_low"]))
     comfort_high = float(band["comfort_high"])
     available = []
@@ -408,6 +462,9 @@ def _pick_by_band(candidates: List[dict], target_level: float, want: int,
     challenge = [c for c in available if float(c.get("level_num") or 0.0) > comfort_high + 1e-9]
     comfort.sort(key=lambda c: (-c["hit_score"], -c["similarity"], c["level_num"], c.get("chart_id") or ""))
     challenge.sort(key=lambda c: (-c["hit_score"], -c["similarity"], c["level_num"], c.get("chart_id") or ""))
+    comfort_slots, challenge_candidates = _band_slot_plan(
+        want, band, target_level, comfort, challenge, session_capacity
+    )
     chosen_comfort = comfort[:comfort_slots]
     chosen_challenge = challenge[:challenge_candidates]
     selected = chosen_comfort + chosen_challenge
@@ -795,7 +852,8 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
             pass_hit = (MIN_HIT_NEAR if float(plan["floor"]) >= target_level - 0.25 - 1e-9
                         else MIN_HIT)
             attempt = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
-                                    allow_plan_target, bool(plan["allow_fill"]), pass_hit)
+                                    allow_plan_target, bool(plan["allow_fill"]), pass_hit,
+                                    session_capacity=session_capacity)
             if plan["allow_fill"] or attempt["ok"]:
                 pick = attempt
                 used_plan = plan
@@ -803,7 +861,8 @@ def build_multichain_v2(rows: Sequence[dict], target: dict, index,
         if pick is None:
             plan = plans[-1]
             pick = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
-                                 bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT)
+                                 bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT,
+                                 session_capacity=session_capacity)
             used_plan = plan
         selected = _select_and_schedule(pick["selected"], target_step, want, profile, session_capacity, today)
         path = selected["path"]
@@ -1044,7 +1103,8 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
         pass_hit = (MIN_HIT_NEAR if float(plan["floor"]) >= target_level - 0.25 - 1e-9
                     else MIN_HIT)
         attempt = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
-                                allow_plan_target, bool(plan["allow_fill"]), pass_hit)
+                                allow_plan_target, bool(plan["allow_fill"]), pass_hit,
+                                session_capacity=session_capacity)
         if plan["allow_fill"] or attempt["ok"]:
             pick = attempt
             used_plan = plan
@@ -1052,7 +1112,8 @@ def build_single_v2(rows: Sequence[dict], target: dict, profile: dict,
     if pick is None:
         plan = plans[-1]
         pick = _pick_by_band(candidates, target_level, want, band, float(plan["floor"]),
-                             bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT)
+                             bool(allow_any_target_level), bool(plan["allow_fill"]), MIN_HIT,
+                             session_capacity=session_capacity)
         used_plan = plan
     selected = _select_and_schedule(pick["selected"], target_step, want, profile, session_capacity, today)
     steps_out = []

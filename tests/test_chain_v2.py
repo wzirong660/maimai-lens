@@ -74,16 +74,21 @@ class ChainV2Test(unittest.TestCase):
         self.assertEqual(p["confidence"], 0.0)
 
     def test_ability_band_uses_b50_lower_and_stable_level(self):
-        self.assertEqual(chain_v2.ability_band(self.profile117, 14.9),
-                         {"comfort_low": 13.2, "comfort_high": 14.0,
-                          "target_level": 14.9, "stable_level": 13.7,
-                          "b50_min": 13.2, "source": "player"})
+        band = chain_v2.ability_band(self.profile117, 14.9)
+        self.assertEqual(band["comfort_low"], 13.2)
+        self.assertEqual(band["comfort_high"], 14.0)
+        self.assertEqual(band["target_level"], 14.9)
+        self.assertEqual(band["stable_level"], 13.7)
+        self.assertEqual(band["b50_min"], 13.2)
+        self.assertEqual(band["pc"], 6929)
+        self.assertEqual(band["source"], "player")
         self.assertEqual(chain_v2.ability_band(self.profile106, 14.9)["comfort_low"], 13.1)
         synthetic = {"stable_level": 9.0, "b50_min": 9.0}
-        self.assertEqual(chain_v2.ability_band(synthetic, 11.0)["comfort_low"], 9.0)
-        self.assertEqual(chain_v2.ability_band(synthetic, 11.0)["comfort_high"], 10.0)
+        band11 = chain_v2.ability_band(synthetic, 11.0)
+        self.assertEqual(band11["comfort_low"], 9.0)
+        self.assertEqual(band11["comfort_high"], 10.0)
 
-    def test_target11_ability9_distributes_six_comfort_four_challenge(self):
+    def test_target11_ability9_uses_both_bands_and_target_last(self):
         p = dict(self.profile139)
         p.update({"stable_level": 9.0, "stable_level_any": 9.0,
                    "b50_min": 9.0, "b50_max": 9.0})
@@ -94,26 +99,29 @@ class ChainV2Test(unittest.TestCase):
         )
         chain = out["chains"][0]
         self.assertEqual(chain["steps"], 10)
-        self.assertEqual(chain["comfort_count"], 6)
-        self.assertEqual(chain["challenge_count"], 4)
         self.assertEqual(chain["path"][-1]["level_num"], 11.0)
+        self.assertGreaterEqual(chain["comfort_count"], 1)
+        self.assertGreaterEqual(chain["challenge_count"], 1)
+        self.assertEqual(chain["comfort_count"] + chain["challenge_count"], 10)
         comfort = [step["level_num"] for step in chain["path"][:-1]
                    if 9.0 - 1e-9 <= step["level_num"] <= 10.0 + 1e-9]
         challenge = [step["level_num"] for step in chain["path"][:-1]
                      if step["level_num"] > 10.0 + 1e-9]
-        self.assertEqual(len(comfort), 6)
-        self.assertEqual(len(challenge), 3)
+        self.assertEqual(len(comfort), chain["comfort_count"])
+        self.assertEqual(len(challenge), chain["challenge_count"] - 1)
 
-    def test_default_target149_uses_comfort_band_and_six_four_split(self):
+    def test_default_target149_uses_adaptive_comfort_and_challenge(self):
         data = api_server._api_chains(_query(), uid="11753521")
         self.assertEqual(data["model"], "v2")
         self.assertEqual(data["min_level_mode"], "ability")
         self.assertEqual(data["floor_source"], "player_b50")
         self.assertEqual(data["actual"]["chain_steps"], [10] * 5)
         self.assertEqual(data["actual"]["min_level"], 13.2)
-        self.assertEqual(data["chains"][0]["comfort_count"], 6)
-        self.assertEqual(data["chains"][0]["challenge_count"], 4)
-        self.assertNotIn("9.1", str([s["level_num"] for s in data["chains"][0]["path"]]))
+        top = data["chains"][0]
+        self.assertGreaterEqual(top["comfort_count"], 1)
+        self.assertGreaterEqual(top["challenge_count"], 1)
+        self.assertEqual(top["comfort_count"] + top["challenge_count"], top["steps"])
+        self.assertNotIn("9.1", str([s["level_num"] for s in top["path"]]))
         for chain in data["chains"]:
             self.assertTrue(all(step["level_num"] >= 13.2 - 1e-9 for step in chain["path"]))
             self.assertGreater(chain["average_hit"], 0.6)
@@ -192,6 +200,17 @@ class ChainV2Test(unittest.TestCase):
                                            uid="10667199")
         self.assertEqual(lock_standard["chains"][0]["session_count"], 2)
         self.assertEqual(lock_heavy["chains"][0]["session_count"], 1)
+
+    def test_new_player_without_scores_uses_relative_fallback_band(self):
+        data = api_server._api_chains(_query(model=None))
+        self.assertEqual(data["min_level_mode"], "ability")
+        self.assertEqual(data["floor_source"], "ability_band")
+        self.assertEqual(data["ability_band"]["source"], "fallback")
+        self.assertEqual(data["ability_band"]["comfort_low"], 12.9)
+        self.assertEqual(data["ability_band"]["comfort_high"], 14.0)
+        self.assertGreaterEqual(data["actual"]["min_level"], 12.9)
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 12.9 - 1e-9 for step in chain["path"]))
 
     def test_v2_probe_previews_band_and_reports_feasible(self):
         data = api_server._api_chains(_query(min_level=14.0, probe=True), uid="11753521")
