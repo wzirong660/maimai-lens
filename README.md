@@ -73,20 +73,32 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 - **安全**：二维码只在内存中使用，不写 `raw.json`、状态文件或日志；日志只有 `phase=after_login_after_fetch state=...` 等状态。凭据文件/失败状态文件权限均为 600；绑定槽位、同 uid 锁和原始 62 秒安全登出逻辑不变（捕获发生在登录成功且抓取完成后、官方 62 秒安全登出窗口内）。
 - 完整扫码：只有完整扫码会更新 **PC / FC / FS**。自动更新后的页面会标明「达成率 / B50 自动更新于 … · PC / FC / FS 来自 … 完整扫码」；自动更新新增的曲目会先以 PC=0 进入分析，并提示「另有 N 首新成绩的 PC 尚未同步」，下次完整扫码时补齐。
 - 定时器：`MAIMAI_LENS_AUTO_REFRESH_MINUTES` 默认 `30`；设为 `0` 可关闭后台自动更新（仍可手动同步）。代理可用 `MAIMAI_LENS_ARCADE_PROXY` 或兼容的 `arcade_provider_http_proxy`。
+- API 限流：`/api/chains` 60 次/分钟，`POST /api/b50` 30 次/10 分钟，`POST /api/refresh` 20 次/分钟，其他 API 默认 300 次/分钟（`/api/health` 豁免），按 IP/转发头计算；错误邀请码同一 IP 10 次/10 分钟后 429。返回 `code=rate_limited` / `invite_rate_limited` 与 `Retry-After`。可用 `MAIMAI_LENS_RATE_LIMIT=0` 关闭；固定 8 位邀请码应在公开分享前换成 ≥16 位随机码。
 - 扫码并发与安全登出：`MAIMAI_LENS_BIND_CONCURRENCY` 默认 `12`（0/负数/非整数也回退到 12），当前测试服配置为 `12`；最多同时处理 N 个不同玩家的“绑定/后台安全登出”。POST 在数据抓取、raw 保存、profile 构建后返回，随后后台继续原始 62 秒等待、退出请求和 `isLogin=false` 确认；返回后玩家锁和槽位仍保留到登出确认（或清理失败）后才释放，因此第 N+1 个请求会等待约 60–70 秒，不会提前开启官方会话。同一玩家在后台登出完成前再次绑定会返回 409，手动 `/api/refresh` 也会立即返回 409。绑定与自动更新按 uid 互斥，手动/后台刷新之间仍保持互斥。服务日志会区分“auto-refresh-capture / after_login_after_fetch”“data-visible / 返回”“background safe logout confirmed / failed”“slot-released”；另有 `GET /api/health` 显示并发配置和未完成的登出 marker 数。
 - 依赖：`pip install -e '.[arcade]'`（或重跑一键安装脚本）；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」。
 - 官方没有公开的长期成绩 API；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；当前规则下已与官方 B50 逐首核对一致，规则变化或 AP 加成仍以完整扫码为准。
 - **真机验证状态**：自动化测试已覆盖登录后同码捕获顺序、捕获失败不阻断绑定/安全登出、二维码不落盘不写日志、自动刷新失败状态；真实二维码的“一码同时完成安全绑定 + 长期凭据捕获”仍需一次全新真机码验收。在真机结果确认前，不把一次扫码流程宣称为真机通过；若官方在登录后仍拒绝同码捕获，再按真机证据退回兜底并如实报告。
 
-小范围分享（测试服）时，建议加一个共享邀请码，并只通过 HTTPS 隧道对外：
+小范围分享（测试服）时，建议加一个共享邀请码（**至少 16 位随机码**；API 已加滑动窗口限流，但限流不是鉴权），并只通过 HTTPS 隧道对外：
 
 ```bash
 MAIMAI_LENS_INVITE="一串随机字符" .venv311/bin/python web/api_server.py 8765
 ```
 
-`MAIMAI_LENS_HOST` 默认 `127.0.0.1`；`MAIMAI_LENS_DEV_UID` 只用于本机调试（会让未绑定访客直接看到该玩家），**不要**在共享或公网服务上设置。完整的数据与隐私说明见 [docs/DATA.md](docs/DATA.md)。
+`MAIMAI_LENS_HOST` 默认 `127.0.0.1`；`MAIMAI_LENS_DEV_UID` 只用于本机调试（会让未绑定访客直接看到该玩家），**不要**在共享或公网服务上设置。完整的数据与隐私说明见 [docs/DATA.md](docs/DATA.md)；体验版已覆盖/未验证/不承诺清单见 [docs/EXPERIENCE_LIMITS.md](docs/EXPERIENCE_LIMITS.md)。
 
-小范围容量参考（本机 M5 Pro / 48 GB 实测）：已绑定用户并发浏览 B50 / 能力页，几个人到几十个人没有压力；30 个并发能力页计算约 4 秒完成，50 个并发 B50 请求约 0.5 秒。真正的耗时瓶颈是**二维码绑定/后台安全登出**——数据返回约 5–10 秒，官方会话的安全登出仍在后台继续约 62 秒。绑定槽位和玩家锁到登出结束才释放，所以 12 路满载时第 13 个请求会排队约 60–70 秒。默认 12 路，当前测试服也用 `MAIMAI_LENS_BIND_CONCURRENCY=12`；二维码只有几分钟有效期，建议一次不要堆太多。其次是首次加载约 1.5 MB（gzip）页面数据，取决于家庭上行和隧道带宽。当前后端没有账号体系与限流，建议小范围使用并保留邀请码。同一账号的二维码不要重复并发提交；前端在多人排队时会提示可能等待槽位以及二维码过期风险。
+备份/恢复（手动脚本，不是自动离机备份）：
+
+```bash
+.venv311/bin/python scripts/backup_data.py
+.venv311/bin/python scripts/restore_data.py data/backups/maimai-lens-backup-*.tar.gz --dry-run
+# 停服务 → 确认覆盖 → 重启
+.venv311/bin/python scripts/restore_data.py data/backups/maimai-lens-backup-*.tar.gz --yes
+```
+
+备份归档权限 600，包含 `players/`、`sessions.json`、`national_ranks.json`，**未加密**；恢复前默认自动再备份当前数据。恢复是 overlay，不会删除备份后新增的玩家目录。当前 8 位邀请码应在公开分享前换成 ≥16 位随机码。
+
+小范围容量参考（本机 M5 Pro / 48 GB 实测）：已绑定用户并发浏览 B50 / 能力页，几个人到几十个人没有压力；30 个并发能力页计算约 4 秒完成，50 个并发 B50 请求约 0.5 秒。真正的耗时瓶颈是**二维码绑定/后台安全登出**——数据返回约 5–10 秒，官方会话的安全登出仍在后台继续约 62 秒。绑定槽位和玩家锁到登出结束才释放，所以 12 路满载时第 13 个请求会排队约 60–70 秒。默认 12 路，当前测试服也用 `MAIMAI_LENS_BIND_CONCURRENCY=12`；二维码只有几分钟有效期，建议一次不要堆太多。其次是首次加载约 1.5 MB（gzip）页面数据，取决于家庭上行和隧道带宽。当前后端没有账号体系；已加按 IP 的 API 限流和邀请码错误尝试限制（见 `docs/EXPERIENCE_LIMITS.md`），但仍建议小范围使用并保留邀请码。真实 12 路官方并发尚未验证；30 个并发能力页/50 个 B50 请求是历史本地压测，不是官方登录并发验收。同一账号的二维码不要重复并发提交；前端在多人排队时会提示可能等待槽位以及二维码过期风险。
 
 ## 需要你自备的数据（不进仓库）
 
@@ -195,7 +207,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 91 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 101 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -218,7 +230,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **91 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **101 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -228,7 +240,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 91 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 101 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 
@@ -243,12 +255,13 @@ B50 页同时保留原有 **B50 图片**入口，并把 **完整版画像**作�
 
 ## 方法与已知限制
 
-见 [docs/METHOD.md](docs/METHOD.md)。重点：
+体验版边界、已验/未验和安全限制见 [docs/EXPERIENCE_LIMITS.md](docs/EXPERIENCE_LIMITS.md)。算法边界见 [docs/METHOD.md](docs/METHOD.md)。重点：
 
 - CLI `chain`、`greedy` 和能力页紫谱链仍用**整首**的 38 维细标签画像（0.85 加权 cosine + 0.15 Jaccard）；Web 分段多链改为把目标切成 8 段后比较局部 fine-tag 向量。切点仍是按时间硬切，不一定是乐句边界。
 - 权重 `taxonomy.py` 是**手工设定**，不是学出来的。
 - 回归解释力很弱（13+ 的 R² ≈ 14%，带 PC），只能当粗读数；**没有**历史快照，无法验证"练了有没有涨"。
 - PC / FC / FS 来自完整扫码的 `GetUserMusicApi`；自动更新使用的 Arcade 简化成绩接口不返回这些字段，所以它们停留在最近一次完整扫码。自动更新后的 B50 是本地按当前达成率重算的结果。
+- 体验版仍没有账号体系、跨设备恢复、退出/删除入口，Cookie 无过期；Mac/Tailscale 离线即不可用；12 路真实官方并发、15 路真机并发、真实二维码登录后同码捕获都未验证。当前 4 个已有玩家目录没有 `arcade_credential.json`，自动更新尚未真正启用。详见 [docs/EXPERIENCE_LIMITS.md](docs/EXPERIENCE_LIMITS.md)。
 
 ## 致谢
 

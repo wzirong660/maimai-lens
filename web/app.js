@@ -1519,6 +1519,11 @@
           '</div>';
           return;
         }
+        if (response.status === 429 || (data && data.code === 'rate_limited')) {
+          simpleResultEl.innerHTML = '<div class="simple-empty"><div class="empty-icon">停</div>' +
+            '<p>' + esc((data && data.error) || '请求太频繁，请稍后再试。') + '</p></div>';
+          return;
+        }
         if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {
           var chain = pickRecommendedChain(data.chains);
           if (!chain) {
@@ -1599,6 +1604,11 @@
             regionWarningHtml(chart, regionMode()) +
             '<p>' + esc(data.error || '这首歌在当前区域没有可用谱面。') + '</p>' +
           '</div>';
+          return;
+        }
+        if (response.status === 429 || (data && data.code === 'rate_limited')) {
+          advancedResultEl.innerHTML = '<div class="simple-empty"><div class="empty-icon">停</div>' +
+            '<p>' + esc((data && data.error) || '请求太频繁，请稍后再试。') + '</p></div>';
           return;
         }
         if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {

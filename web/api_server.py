@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import ipaddress
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import deque
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +48,33 @@ BIND_CONCURRENCY = parse_bind_concurrency(
     os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "12")
 )
 
+# Simple per-client API abuse protection.  This is not a substitute for
+# authentication; put a real auth/proxy in front before opening the service
+# beyond a small test group.  Override MAIMAI_LENS_RATE_LIMIT=0 to disable.
+RATE_LIMIT_ENABLED = os.environ.get("MAIMAI_LENS_RATE_LIMIT", "1").strip().lower() not in (
+    "0", "false", "off", "no",
+)
+TRUST_PROXY_HEADERS = os.environ.get("MAIMAI_LENS_TRUST_PROXY", "1").strip().lower() not in (
+    "0", "false", "off", "no",
+)
+# (limit, window_seconds).  API paths not listed use DEFAULT_RATE_LIMIT.
+RATE_LIMITS = {
+    ("GET", "/api/chains"): (60, 60),
+    ("GET", "/api/breakdown"): (120, 60),
+    ("GET", "/api/focus"): (120, 60),
+    ("GET", "/api/analysis"): (60, 60),
+    ("GET", "/api/ability"): (60, 60),
+    ("GET", "/api/b50"): (120, 60),
+    ("POST", "/api/b50"): (30, 600),
+    ("POST", "/api/refresh"): (20, 60),
+    ("GET", "/api/avatar"): (120, 60),
+    ("GET", "/api/me"): (300, 60),
+}
+DEFAULT_RATE_LIMIT = (300, 60)
+RATE_LIMIT_EXEMPT = {"/api/health"}
+INVITE_FAILURE_LIMIT = 10
+INVITE_FAILURE_WINDOW = 600
+
 # Auto-refresh and manual score sync stay exclusive with each other. QR binds
 # for *different players* may run in parallel: each sdgb_client owns its own
 # HTTP client and official login session, and the 62-second safe logout wait is
@@ -66,6 +95,78 @@ def _next_bind_id() -> str:
         _bind_log_seq += 1
         seq = _bind_log_seq
     return "b%d" % seq
+
+
+def _client_ip_from(peer: str, forwarded_for: str | None) -> str:
+    """Best-effort client identity for rate limiting behind Tailscale Funnel.
+
+    Funnel/Serve terminates on this machine and appends the original client to
+    X-Forwarded-For; the local TCP peer is loopback.  Trust the last hop only
+    in that loopback-proxy case.  Direct non-loopback peers always keep their
+    own address.
+    """
+    peer = str(peer or "").strip()
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer or "unknown"
+    if not peer_ip.is_loopback or not TRUST_PROXY_HEADERS or not forwarded_for:
+        return str(peer_ip)
+    candidates = [part.strip() for part in str(forwarded_for).split(",") if part.strip()]
+    if not candidates:
+        return str(peer_ip)
+    try:
+        return str(ipaddress.ip_address(candidates[-1]))
+    except ValueError:
+        return str(peer_ip)
+
+
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_EVENTS: dict = {}
+
+
+def _rate_limit_take(identity: str, bucket: str, limit: int, window: float, now: float | None = None):
+    """Take one token from a sliding window.  Returns (allowed, retry_seconds)."""
+    if limit <= 0 or window <= 0:
+        return True, 0
+    now = time.monotonic() if now is None else float(now)
+    key = (str(identity), str(bucket))
+    with _RATE_LIMIT_LOCK:
+        events = _RATE_LIMIT_EVENTS.setdefault(key, deque())
+        while events and now - events[0] >= window:
+            events.popleft()
+        if len(events) >= limit:
+            retry = max(1, int(window - (now - events[0]) + 0.999))
+            return False, retry
+        events.append(now)
+        if len(_RATE_LIMIT_EVENTS) > 20000:
+            for k in [k for k, v in _RATE_LIMIT_EVENTS.items() if not v]:
+                _RATE_LIMIT_EVENTS.pop(k, None)
+        return True, 0
+
+
+def reset_rate_limits(identity: str | None = None) -> None:
+    with _RATE_LIMIT_LOCK:
+        if identity is None:
+            _RATE_LIMIT_EVENTS.clear()
+            return
+        for key in [k for k in _RATE_LIMIT_EVENTS if k[0] == str(identity)]:
+            _RATE_LIMIT_EVENTS.pop(key, None)
+
+
+def clear_rate_limit_bucket(identity: str, bucket: str) -> None:
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_EVENTS.pop((str(identity), str(bucket)), None)
+
+
+def _rate_limit_route(method: str, path: str):
+    if path in RATE_LIMIT_EXEMPT:
+        return None
+    if (method, path) in RATE_LIMITS:
+        return RATE_LIMITS[(method, path)]
+    if path.startswith("/api/"):
+        return DEFAULT_RATE_LIMIT
+    return None
 
 
 def _stamp() -> str:
@@ -293,7 +394,7 @@ class Handler(SimpleHTTPRequestHandler):
         if "/api/" in (self.path or ""):
             sys.stderr.write("[api] " + (fmt % args) + "\n")
 
-    def _json(self, code, obj, cookie=None):
+    def _json(self, code, obj, cookie=None, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -301,8 +402,37 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         if cookie:
             self.send_header("Set-Cookie", cookie)
+        for name, value in (headers or {}).items():
+            self.send_header(str(name), str(value))
         self.end_headers()
         self.wfile.write(body)
+
+    def _client_ip(self) -> str:
+        return _client_ip_from(
+            (self.client_address or ("unknown", 0))[0],
+            self.headers.get("X-Forwarded-For"),
+        )
+
+    def _rate_limit_allowed(self) -> bool:
+        if not RATE_LIMIT_ENABLED:
+            return True
+        path = urllib.parse.urlparse(self.path).path
+        method = (self.command or "").upper()
+        limits = _rate_limit_route(method, path)
+        if not limits:
+            return True
+        limit, window = limits
+        identity = self._client_ip()
+        allowed, retry = _rate_limit_take(identity, method + " " + path, limit, window)
+        if allowed:
+            return True
+        self._json(429, {
+            "ok": False,
+            "error": "请求太频繁，请稍后再试",
+            "code": "rate_limited",
+            "retry_after": retry,
+        }, headers={"Retry-After": str(retry)})
+        return False
 
     def _cookie_header(self, sid):
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
@@ -313,6 +443,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         raw = self.path.split("?")[0]
+        if not self._rate_limit_allowed():
+            return
         # serve precompressed charts.json for mobile networks
         if raw.endswith(".json") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             gz = os.path.join(HERE, raw.lstrip("/") + ".gz")
@@ -432,6 +564,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if not self._rate_limit_allowed():
+            return
         if path == "/api/refresh":
             uid = _uid_from_cookie(self)
             if not uid:
@@ -473,9 +607,30 @@ class Handler(SimpleHTTPRequestHandler):
             if not qr:
                 _log_bind("%s reject reason=unrecognized_qr elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
                 return self._json(400, {"ok": False, "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"})
-            if INVITE_CODE and str(data.get("invite") or "") != INVITE_CODE:
-                _log_bind("%s reject reason=invite elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
-                return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
+            if INVITE_CODE:
+                invite_ok = str(data.get("invite") or "") == INVITE_CODE
+                if not invite_ok:
+                    allowed, retry = _rate_limit_take(
+                        self._client_ip(), "invite-fail",
+                        INVITE_FAILURE_LIMIT, INVITE_FAILURE_WINDOW,
+                    )
+                    if not allowed:
+                        _log_bind(
+                            "%s reject reason=invite_rate_limit retry=%ss elapsed=%.1fs",
+                            bind_id, retry, time.monotonic() - bind_started,
+                        )
+                        return self._json(429, {
+                            "ok": False,
+                            "error": "邀请码尝试次数过多，请稍后再试",
+                            "code": "invite_rate_limited",
+                            "retry_after": retry,
+                        }, headers={"Retry-After": str(retry)})
+                    _log_bind("%s reject reason=invite elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
+                    return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
+                clear_rate_limit_bucket(self._client_ip(), "invite-fail")
+                # A correct invite must not be locked out by prior wrong guesses.
+                # Failures are tracked under a separate bucket; successful
+                # submits clear only that bucket.
             ready = concurrent.futures.Future()
             _start_bind_worker(bind_id, qr, bind_started, bind_started_epoch, ready)
             try:
@@ -1133,6 +1288,9 @@ if __name__ == "__main__":
     host = os.environ.get("MAIMAI_LENS_HOST", "127.0.0.1")
     print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
     print("bind concurrency: %d" % BIND_CONCURRENCY, flush=True)
+    if INVITE_CODE and len(INVITE_CODE) < 16:
+        print("warning: MAIMAI_LENS_INVITE is short (%d chars); use a longer "
+              "invite code before sharing publicly" % len(INVITE_CODE), flush=True)
     _log_startup_pending_logouts()
     _configure_sdgb_logout_logging()
     if AUTO_REFRESH_MINUTES > 0:

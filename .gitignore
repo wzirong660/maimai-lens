@@ -25,3 +25,6 @@ __pycache__/
 portrait*.jpg
 portrait*.png
 player_raw*.json
+
+# local backup archives (private data)
+backups/

@@ -66,8 +66,9 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 小范围测试可以设置 `MAIMAI_LENS_INVITE` 共享邀请码，并通过 HTTPS 隧道（Cloudflare Tunnel / Tailscale Funnel 等）对外；每个浏览器有独立的会话 cookie，数据按玩家分目录保存，互不可见。
 - 不要设置 `MAIMAI_LENS_DEV_UID`（它会让未绑定的访客直接看到该玩家数据）；也不要绑定 `0.0.0.0` 到没有 TLS/限流的公网接口。
 - 每次 `POST /api/b50` 在登录、数据抓取、登录后同码捕获、raw 保存和 profile 构建后返回；官方 `sdgb_client` 会话继续在后台完成原始 62 秒安全等待、退出请求和 `isLogin=false` 确认。返回后该 uid 的玩家锁和绑定槽位仍保留到后台登出结束/失败才释放，第 N+1 个请求因此排队；同一 uid 的后续绑定或手动 `/api/refresh` 在窗口内立即返回 409。默认 12 路（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 12），当前测试服配置 12 路；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘/不写日志；捕获成功写入 `arcade_credential.json`（600）并自动启用，失败只记录捕获状态/失败状态。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）；失败不改旧 raw，B50 显示“自动更新失效，请重新扫码启用”。
-- 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
-- 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、限流、删除与审计。在线部署时只把代码放进镜像，玩家数据挂载在持久化私有卷里。
+- 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。sdgb_client 本次清理内部有 3 次“登出+验证”尝试；最终失败后体验版不持久化 token，无法安全手动重试，只能等官方会话释放或重新扫码。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
+- 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、真正的鉴权、删除与审计。API 已加按 IP 滑动窗口限流（`/api/chains` 60/分钟、`POST /api/b50` 30/10 分钟、`POST /api/refresh` 20/分钟等）和邀请码错误尝试限制（10 次/10 分钟）；限流是内存态、重启用重置，且不是鉴权。当前 8 位固定邀请码建议在公开分享前换长随机码。
+- 手动备份/恢复：`scripts/backup_data.py` 生成 `data/backups/maimai-lens-backup-*.tar.gz`（chmod 600，未加密），包含 `players/`、`sessions.json`、`national_ranks.json`；`scripts/restore_data.py <archive> --dry-run`，停服务后 `--yes` 恢复，恢复前默认再存 `maimai-lens-pre-restore-*.tar.gz`。恢复是 overlay，不删除当前比备份更新的玩家目录；自动备份/离机备份尚未实现。详情见 [EXPERIENCE_LIMITS.md](EXPERIENCE_LIMITS.md)。
 - B50 完整版画像使用当前玩家数据：B50/能力/分析接口 + 头像 `GET /api/avatar`（需要会话 cookie，读取 `data/players/<uid>/portrait*.jpg`）。图像在浏览器本地 Canvas 生成，头像不进入公开静态目录。全国排名百分比读取手工维护的 `data/national_ranks.json`（当前账号按用户给定记录 15.2%）；它不是官方实时排名源，需自行更新，缺失时画像回退为 Rating 段位色标。
 
 ## 删除自己的数据
