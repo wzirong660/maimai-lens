@@ -249,7 +249,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 地图页 `#/arcades`：公开可打开（未绑定也保留“机厅”次级入口；个人功能仍要求绑定）。数据来源与许可见 `data/arcades/README.md` 和页面底部；快照 2026-11-29。
 - API：`/api/arcades/meta`、`/api/arcades`、`/api/arcades/map`、`/api/arcades/{id}`、`/api/arcades/status`、`/api/arcades/manifest`、`/api/arcades/license`、`/api/arcades/source`；只读、无个人数据。许可证/manifest 经 API 提供，页面链接不再是根目录静态路径。`/api/arcades` 列表按需分页，`/api/arcades/map` 先城市聚合再城市门店。
 - 状态：`/api/arcades/status` 代理 [isMaiDown](https://mai.chongxi.us) `/api/bot`；服务端 30 秒缓存，失败不返回旧成功。`MAIMAI_LENS_ISMaiDOWN_URL` 可覆盖；未配置/失败显示“暂不可用”。
-- 地图：Leaflet 1.9.4（MIT，vendor）；高德栅格瓦片；GCJ-02 城市/门店；WGS-84 与无坐标不叠加。底图来源/版权与数据许可在页面标注。
+- 地图：Leaflet 1.9.4（MIT，vendor）；高德栅格瓦片；GCJ-02 城市/门店；WGS-84 与无坐标不叠加。底图来源/版权与数据许可在页面标注。详细报告见 `全国音游地图与娱乐嵌入_20261224.md`。
 - 数据更新：`.venv311/bin/python scripts/update_arcades.py`（或 `--source`）；校验上游 manifest SHA-256；保留 LICENSE/manifest/来源。数据文件 759 KB gzip（源 12.83 MB，裁剪后 4.98 MB raw）。
 - 工具/占位：Rating 计算器可用；排卡/好友对比/谱面预览明确待确认或下一批；试听明确无音频源。B50/回顾的日签与曲库随机/猜歌不占一级导航。
 - 测试：`tests/test_arcades.py`（数据计数/筛选/地图坐标/隐私/状态缓存）、`tests/test_arcades_api.py`（HTTP 路由）、`web/test_arcadetools.js`；浏览器 CDP 390px 验证地图/筛选/详情/全屏/状态/计算器/随机/日签/猜歌/试听空态。
