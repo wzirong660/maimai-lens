@@ -90,6 +90,12 @@ class QQBridgeCliTest(unittest.TestCase):
             for value in (openid, "11753521", self.bridge.internal_token()):
                 self.assertNotIn(value, result.stdout)
                 self.assertNotIn(value, result.stderr)
+            legacy_json = self.cli("handle", "--json", "--openid", openid, "--text", "B50",
+                                   env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
+            self.assertEqual(legacy_json.returncode, 0, legacy_json.stderr)
+            legacy_payload = json.loads(legacy_json.stdout)
+            self.assertEqual(legacy_payload["images"], payload["images"])
+            self.assertEqual(legacy_payload["caption"], payload["caption"])
 
     def test_json_output_and_no_token_or_openid(self):
         code = self.bridge.generate_code("11753521")["code"]

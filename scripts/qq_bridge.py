@@ -198,6 +198,8 @@ def _parser() -> argparse.ArgumentParser:
     handle.add_argument("--openid", default="")
     handle.add_argument("--nickname", default="")
     handle.add_argument("--group-openid", default="")
+    handle.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                        help="output the image-first structured JSON (same as command)")
 
     command = sub.add_parser("command", help="image-first structured JSON command for the QQ group agent")
     command.add_argument("--text", required=True)
