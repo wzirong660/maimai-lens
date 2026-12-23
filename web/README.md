@@ -4,18 +4,19 @@
 
 > **2026-12-22 更新（轻量自动更新）**：二维码由 `maimai_lens/qr_extract.py`（`nonebot-plugin-rikka-extra`）一次全量抓取，每个浏览器使用独立会话 cookie，数据存 `data/players/<uid>/raw.json`。（该版本原设计为首次绑定同时用 `maimai-ffi` 保存长期只读凭据；2026-12-23 起因二维码会被预解析消耗，绑定流程改为只解析一次、暂不自动保存凭据，见上方说明。）
 
-把「maimai 谱面分析 + 分段多链 + 本地 B50 + 拆歌 / 焦点链 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与整谱单链可离线使用**；分段多链需要本地 `/api/chains` 和 `data/segments.jsonl.gz`，B50、分析、拆歌与焦点链需要同一个服务的 `api_server.py`；没有索引或纯静态托管时会退回整谱单链。
+把「maimai 谱面分析 + 默认简单练法 / 完整难点链 + 本地 B50 + 只看某一个难点 + 曲绘」做成了移动端可用的 PWA。**谱面库、搜索、详情与整谱单链可离线使用**；默认/完整练法需要本地 `/api/chains` 和 `data/segments.jsonl.gz`，B50、分析、只看某一个难点需要同一个服务的 `api_server.py`；没有索引或纯静态托管时会退回整谱单链。
 
 - 首页 `#/`：只有品牌标题、价值说明、`B50 查分` 和隐私说明；搜索和其他功能通过绑定后的顶部导航进入。已绑定的浏览器会自动把主按钮改成「查看我的能力」。
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，7095 张谱面分页列表；顶部导航「谱面」进入，详情页「返回列表」也回到这里。
-- 详情：曲名、难度/定数、BPM、物量、时长、NPS、2 秒峰值、粗类、细标签 Top 15 强度条、tap/hold/slide/touch/break。
-- 生成多链：步数 2–14（默认 10）、最低定数（默认 0，可填 13.7）、可折叠的高级 gap 设置；把目标拆成 5 个左右配置，每个配置一条链，全部以目标收尾；表格显示匹配到的目标配置段和局部相似度；可复制/导出 `.md`，也可生成一张**树状图 PNG**（目标为根、配置为分支，节点按“靠近目标程度 × 局部相似度”放大）。无分段索引时退回旧版整谱单链（结果上方有说明）。
+- 详情：首屏曲名、难度/定数、主按钮「这首歌难在哪 / 给我一条练法」、BPM、物量、时长和 note 构成；NPS、2 秒峰值、粗类、难点标签/强度条折叠在「高级数据」；原拆歌/焦点链折叠为「只看某一个难点」，默认不展开。
+- 练法页：默认自动给**一条**推荐练法：5 首（含目标，即 4 首练习 + 目标），首屏有目标、主要难点、一句话结论、路线一览、第一首和主按钮「生成练习分享图」；纵向步骤卡逐首显示「练什么 / 练的是哪一段 / 为什么选它」，最后回到目标。普通页面不使用配置、链路、焦点链、相似度、Δ、NPS、峰值、粗类等算法词。
+- 高级选项（默认折叠）：可改推荐练法的几首/起点/每首难度升幅；另有完整多链设置（默认 10 首、原参数），点「查看全部难点链 / 高级分析」后按原 `/api/chains` 结果展示 5 条难点段，高级数据（NPS/峰值/目标段）、可复制/导出的练法、原始 JSON 下载都在里面；5 分支技术树图仍可生成。无分段索引时退回整谱单链。
 - B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 文本、机台/微信链接（`.../qrcode/req/MAID...` 自动转 `SGWCMAID`）、上传二维码图片或直接粘贴二维码截图（本地 jsQR 解析）；按单曲 rating 降序、点击行跳转对应谱面详情（表格含 PC 列）；支持生成 B50 专属分享图（玩家名 / Rating / B35+B15 全部曲目、封面、达成率、PC 与单曲 rating）和完整版玩家画像；生成后先预览再保存到本机。首次绑定只做一次二维码解析；自动更新凭据暂不自动保存，页面会在无凭据时显示「自动更新暂未启用」。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
-- 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与链路；链底可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制，在站内预览后可保存 PNG。
-- 拆歌 / 焦点链：详情页底部「拆歌（分段）」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 点选难点后按 `/api/focus` 生成焦点链，支持 floor / max_drop，行可点击跳详情。
-- 曲绘：谱面库结果 40px、详情 180px、链路表/步骤卡 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
-- 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/拆歌/焦点链永远读取实时数据；外链曲绘断网时自然走占位。
+- 能力：顶部导航「能力」进入 `#/ability`，请求 `/api/ability`；展示能力雷达、短板/强项标签、B50 评价、吃分推荐、紫谱推荐与练习顺序；练习起点可切换，点「生成海报」由 `poster.js` 在 Canvas 上绘制，在站内预览后可保存 PNG。
+- 只看某一个难点：详情页折叠区「只看某一个难点」里点「查看各段难点」请求 `/api/breakdown`，展示 8 段时间/NPS/峰值/Top 标签；chips 选择难点后按 `/api/focus` 给出只练这些难点的顺序（按钮已改成玩家文案），行可点击跳详情。默认页面不显示 NPS/峰值。
+- 曲绘：谱面库结果 40px、详情 180px、练法步骤卡 64–82px、高级表 36px、B50 行 36px；优先本地 `web/covers/<song_id>.webp`，再试 diving-fish、lxns，最后用 CSS 渐变 + 曲名首字占位。
+- 离线：`manifest.webmanifest` + service worker 预缓存 app 与 data；使用 192/512 PNG 图标，支持添加到主屏幕。`/api/*` 明确不经过 SW 缓存，B50/分析/只看某一个难点永远读取实时数据；外链曲绘断网时自然走占位。
 - 算法：复刻 `maimai_lens/chain.py` 的层级候选池、25 定数分箱、动态规划与强度惩罚。
 
 ## 视觉与背景
@@ -61,22 +62,22 @@ python3 web/api_server.py 8765
 - 如果从未绑定，GET 会返回 404，页面显示二维码输入框；二维码文本只在同源 POST 给本地服务。
 - 同一个服务还提供 `/api/analysis`、`/api/ability`、`/api/breakdown`、`/api/focus`；`POST /api/refresh` 触发一次自动更新；前端不缓存这些响应。
 - 自动更新需要额外安装 `maimai-ffi`（`pip install -e '.[arcade]'`）；未安装时 B50 / 能力页仍可正常使用，只显示「自动更新组件未安装」。后台更新间隔由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制，默认 30 分钟，设 `0` 关闭。
-- 详细 API 行为见下方「B50 功能」和「分析 / 拆歌 / 焦点链」。
+- 详细 API 行为见下方「B50 功能」和「分析 / 只看某一个难点」。
 
-## 分析 / 拆歌 / 焦点链
+## 分析 / 只看某一个难点（原拆歌 / 焦点链）
 
 - 分析页 `#/analysis`：`GET /api/analysis?level_min=14`；下拉可切换 13.0 / 13.5 / 14.0 / 14.4。展示四象限、弱项标签（avg + weight）、强项标签和真卡点 Top 20。点击卡点行按 `chart_id` 或 `song_id + 难度` 找到 `charts.json` 行号并跳到详情。
-- 详情页底部「拆歌（分段）」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
-- 「按这些难点生成链」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
+- 详情页折叠区「只看某一个难点」里点「查看各段难点」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
+- 「只练这些难点」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
 - 分段多链：`GET /api/chains?chart_id=<chart_id>&steps=10&min_level=0&min_gap=0.45&max_gap=1.10`。返回目标 8 段、按段相似度聚出的配置，以及每个配置一条从易到难并以目标收尾的链；每步包含候选谱中命中的那一段、时间和局部相似度。需要先运行 `scripts/build_segments.py` 生成 `data/segments.jsonl.gz`；没有索引时接口返回 503，页面退回整谱单链。
 - 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、整谱链路和 B50 降级页。
 
 ## 能力页
 
-- 进入 `#/ability` 后请求 `GET /api/ability`（可选 `floor` 参数，如 `?floor=11.5` 覆盖链底）；需要已绑定玩家。
+- 进入 `#/ability` 后请求 `GET /api/ability`（可选 `floor` 参数，如 `?floor=11.5` 覆盖练习起点）；需要已绑定玩家。
 - 能力雷达与分组条：`maimai_lens/ability.py` 用 `chart_stats.avg` 计算同谱残差，按细标签强度聚合到 8 个分组（`体能` 合并为 `耐力`）。
-- B50 评价、吃分推荐（下一档 rating 增量）与紫谱链路：吃分推荐按 `next threshold` 计算在榜/未在榜的增量；链路以 Master 目标调用 `greedy_chain`，链底默认 `max(9.0, floor((B50 均定 - 1) × 2) / 2)`，并排除 `宴` 谱。
-- 「生成海报」：`poster.js` 用 Canvas 2D 重绘能力雷达、评价、Top 8 吃分推荐和 4 条链路，导出 1200×宽的自适应 PNG；生成后在图片预览层点「保存到本机」。不请求 CDN、不把数据发给第三方。
+- B50 评价、吃分推荐（下一档 rating 增量）与紫谱练习顺序：吃分推荐按 `next threshold` 计算在榜/未在榜的增量；练习顺序以 Master 目标调用 `greedy_chain`，练习起点默认 `max(9.0, floor((B50 均定 - 1) × 2) / 2)`，并排除 `宴` 谱。
+- 「生成海报」：`poster.js` 用 Canvas 2D 重绘能力雷达、评价、Top 8 吃分推荐和 4 条练习顺序，导出 1200×宽的自适应 PNG；生成后在图片预览层点「保存到本机」。不请求 CDN、不把数据发给第三方。
 
 ## B50 功能
 
@@ -90,6 +91,7 @@ python3 web/api_server.py 8765
 - 纯静态托管（GitHub Pages 等）：`/api/b50` 会 404（可能是 HTML），页面显示 **「B50 需要本地服务」**，不影响谱面库和链路功能。
 - B50 专属图片：`b50poster.js` 以 1200px 宽、5 列卡片重排 Best 50；顶部显示玩家名、全成绩 / PC、B35+B15 与 Rating，B35 / B15 每张卡显示本地曲绘、DX/SD、达成率、档位标签、定数、单曲 rating 与 PC，底部给出 B50 评价。生成后进入站内预览层，点「保存到本机」下载 PNG；手机上也可长按预览图保存。
 - B50 完整版玩家画像：作为 B50 页主分享图入口（顶部主按钮 + 下方 CTA），保留原「B50 图片」作为第二入口。点击时按需请求 `/api/ability` 与 `/api/analysis?level_min=14`，由 `b50poster.js` 的 `renderFull` 在 Canvas 上生成 **1200×3458 PNG**（目标参考 1200×2800，因内容完整与 B50 四列可读性加高）：首屏头像/昵称/段位/全国前百分比/全成绩/PC、Rating、B35/B15、能力雷达、一句话结论、强项/短板；随后 B50 评价、4 张吃分推荐、个人能力详情/卡点，最后是四列 Best 50 全部 50 首。B50 评价前移，B50 卡片加高、曲名最多三行并自动缩字，达成率/单曲 rating 放大；详情不再重复列出强弱标签。头像通过需要会话 cookie 的 `GET /api/avatar` 读取；全部图像和数字来自当前玩家，不请求外部服务。生成后进入同一站内预览层并保存 PNG。
+- 简单练习分享图：练法页主按钮「生成练习分享图」调用 `chaintree.js` 的 `renderSimple`，生成 1200×1612 PNG：目标在顶，下面 4 首练习 + 目标纵向主链，每首有「练什么 / 练的是哪一段 / 为什么」；目标在底部再次出现。技术型 5 分支树图和「生成技术树图」按钮保留在高级结果里（1800×2035）。
 - 全国排名百分比：B50 / 能力页和完整画像读取 `data/national_ranks.json`（需要会话 cookie 才跟头像一起使用；当前账号 11753521 写入用户给定值 15.2%）。这是手工数据，不是官方实时排名接口；文件缺失/无效时完整画像回退为 Rating 段位色标。
 - **自动更新（当前暂缓）**：`GET /api/b50` 返回 `meta`（完整同步时间、最后更新时间、是否启用自动更新、是否安装组件）。已有长期凭据时，B50 页仍可显示「同步成绩」按钮，点击后 `POST /api/refresh` 通过旧凭据拉取最新达成率 / DX 分并重算 B50；但当前绑定流程为了只解析一次二维码，不再自动保存新凭据，无凭据时页面显示「自动更新暂未启用」。后续会提供单独的二次扫码启用入口。
 - **清除绑定**：当前后端没有删除/清空接口，所以没有做按钮，避免出现假操作。需要时删除 `data/players/<uid>/` 或 `data/sessions.json` 中对应会话，并重启服务；自动更新凭据也在 `data/players/<uid>/arcade_credential.json`，删除玩家目录时会一起清掉。
@@ -97,7 +99,7 @@ python3 web/api_server.py 8765
 ## 曲绘
 
 - 来源顺序：本地 `web/covers/{song_id}.webp` → `https://www.diving-fish.com/covers/{song_id}.png` → `https://assets.lxns.net/maimai/jacket/{song_id}.png` → 本地占位（CSS 渐变 + 曲名首字）。
-- 位置：谱面库结果列表 40px；详情页 180px；链路表和步骤卡 36px；B50 每行 36px；分析卡点行和焦点链行也使用小图。
+- 位置：谱面库结果列表 40px；详情页 180px；练法步骤卡 64–82px；高级表和 B50 行 36px；分析卡点行和只练难点结果行使用小图。
 - B50 行优先使用标题 + 难度 + 定数匹配到的 charts `song_id` 请求曲绘（当前 50 首 B50 全部匹配成功），匹配不到时退回 API 返回的 score `id`。
 - 所有曲绘 `<img>` 使用 `loading="lazy"`、`referrerpolicy="no-referrer"`；`onerror` 里依次切换下一级源，全部失败后隐藏图片并显示占位，不留破图。
 - 本地 `covers/` 命中时是同源资源，由 Service Worker 按现有运行时逻辑缓存；未命中时才跨域请求外链，SW 对跨域请求直接放行、不预缓存、不做 runtime cache。离线且本地未命中时显示占位。
@@ -136,12 +138,13 @@ quick tunnel 的 URL 每次重启都会变化，适合临时自用；长期使�
 web/
 ├── index.html              # 页面壳
 ├── style.css               # 系统字体、移动端适配、安全区
-├── app.js                  # 着陆页/谱面库/详情/链路/B50/分析、拆歌/焦点链、路由、复制导出
+├── app.js                  # 着陆页/谱面库/详情/默认练法/高级分析/B50/只练一个难点、路由、复制导出
+├── pathsimple.js           # 把多链结果整理成一条玩家可读的练法模型（默认页面与简单分享图共用）
 ├── path.js                 # 训练链路纯算法（浏览器与 Node 共用）
 ├── b50.js                  # B50 标题/难度匹配辅助（浏览器与 Node 共用）
 ├── poster.js               # 能力页一键海报：Canvas 2D 绘制导出 PNG
 ├── b50poster.js            # B50 专属图与完整版玩家画像：Canvas 2D 绘制、预览与导出 PNG
-├── chaintree.js            # 多链训练树图：Canvas 2D 绘制、预览与导出 PNG
+├── chaintree.js            # 简单练习分享图 + 5 分支技术训练树图：Canvas 2D 绘制、预览与导出 PNG
 ├── vendor/jsqr.js          # 本地上传二维码图片解码（Apache-2.0，附 LICENSE）
 ├── manifest.webmanifest    # PWA manifest，应用名「舞萌链路」
 ├── sw.js                   # service worker：预缓存 + 离线导航，明确绕过 /api/*
@@ -180,7 +183,7 @@ MAIMAI_LENS_DATA=/Users/gugugaga/Desktop/maimai-lens/data python3 build.py
 
 1. 精简字段并生成 `web/data/charts.json`（`vector` 保留 3 位小数，`fine_tags` 只保留 ≥0.01 的项），同时写出 `web/data/charts.json.gz`（预压缩副本，避免 api_server 读到旧压缩数据）。
 2. 从 `taxonomy.py` 导出 `VECTOR_NAMES`、`VECTOR_WEIGHTS`、`FINE_TAG_NAMES`、`FINE_GROUP_BY_TAG` 等到 `web/data/taxonomy.js`。
-3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/b50/b50poster/poster/chaintree/vendor-jsqr/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
+3. 用 `charts.json + taxonomy.js + aliases.json + app shell`（index/style/path/pathsimple/b50/b50poster/poster/chaintree/vendor-jsqr/app/manifest/sw/图标）的 SHA-256 生成 `web/data/version.js`，service worker 用它当缓存版本。**修改前端资源后也要重跑 `build.py`**，否则已安装的 SW 可能继续使用旧缓存。数据或前端变化后重新部署，SW 会安装新缓存；新 SW 接管后当前页会自动刷新一次（从很旧的版本首次升级时，如果仍看到旧数据，手动刷新一次即可）。
 
 图标已经提交，只有想改设计时才需要 `python3 make_icons.py`（依赖 Pillow、numpy 和 macOS 系统字体 Hiragino Sans GB / Arial Bold）。
 
@@ -236,7 +239,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 每配置用与旧链相同的定数 gap / 步数 DP，但**去掉**整谱 BPM / NPS / 峰值强度单调约束；分数由局部相似度决定。每条链都包含目标。
 - 候选池按 0.25 定数分箱保留 12 首；目标同曲的更简单难度会保留。链与链可以共享曲目；同一配置只输出一条链。
 - 目标段/候选段都是等时长切分，切点不保证是乐句边界；阈值与配置聚类是启发式。`raputa` 目标会拆出楼梯/纵扫、交互、跨手、变速、单双押等配置，楼梯链包含 Death Scythe Master。
-- 结果页的两处「生成图片」按钮调用 `chaintree.js`，在浏览器 Canvas 上生成 1800px 宽的训练树 PNG，先站内预览，再点「保存到本机」下载；不请求第三方服务，曲绘只读本地 `web/covers/`，缺失时用首字渐变占位。节点大小 = 局部配置相似度 × 定数进度（越靠近目标、相似度越高越大）；目标为最大根节点。树从上到下是“目标 → 更难 → 更易”，练习方向从下往上。
+- 练法页主按钮「生成练习分享图」调用 `chaintree.js` 的 `renderSimple`，生成 1200px 宽的单链纵向图；高级结果里的「技术树图」按钮调用原 `render`，生成 1800px 宽的 5 分支训练树。两者都先站内预览，再点「保存到本机」；不请求第三方服务，曲绘只读本地 `web/covers/`，缺失时用首字渐变占位。技术树的节点大小 = 局部配置相似度 × 定数进度（越靠近目标、相似度越高越大）；目标为最大根节点；树从上到下是“目标 → 更难 → 更易”，练习方向从下往上。
 
 ## 测试与验证
 
@@ -293,7 +296,8 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
-- B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；多链树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
+- B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
+- 2026-12-23 练法页用户化验收（WKWebView，生产 8765）：raputa/PANDORA 两个目标默认路径均自动出 4 首练习 + 目标，首屏有结论/路线一览/主按钮/第一首；390px 无横向滚动；banned 词只命中站点品牌「舞萌链路」；高级 5 条链（10 首）默认仍与改造前 API 响应哈希一致；技术树图 1800×2035、焦点链 7 首；简单分享图 1200×1612。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。
 - 404 JSON（未绑定）会显示二维码表单；用模拟接口验证了 POST 失败时 error 原样显示、输入保留、成功后自动刷新为 B50；纯静态 `http.server` 下显示「B50 需要本地服务」。
@@ -309,7 +313,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - **fine_tags 截断**：只存 ≥0.01 的细标签；算法报告阈值为 0.25/0.30，因此不会影响候选过滤与 common/missing 判断；详情页 Top 15 也只显示正强度标签。
 - **数据字段**：为控制体积未打包 `bpm`、`coarse_class_confidence`、原始 `fine_raw_vector` 等字段；页面 BPM 使用 `bpm_max`，变速信息使用 `bpm_changes`。原始数据仍在 `data/features.jsonl`。
 - **重复 chart_id**：8 个重复 chart_id 的谱面全部保留；链接使用行序号而不是 chart_id。
-- **低定数目标**：默认 10 步在部分低等级目标上可能无解，页面会提示「未找到可行链路：可尝试减少步数或降低最低定数。」并保留表单；这与 `path.py` 的无解判定一致。
+- **低定数目标**：完整多链默认 10 首在部分低等级目标上可能无解；默认简单练法固定用 5 首（含目标）请求，失败时会退回整谱单链。高级表单可调整，不能把无解当作已找到。
 - **B50 依赖本地服务**：`/api/b50` 不在纯静态包里，必须和 `api_server.py` 同源运行；纯静态托管只显示降级提示。前端按“标题 + 难度 + 定数”严格匹配，当前 B50 的 50 首全部可匹配；若未来谱面库缺歌或改名，会提示「不在谱面库」。
 - **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。请删除 `data/players/<uid>/`（含 `raw.json` 与 `arcade_credential.json`）或 `data/sessions.json` 中对应会话；前端不缓存 B50 响应，也不接触凭据文件。
 - **自动更新边界**：自动更新用的是只读 Arcade 简化成绩接口，不返回 PC / FC / FS；这些字段只有完整扫码（B50 页「扫码更新」）才更新。B50 / Rating 由本地按当前达成率重算；当前规则下与官方 B50 逐首核对一致，但 AP / FC 加成或未来规则变化仍以完整扫码为准。后台计划任务只在本地服务运行期间生效；如服务停了，重新启动后会按间隔补一次。

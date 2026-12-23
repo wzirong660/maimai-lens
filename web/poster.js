@@ -628,7 +628,7 @@
     drawText(ctx, bucket, x + width - 18, y + 60, {
       size: 10.5, weight: 600, color: C.faint, align: 'right'
     });
-    drawText(ctx, '链路 ' + fmt(chain.floor, 1) + ' → ' + fmt(chain.level_num, 1),
+    drawText(ctx, '从 ' + fmt(chain.floor, 1) + ' 到 ' + fmt(chain.level_num, 1),
       x + 18, y + 86, { size: 10.5, weight: 600, color: C.faint });
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
     ctx.setLineDash([4, 4]);
@@ -674,13 +674,13 @@
     var chains = (data.chains && data.chains.targets) || [];
     var images = data.__images || {};
     var floor = data.chains ? data.chains.floor : null;
-    drawText(ctx, '紫谱推荐 & 链路', M, top, { size: 20, weight: 800 });
-    drawText(ctx, '链底 ' + (floor === null || floor === undefined ? '—' : fmt(floor, 1)),
+    drawText(ctx, '紫谱推荐 & 练习顺序', M, top, { size: 20, weight: 800 });
+    drawText(ctx, '练习起点 ' + (floor === null || floor === undefined ? '—' : fmt(floor, 1)),
       W - M, top + 5, { size: 12, weight: 600, color: C.faint, align: 'right' });
-    drawText(ctx, '目标取吃分推荐中的 Master 谱；从链底往上，每一步找最相似且定数更高的谱。',
+    drawText(ctx, '目标取吃分推荐中的 Master 谱；从练习起点往上，每一步找最相似且定数更高的谱。',
       M, top + 28, { size: 11.5, weight: 500, color: C.faint, maxWidth: W - 2 * M });
     if (!chains.length) {
-      drawText(ctx, '暂无可用的紫谱链路。', M, top + 62, { size: 13, color: C.muted });
+      drawText(ctx, '暂无可用的紫谱练习顺序。', M, top + 62, { size: 13, color: C.muted });
       return;
     }
     var cardGap = 16;

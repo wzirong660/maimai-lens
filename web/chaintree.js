@@ -691,6 +691,316 @@
     });
   }
 
+  // ---------------------------------------------------------- simple share
+  // The technical 5-branch tree above is kept for the advanced view.  This
+  // renderer is the default share image: target at the top, then one chain
+  // from easy to hard, with a plain-language reason for each song.
+  var SIMPLE_W = 1200;
+  var SIMPLE_M = 60;
+
+  function simpleFitTitle(ctx, text, maxWidth, maxLines, startSize, minSize, weight) {
+    var value = String(text === null || text === undefined ? '' : text);
+    for (var size = startSize; size >= minSize; size -= 0.5) {
+      ctx.save();
+      ctx.font = font(weight || 700, size);
+      var lines = wrapLines(ctx, value, maxWidth, 0);
+      ctx.restore();
+      if (lines.length <= maxLines) return { size: size, lines: lines };
+    }
+    ctx.save();
+    ctx.font = font(weight || 700, minSize);
+    var fallback = wrapLines(ctx, value, maxWidth, maxLines);
+    ctx.restore();
+    return { size: minSize, lines: fallback };
+  }
+
+  function simpleTopBar(ctx, width) {
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = font(800, 22);
+    ctx.fillStyle = C.text;
+    ctx.fillText('舞萌', SIMPLE_M, TOPBAR_Y);
+    var firstWidth = ctx.measureText('舞萌').width;
+    ctx.fillStyle = C.pink;
+    ctx.fillText('练法', SIMPLE_M + firstWidth, TOPBAR_Y);
+    var secondWidth = ctx.measureText('练法').width;
+    ctx.font = font(600, 11);
+    ctx.fillStyle = C.faint;
+    ctx.fillText('MAIMAI LENS', SIMPLE_M + firstWidth + secondWidth + 14, TOPBAR_Y + 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('练习分享图', width - SIMPLE_M, TOPBAR_Y - 1);
+    ctx.restore();
+    ctx.strokeStyle = C.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(SIMPLE_M, 88);
+    ctx.lineTo(width - SIMPLE_M, 88);
+    ctx.stroke();
+  }
+
+  function simplePillRow(ctx, labels, x, y, maxWidth, opts) {
+    var options = opts || {};
+    var chipH = options.height || 27;
+    var gap = options.gap || 8;
+    var size = options.size || 14;
+    var fill = options.fill || 'rgba(255, 255, 255, 0.78)';
+    var stroke = options.stroke || 'rgba(223, 59, 118, 0.22)';
+    var color = options.color || '#65537f';
+    var cursorX = x;
+    var cursorY = y;
+    var bottom = y;
+    ctx.save();
+    ctx.font = font(650, size);
+    labels.forEach(function (label) {
+      var text = String(label === null || label === undefined ? '' : label);
+      var width = Math.min(maxWidth, ctx.measureText(text).width + 22);
+      if (cursorX > x && cursorX + width > x + maxWidth) {
+        cursorX = x;
+        cursorY += chipH + gap;
+      }
+      fillRoundRect(ctx, cursorX, cursorY, width, chipH, chipH / 2, fill, stroke);
+      drawText(ctx, text, cursorX + 11, cursorY + (chipH - size) / 2 - 1, {
+        size: size,
+        weight: 650,
+        color: color
+      });
+      cursorX += width + gap;
+      bottom = cursorY + chipH;
+    });
+    ctx.restore();
+    return bottom;
+  }
+
+  function simpleCard(ctx, step, card, images, options) {
+    var opts = options || {};
+    fillRoundRect(ctx, card.x, card.y, card.w, card.h, 22,
+      opts.fill || 'rgba(255, 255, 255, 0.88)', opts.stroke || C.line);
+    var coverX = card.x + 72;
+    var coverY = card.y + card.h / 2;
+    drawCoverCircle(ctx, images[String(step.coverId !== undefined ? step.coverId : step.songId)],
+      coverX, coverY, 50, step.title, { main: C.pink, tint: '#ffdbe9' }, null);
+
+    var textX = card.x + 140;
+    var textW = card.w - 140 - 18;
+    var titleMax = textW - 150;
+    var title = simpleFitTitle(ctx, step.title, titleMax, 2, 24, 17, 750);
+    drawLines(ctx, title.lines, textX, card.y + 18, title.size * 1.2, {
+      size: title.size,
+      weight: 750,
+      color: C.text,
+      align: 'left'
+    });
+    drawText(ctx, step.difficultyName + ' ' + step.level, card.x + card.w - 18, card.y + 21, {
+      size: 19,
+      weight: 700,
+      color: '#6c5c87',
+      align: 'right'
+    });
+    drawText(ctx, '练什么', textX, card.y + 82, { size: 13, weight: 600, color: '#9b89b6' });
+    simplePillRow(ctx, step.focusTags || [], textX + 52, card.y + 76, textW - 52, {
+      height: 26, size: 13.5, fill: 'rgba(244, 236, 255, 0.92)',
+      stroke: 'rgba(124, 88, 196, 0.22)', color: '#5d497e'
+    });
+    if (step.segmentText) {
+      drawText(ctx, '练的是 ' + step.segmentText, textX, card.y + 111, {
+        size: 14, weight: 550, color: C.faint
+      });
+    }
+    ctx.save();
+    ctx.font = font(550, 14.5);
+    var whyLines = wrapLines(ctx, '为什么：' + (step.why || ''), textW, 2);
+    ctx.restore();
+    drawLines(ctx, whyLines, textX, card.y + 137, 20, {
+      size: 14.5, weight: 550, color: '#6d5c82', align: 'left'
+    });
+  }
+
+  function simpleFooter(ctx, layout) {
+    var y = layout.footerTop;
+    ctx.strokeStyle = C.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(SIMPLE_M, y);
+    ctx.lineTo(layout.width - SIMPLE_M, y);
+    ctx.stroke();
+    drawText(ctx, '按这个顺序练，遇到卡住就多打几遍', SIMPLE_M, y + 18, {
+      size: 15, weight: 650, color: C.muted
+    });
+    var date = new Date();
+    var dateText = date.getFullYear() + '-' +
+      String(date.getMonth() + 1).padStart(2, '0') + '-' +
+      String(date.getDate()).padStart(2, '0');
+    drawText(ctx, '生成于 ' + dateText, layout.width - SIMPLE_M, y + 18, {
+      size: 14, weight: 600, color: C.faint, align: 'right'
+    });
+    drawText(ctx, '目标歌在顶，练顺后最后回到目标。', SIMPLE_M, y + 46, {
+      size: 13, weight: 550, color: C.faint
+    });
+    drawText(ctx, '舞萌练法 · MAIMAI LENS', layout.width - SIMPLE_M, y + 46, {
+      size: 13, weight: 600, color: C.faint, align: 'right'
+    });
+  }
+
+  function renderSimple(model) {
+    if (!model || !model.target || !Array.isArray(model.practice)) {
+      return Promise.reject(new Error('没有可用的推荐练法'));
+    }
+    var target = model.target;
+    var practice = model.practice;
+    var ids = [];
+    function addId(id) {
+      if (id === null || id === undefined || id === '') return;
+      var key = String(id);
+      if (ids.indexOf(key) < 0) ids.push(key);
+    }
+    addId(target.coverId !== undefined ? target.coverId : target.songId);
+    practice.forEach(function (step) {
+      addId(step.coverId !== undefined ? step.coverId : step.songId);
+    });
+
+    return loadCovers(ids).then(function (images) {
+      var width = SIMPLE_W;
+      var heroTop = 108;
+      var heroH = 330;
+      var sectionTop = heroTop + heroH + 26;
+      var cardsTop = sectionTop + 56;
+      var cardH = 190;
+      var cardGap = 16;
+      var cardX = SIMPLE_M + 60;
+      var cardW = width - SIMPLE_M - cardX;
+      var practiceH = practice.length ? practice.length * (cardH + cardGap) - cardGap : 0;
+      var finalTop = cardsTop + practiceH + (practice.length ? 18 : 0);
+      var finalH = 150;
+      var footerTop = finalTop + finalH + 30;
+      var height = footerTop + 86;
+      var layout = {
+        width: width,
+        height: height,
+        footerTop: footerTop,
+        heroTop: heroTop,
+        heroH: heroH,
+        sectionTop: sectionTop,
+        cardsTop: cardsTop,
+        cardH: cardH,
+        cardGap: cardGap,
+        finalTop: finalTop,
+        finalH: finalH,
+        cardX: cardX,
+        cardW: cardW
+      };
+      var canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      drawBackground(ctx, layout);
+      simpleTopBar(ctx, width);
+
+      // Target at the top.
+      fillRoundRect(ctx, SIMPLE_M, heroTop, width - 2 * SIMPLE_M, heroH, 30,
+        'rgba(255, 255, 255, 0.86)', C.line);
+      var targetImage = images[String(target.coverId !== undefined ? target.coverId : target.songId)];
+      var ring = ctx.createLinearGradient(120, heroTop - 120, 120, heroTop + 330);
+      ring.addColorStop(0, C.pink);
+      ring.addColorStop(1, '#ef9b35');
+      drawCoverCircle(ctx, targetImage, 186, heroTop + 170, 84, target.title,
+        { main: C.pink, tint: '#ffdbe9' }, ring);
+      drawText(ctx, '目标歌', 300, heroTop + 22, { size: 14, weight: 700, color: C.pink });
+      var heroTitle = simpleFitTitle(ctx, target.title, 820, 2, 38, 25, 800);
+      drawLines(ctx, heroTitle.lines, 300, heroTop + 52, heroTitle.size * 1.18, {
+        size: heroTitle.size, weight: 800, color: C.text, align: 'left'
+      });
+      drawText(ctx, target.difficultyName + ' ' + target.level, 300, heroTop + 158, {
+        size: 22, weight: 700, color: '#5f4d7d'
+      });
+      drawText(ctx, '主要难在', 300, heroTop + 197, { size: 14, weight: 650, color: '#9b89b6' });
+      simplePillRow(ctx, model.mainTags || [], 376, heroTop + 189, 844, {
+        height: 28, size: 14.5, fill: 'rgba(255, 244, 249, 0.92)',
+        stroke: 'rgba(223, 59, 118, 0.23)', color: '#7e4d7d'
+      });
+      ctx.save();
+      ctx.font = font(550, 18.5);
+      var conclusionLines = wrapLines(ctx, model.conclusion || '', 820, 2);
+      ctx.restore();
+      drawLines(ctx, conclusionLines, 300, heroTop + 238, 25, {
+        size: 18.5, weight: 550, color: '#4f3e69', align: 'left'
+      });
+
+      // The main chain from easy to hard, then back to the target.
+      if (practice.length) {
+        drawText(ctx, '先从这 ' + practice.length + ' 首开始', SIMPLE_M, sectionTop, {
+          size: 30, weight: 800, color: C.text
+        });
+        drawText(ctx, '从易到难，最后回到目标', width - SIMPLE_M, sectionTop + 10, {
+          size: 15, weight: 600, color: C.muted, align: 'right'
+        });
+        var railX = SIMPLE_M + 28;
+        var firstCenter = cardsTop + cardH / 2;
+        var finalCenter = finalTop + 75;
+        ctx.strokeStyle = 'rgba(223, 59, 118, 0.22)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(railX, firstCenter);
+        ctx.lineTo(railX, finalCenter);
+        ctx.stroke();
+        practice.forEach(function (step, index) {
+          var card = {
+            x: cardX,
+            y: cardsTop + index * (cardH + cardGap),
+            w: cardW,
+            h: cardH
+          };
+          simpleCard(ctx, step, card, images, {});
+          var centerY = card.y + card.h / 2;
+          ctx.fillStyle = '#fff8fc';
+          ctx.strokeStyle = 'rgba(223, 59, 118, 0.36)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(railX, centerY, 23, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          drawText(ctx, String(index + 1), railX, centerY - 11, {
+            size: 20, weight: 800, color: C.pink, align: 'center'
+          });
+        });
+        // Final target card.
+        var finalCard = { x: cardX, y: finalTop, w: cardW, h: finalH };
+        fillRoundRect(ctx, finalCard.x, finalCard.y, finalCard.w, finalCard.h, 24,
+          'rgba(255, 247, 251, 0.94)', 'rgba(223, 59, 118, 0.28)');
+        var finalImage = images[String(target.coverId !== undefined ? target.coverId : target.songId)];
+        drawCoverCircle(ctx, finalImage, finalCard.x + 72, finalCard.y + 75, 44,
+          target.title, { main: C.pink, tint: '#ffdbe9' }, null);
+        drawText(ctx, '最后回到目标', finalCard.x + 140, finalCard.y + 24, {
+          size: 15, weight: 700, color: C.pink
+        });
+        var finalTitle = simpleFitTitle(ctx, target.title, finalCard.w - 310, 1, 30, 20, 800);
+        drawLines(ctx, finalTitle.lines, finalCard.x + 140, finalCard.y + 55, finalTitle.size * 1.2, {
+          size: finalTitle.size, weight: 800, color: C.text, align: 'left'
+        });
+        drawText(ctx, target.difficultyName + ' ' + target.level, finalCard.x + 140, finalCard.y + 101, {
+          size: 20, weight: 700, color: '#5f4d7d'
+        });
+        drawText(ctx, '把上面练顺的动作带回原速。', finalCard.x + finalCard.w - 18, finalCard.y + 104, {
+          size: 14, weight: 550, color: C.faint, align: 'right'
+        });
+        ctx.fillStyle = '#fff7fb';
+        ctx.strokeStyle = 'rgba(223, 59, 118, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(railX, finalCard.y + 75, 23, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawText(ctx, '终', railX, finalCard.y + 64, {
+          size: 19, weight: 800, color: C.pink, align: 'center'
+        });
+      }
+      simpleFooter(ctx, layout);
+      return canvasToBlob(canvas);
+    });
+  }
+
   function render(targetInput, data) {
     if (!data || !Array.isArray(data.chains) || !data.chains.length) {
       return Promise.reject(new Error('没有可用的多链数据'));
@@ -724,5 +1034,5 @@
     });
   }
 
-  root.MaimaiChainTree = { render: render };
+  root.MaimaiChainTree = { render: render, renderSimple: renderSimple };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

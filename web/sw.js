@@ -8,6 +8,7 @@ const APP_SHELL = [
   './index.html',
   './style.css',
   './path.js',
+  './pathsimple.js',
   './b50.js',
   './b50poster.js',
   './poster.js',
