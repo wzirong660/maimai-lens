@@ -2927,6 +2927,58 @@
     '</article>';
   }
 
+  function abilityInt(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+  }
+
+  function abilityCoverage(data) {
+    var total = abilityInt(data.total_scores);
+    var feature = abilityInt(data.feature_matched);
+    if (feature === null) feature = abilityInt(data.count);
+    var stat = abilityInt(data.stat_matched);
+    if (stat === null) stat = abilityInt(data.matched);
+    var unmatched = abilityInt(data.unmatched_chart);
+    var missing = abilityInt(data.missing_chart_stats);
+    var below = abilityInt(data.below_min_ach) || 0;
+    var excluded = abilityInt(data.excluded_total);
+    if (excluded === null && total !== null && stat !== null) excluded = Math.max(0, total - stat);
+    return {
+      total: total, feature: feature, stat: stat, unmatched: unmatched,
+      missing: missing, below: below, excluded: excluded
+    };
+  }
+
+  function abilityCoverageNote(data) {
+    var c = abilityCoverage(data);
+    if (c.stat === null || c.total === null) return '';
+    return '<p class="ability-note">仅统计有全服同谱平均的谱面：纳入 ' + c.stat + ' / ' + c.total +
+      ' 条，未纳入 ' + esc(dashValue(c.excluded)) +
+      ' 条。强/弱项是相对全服同谱平均的残差，不代表没有绝对弱项。</p>';
+  }
+
+  function abilityCoverageDetailsHtml(data) {
+    var c = abilityCoverage(data);
+    if (c.total === null || c.stat === null) return '';
+    var reasons = [];
+    if (c.unmatched !== null) reasons.push('谱面未匹配 ' + c.unmatched + ' 条');
+    if (c.missing !== null) reasons.push('缺全服同谱均值 ' + c.missing + ' 条');
+    if (c.below > 0) reasons.push('低于纳入阈值 ' + c.below + ' 条');
+    var reasonText = reasons.length ? reasons.join(' + ') : '未提供拆分';
+    var summaryReasons = reasons.length ? '：' + reasonText : '';
+    return '<details class="ability-coverage">' +
+      '<summary>数据覆盖：纳入 ' + c.stat + ' / ' + c.total + '，未纳入 ' +
+        esc(dashValue(c.excluded)) + ' 条' + summaryReasons + '（查看原因）</summary>' +
+      '<ul>' +
+        '<li>成绩总数：' + c.total + ' 条</li>' +
+        '<li>曲库特征能定位的谱面：' + (c.feature === null ? '—' : c.feature) + ' 条</li>' +
+        '<li>有全服同谱均值、纳入能力分析：' + c.stat + ' 条</li>' +
+        '<li>未纳入：' + esc(dashValue(c.excluded)) + ' 条（' + reasonText + '）</li>' +
+      '</ul>' +
+      '<p>谱面未匹配通常为宴/旧谱或 features 尚未收录的曲目；缺全服同谱均值表示 chart_stats 没有该谱面的 avg。只有纳入项参与雷达、强/弱项和残差。</p>' +
+    '</details>';
+  }
+
   function abilityHtml(data) {
     var groups = data.groups || {};
     var b50 = data.b50 || {};
@@ -2934,6 +2986,7 @@
     var chains = (data.chains && data.chains.targets) || [];
     var floor = data.chains ? data.chains.floor : null;
     var user = data.user || {};
+    var coverage = abilityCoverage(data);
     var recHtml = recs.length ? recs.map(abilityRecRowHtml).join('') :
       '<p class="muted">当前没有可以通过下一档获得 rating 的曲目。</p>';
     var chainHtml = chains.length ? '<div class="ability-chain-grid">' +
@@ -2950,8 +3003,8 @@
       ? '全国前 ' + fmtFixed(data.national_top_percent, 1) + '% · ' : '';
     return '<p class="analysis-summary">' + rankPrefix + esc(user.name || '') + ' · Rating ' +
         fmtRating(data.rating) + '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' +
-        fmtRating(data.rating_b15) + '）· 匹配 ' + esc(dashValue(data.matched)) + ' / ' +
-        esc(dashValue(data.total_scores)) + ' 条成绩</p>' +
+        fmtRating(data.rating_b15) + '）· 纳入能力分析 ' + esc(dashValue(coverage.stat)) + ' / ' +
+        esc(dashValue(coverage.total)) + ' 条成绩</p>' +
       (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
       '<div class="ability-top-grid">' +
         '<section class="panel ability-radar-panel">' +
@@ -2962,6 +3015,7 @@
           abilityRadarSvg(groups) +
           abilityGroupBarsHtml(groups) +
           '<p class="ability-note">残差 = 你的达成率 − 全服同谱平均，按标签强度加权；单位：百分点。</p>' +
+          abilityCoverageDetailsHtml(data) +
         '</section>' +
         '<div class="ability-side">' +
           '<section class="panel ability-tags-panel">' +
@@ -2970,15 +3024,16 @@
                 '<h2 class="section-title">短板标签</h2>' +
                 '<span class="analysis-count">负值越多越弱</span>' +
               '</div>' +
-              abilityTagChipsHtml(data.weak_tags, 'weak', '没有明显的短板标签（各标签均不低于同谱平均）。') +
+              abilityTagChipsHtml(data.weak_tags, 'weak', '没有明显的短板标签（各标签相对全服同谱平均不低于 0；不代表没有绝对弱项）。') +
             '</div>' +
             '<div class="ability-tag-block">' +
               '<div class="analysis-section-head">' +
                 '<h2 class="section-title">强项标签</h2>' +
                 '<span class="analysis-count">正值越多越强</span>' +
               '</div>' +
-              abilityTagChipsHtml(data.strong_tags, 'strong', '没有明显的强项标签（各标签均不高于同谱平均）。') +
+              abilityTagChipsHtml(data.strong_tags, 'strong', '没有明显的强项标签（各标签相对全服同谱平均不高于 0）。') +
             '</div>' +
+            abilityCoverageNote(data) +
           '</section>' +
           '<section class="panel ability-b50-panel">' +
             '<div class="analysis-section-head">' +

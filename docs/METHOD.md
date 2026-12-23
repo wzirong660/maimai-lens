@@ -81,7 +81,8 @@ similarity      = 0.85 × weighted_cosine + 0.15 × Jaccard(active_tags)
 
 能力页把 B50 分析进一步拆成"能力画像 + 收益建议"：
 
-- **标签残差**：对每条成绩取 `达成率 − chart_stats.avg`（同谱全服平均），按细标签强度 `Σ v × residual / Σ v` 汇总；标签权重总和需超过 3。正值为高于同谱平均，负值为低于平均。
+- **覆盖口径**：只有 `b50.match` 能在 features 找到谱面、且 `chart_stats` 有该谱面 `avg` 的成绩才进入残差/雷达。`ability_report` 区分 `total_scores`（全成绩数）、`feature_matched`（features 能定位的谱面数）、`stat_matched`（同时有全服均值的纳入数，兼容字段 `matched`）、`unmatched_chart`、`missing_chart_stats`（另给 `below_min_ach` / `excluded_total`）。只有 `stat_matched` 参与雷达、强项/短板和吃分残差。没有明显短板标签只说明相对全服同谱平均不低，不代表没有绝对弱项。
+- **标签残差**：对每条纳入成绩取 `达成率 − chart_stats.avg`（同谱全服平均），按细标签强度 `Σ v × residual / Σ v` 汇总；标签权重总和需超过 3。正值为高于同谱平均，负值为低于平均。
 - **分组能力**：将标签按 `taxonomy.FINE_GROUP_BY_TAG` 汇总，`体能` 组拆成 3 个耐力标签后再合成 `耐力` 轴；得到 8 维雷达。分组值仍以百分点表示。
 - **B50 评价**：按达成率统计 SSS+ / SSS / SS+，以及平均达成率、平均定数、B35 与 B15 均单曲和 14.4+ 数量。
 - **吃分推荐**：对每个已打成绩找下一个档位（94 / 95 / 96 / 97 / 98 / 99 / 99.5 / 100 / 100.5），用 `single_rating` 计算新单曲 rating；在榜成绩算 `new − cur`，不在榜算 `new − 链底`。只保留下一档，不预测跨多档。

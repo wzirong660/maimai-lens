@@ -2516,6 +2516,36 @@ select {
   line-height: 1.55;
 }
 
+.ability-coverage {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.ability-coverage > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ability-coverage ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.ability-coverage li + li {
+  margin-top: 3px;
+}
+
+.ability-coverage p {
+  margin: 7px 0 0;
+}
+
 .ability-tag-block + .ability-tag-block {
   margin-top: 14px;
   padding-top: 14px;

@@ -85,7 +85,9 @@ def ability_summary(records, chart_stats, min_ach: float = 0.0, min_weight: floa
     """Weighted achievement residual per fine tag and per coarse group.
 
     ``records`` are matched records from :func:`maimai_lens.b50.match` (each
-    carries ``chart``).  For every played chart we take
+    carries ``chart``).  ``matched`` in the result counts only records that
+    have a population average and pass ``min_ach``; it is not the number of
+    feature-matched charts.  For every such chart we take
     ``achievement - population average`` and weight it by each tag's strength.
     Positive group scores mean the player is above the population average on
     the charts they play in that group.
@@ -322,6 +324,17 @@ def ability_report(raw: dict, rows, chart_stats, min_ach: float = 0.0, limit: in
     raw_scores = ((raw.get("api") or {}).get("GetUserMusicApi")) or []
     records = b50_module.match(b50_module.normalize_scores(raw_scores), list(rows))
     summary = ability_summary(records, chart_stats, min_ach=min_ach)
+    total_scores = len(raw_scores)
+    feature_matched = len(records)
+    unmatched_chart = max(0, total_scores - feature_matched)
+    with_stats = [record for record in records
+                  if _chart_stats_entry(chart_stats, record["chart"]) is not None]
+    missing_chart_stats = feature_matched - len(with_stats)
+    below_min_ach = sum(
+        1 for record in with_stats
+        if float(record["achievement"]) < min_ach
+    )
+    stat_matched = summary["matched"]
     profile = player.build_b50(raw, rows)
     evaluation = b50_evaluation(profile)
     recommendations = rating_recommendations(raw, rows, records, limit=limit)
@@ -332,9 +345,19 @@ def ability_report(raw: dict, rows, chart_stats, min_ach: float = 0.0, limit: in
     )[:10]
     return {
         "ok": True,
-        "count": len(records),
-        "total_scores": len(raw_scores),
-        "matched": summary["matched"],
+        # ``count``/``matched`` are kept for older clients.  New callers should
+        # use the explicit coverage fields below: ``feature_matched`` means
+        # b50.match found a feature row; ``stat_matched`` means a population
+        # average existed and the score passed min_ach.
+        "count": feature_matched,
+        "total_scores": total_scores,
+        "feature_matched": feature_matched,
+        "stat_matched": stat_matched,
+        "unmatched_chart": unmatched_chart,
+        "missing_chart_stats": missing_chart_stats,
+        "below_min_ach": below_min_ach,
+        "excluded_total": total_scores - stat_matched,
+        "matched": stat_matched,
         "groups": summary["groups"],
         "group_weights": summary["group_weights"],
         "weak_tags": weak,

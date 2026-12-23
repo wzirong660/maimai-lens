@@ -173,6 +173,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 能力页读取 `/api/ability`，使用已绑定的全成绩、官方 B50 与水鱼 `chart_stats.json`：
 
 - **能力雷达 / 标签残差**：每条成绩取 `达成率 − 全服同谱平均达成率`，按细标签强度加权汇总到 8 个分组；`体能` 合并为 `耐力`。残差为正表示高于同谱平均。
+- **覆盖口径**：顶部显示 `纳入能力分析 stat_matched / total_scores`；`ability_report` 另给 `feature_matched`、`unmatched_chart`、`missing_chart_stats`（以及 `below_min_ach` / `excluded_total`）。只有同时有曲库特征和 `chart_stats.avg` 的谱面参与雷达/强弱点；可展开查看未纳入数量和原因。没有短板标签只表示相对全服同谱平均不低，不代表没有绝对弱项。
 - **B50 评价**：统计 SSS+ / SSS / SS+ 数量、平均达成率与定数、B35 与 B15 均单曲、14.4+ 曲目。
 - **吃分推荐**：对每首已打过的谱取"下一个达成率档位"，计算新单曲 rating；在榜计算增量，不在榜则要超过所在 B35/B15 的最低线。按增量排序。
 - **紫谱推荐 + 练习顺序**：从吃分推荐中取 Master 目标，用贪心链从练习起点（默认 `max(9, floor((B50 均定 − 1) × 2) / 2)`）向上找最相似的低定数谱；可用 `?floor=11.5` 或页面上的"练习起点"覆盖。
@@ -207,7 +208,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 101 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 103 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -230,7 +231,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **101 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **103 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -240,7 +241,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 101 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 103 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 

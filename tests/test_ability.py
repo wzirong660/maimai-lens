@@ -67,6 +67,53 @@ class AbilitySummaryTest(unittest.TestCase):
         self.assertEqual(summary["tags"], [])
 
 
+class AbilityReportCoverageTest(unittest.TestCase):
+    def _raw(self):
+        return {
+            "api": {
+                "GetUserMusicApi": [
+                    {"musicId": 1, "level": 3, "achievement": 995000, "playCount": 1},
+                    {"musicId": 2, "level": 3, "achievement": 985000, "playCount": 1},
+                    {"musicId": 3, "level": 3, "achievement": 999000, "playCount": 1},
+                    {"musicId": 999, "level": 3, "achievement": 990000, "playCount": 1},
+                ]
+            }
+        }
+
+    def test_coverage_fields_separate_feature_and_stats(self):
+        stats = {
+            "1": [None, None, None, {"avg": 99.0}],
+            "3": [None, None, None, {"avg": 99.0}],
+            # Song 2 has a feature row but deliberately no population average.
+        }
+        report = ability.ability_report(self._raw(), ROWS, stats)
+        self.assertEqual(report["total_scores"], 4)
+        self.assertEqual(report["feature_matched"], 3)
+        self.assertEqual(report["stat_matched"], 2)
+        self.assertEqual(report["unmatched_chart"], 1)
+        self.assertEqual(report["missing_chart_stats"], 1)
+        self.assertEqual(report["below_min_ach"], 0)
+        self.assertEqual(report["excluded_total"], 2)
+        # Compatibility fields stay internally consistent.
+        self.assertEqual(report["count"], 3)
+        self.assertEqual(report["matched"], 2)
+        # The B50 evaluation must not change because of coverage reporting.
+        self.assertEqual(report["b50"], ability.b50_evaluation(player.build_b50(self._raw(), ROWS)))
+
+    def test_below_min_ach_is_separate_from_missing_stats(self):
+        stats = {
+            "1": [None, None, None, {"avg": 99.0}],
+            "3": [None, None, None, {"avg": 99.0}],
+        }
+        report = ability.ability_report(self._raw(), ROWS, stats, min_ach=99.8)
+        self.assertEqual(report["stat_matched"], 1)
+        self.assertEqual(report["below_min_ach"], 1)
+        self.assertEqual(report["missing_chart_stats"], 1)
+        self.assertEqual(report["unmatched_chart"], 1)
+        self.assertEqual(report["excluded_total"], 3)
+        self.assertEqual(report["matched"], report["stat_matched"])
+
+
 class B50EvaluationTest(unittest.TestCase):
     def test_counts_and_rates(self):
         b50 = {

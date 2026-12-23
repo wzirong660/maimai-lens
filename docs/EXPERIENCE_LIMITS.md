@@ -4,7 +4,7 @@
 
 ## 当前事实核对
 
-- **线上进程不是旧版本**：当前本机测试服与 Tailscale Funnel 返回的版本为 `18772da10532`；当前 HEAD 包含 `e560489` 及其后的安全/备份改动（见 git log）；公网 `GET /api/chains?chart_id=11778-4&region=cn`、`/api/breakdown?chart_id=11778-4`、`/api/focus?chart_id=11778-6` 均为 200 且 `region=cn`。如果浏览器仍看到旧结果，先硬刷新/清 Service Worker 缓存，或确认访问的是当前 Funnel 端口/实例。
+- **线上进程不是旧版本**：当前本机测试服与 Tailscale Funnel 返回的版本为 `130af171dc34`；当前 HEAD 包含 `e560489` 及其后的安全/备份改动（见 git log）；公网 `GET /api/chains?chart_id=11778-4&region=cn`、`/api/breakdown?chart_id=11778-4`、`/api/focus?chart_id=11778-6` 均为 200 且 `region=cn`。如果浏览器仍看到旧结果，先硬刷新/清 Service Worker 缓存，或确认访问的是当前 Funnel 端口/实例。
 - **4 个已有玩家目录都没有 `arcade_credential.json`**：自动更新实际全部未启用。新的一码捕获代码已部署，但还没有新真实二维码做真机确认；在这之前不能把“首次绑定自动启用”的真机结果写成通过。
 - **真实并发未验证**：只做过真实单码绑定；15 槽位只是 fake 官方客户端的排队模拟，12 路真实官方并发未验证。官方限流不等同于本地信号量。
 - `/api/chains` 等 API **没有登录鉴权**；当前靠邀请码 + 新增限流降低刷接口风险，不是安全边界。
@@ -24,7 +24,7 @@
 - **备份/恢复脚本**：`scripts/backup_data.py` 默认生成 `data/backups/maimai-lens-backup-*.tar.gz`（600），包含 `players/`、`sessions.json`、`national_ranks.json`；`scripts/restore_data.py <archive> --dry-run`，停服务后 `--yes` 恢复；恢复前自动再存一份 `maimai-lens-pre-restore-*.tar.gz`。恢复是**覆盖式 overlay**，不会删除当前比备份更新的玩家目录。
 - **pending_logout 可见性**：sdgb_client 本次安全登出清理内部已有 **3 次**“登出+验证”尝试（失败间隔 30 秒）；最终仍失败时写 marker、保留错误、启动日志列出、`/api/health` 显示 `pending_logout_count` / `pending_logout_error_count`。成功确认后清除 marker。
 - **自动更新一码捕获代码**：登录/全量抓取后用同一码捕获；失败不阻断绑定；无凭据/失败显示再扫码兜底；刷新失败写独立状态且不改旧 raw。自动化测试覆盖，真机待码。
-- 全量 Python 测试：**101 个通过**（含 fake 官方客户端的捕获/并发、限流、备份恢复）。
+- 全量 Python 测试：**103 个通过**（含 fake 官方客户端的捕获/并发、限流、备份恢复）。
 
 ### 仍需真机/实网验证
 - 全新真实二维码：一次绑定 + 登录后同码捕获 + ~62 秒安全登出确认 + 不扫码刷新。
@@ -44,6 +44,7 @@
 8. **访问入口**：体验版依赖固定 8 位邀请码（本轮只加限流和 warning，不强制换码）；公开分享前必须人工更换长随机码，并建议在 Funnel 前加真正鉴权/WAF。
 9. **限流**：内存计数，进程重启清零；按 IP/转发头而非账号；同一 NAT/反向代理后的用户可能共用额度；不能阻挡分布式攻击。
 10. **真机一码**：在获得全新二维码前，首次绑定自动启用自动更新的整体流程仍为“代码/自动化已完成，真机未确认”。
+11. **能力分析数据覆盖**：只纳入 features 能定位且 chart_stats 有全服同谱平均的谱面。当前 uid 10667199：2277 条原始成绩，2250 条 features 能定位，2170 条纳入；未纳入 107 = 谱面未匹配 27（25 条宴 + 2 条当前国服曲目 12025《魔法仕掛けのファンタジア》，features 未收录）+ 缺全服同谱均值 80（均为旧版本曲目，最高 FESTiVAL，无当前版本新曲）。因此 12025 的能力分析覆盖不足是曲库特征缺口；刷新 features 后才会纳入。页面已显式拆分，不能用“匹配 2170”理解。
 
 ## 待办（下一轮可做）
 

@@ -77,6 +77,7 @@ python3 web/api_server.py 8765
 
 - 进入 `#/ability` 后请求 `GET /api/ability`（可选 `floor` 参数，如 `?floor=11.5` 覆盖练习起点）；需要已绑定玩家。
 - 能力雷达与分组条：`maimai_lens/ability.py` 用 `chart_stats.avg` 计算同谱残差，按细标签强度聚合到 8 个分组（`体能` 合并为 `耐力`）。
+- 覆盖口径：`/api/ability` 返回 `total_scores`、`feature_matched`、`stat_matched`、`unmatched_chart`、`missing_chart_stats`、`below_min_ach`、`excluded_total`，并保留兼容字段 `count` / `matched`。页面顶部显示「纳入能力分析 stat_matched / total_scores」，雷达下可展开数据覆盖明细（未匹配谱面/缺全服同谱均值）；强弱点旁标明只统计有全服同谱平均的谱面，且是相对残差。
 - B50 评价、吃分推荐（下一档 rating 增量）与紫谱练习顺序：吃分推荐按 `next threshold` 计算在榜/未在榜的增量；练习顺序以 Master 目标调用 `greedy_chain`，练习起点默认 `max(9.0, floor((B50 均定 - 1) × 2) / 2)`，并排除 `宴` 谱。B50/能力页自己的成绩和 B50 评价不按区域过滤；吃分推荐、紫谱链按区域（默认 CN）过滤，避免推荐国服打不了的歌。关联谱面显示区域标签。
 - 「生成海报」：`poster.js` 用 Canvas 2D 重绘能力雷达、评价、Top 8 吃分推荐和 4 条练习顺序，导出 1200×宽的自适应 PNG；生成后在图片预览层点「保存到本机」。不请求 CDN、不把数据发给第三方。
 
@@ -254,6 +255,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - `python3 -m unittest tests.test_all_difficulties`: 验证 7095 个 features chart_id（区域全部）逐个通过 API 解析 helper、各难度分布、六种难度（宴使用 JP 区域）的 chains/breakdown/focus、chart_id 优先于错误 difficulty、query-only difficulty 过滤，以及 API/CLI 都走共享 resolver。
 - `python3 -m unittest tests.test_regions`: 验证区域统计/源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链/fallback/focus 节点、随机 20 条链抽检、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩和区域不足提示。
 - `python3 -m unittest tests.test_arcade_sync`: 验证捕获成功后凭据 600 权限且不含二维码、捕获失败保留旧凭据、超时/组件缺失非致命、刷新失败不改旧 raw 且写独立失败状态、刷新成功清除失败状态。
+- `python3 -m unittest tests.test_ability`: 验证标签/分组残差、B50 评价、吃分推荐、紫谱链，以及能力覆盖字段 total_scores/feature_matched/stat_matched/unmatched_chart/missing_chart_stats/below_min_ach/excluded_total、兼容字段和 B50 评价不变。
 - `python3 -m unittest tests.test_rate_limit tests.test_backup_restore`: 验证滑动窗口/邀请码限流、429/Retry-After、代理头 IP 处理、备份归档 600、包含 raw/session/credential、恢复与路径穿越拒绝、恢复前快照和 overlay 行为。
 
 在项目根目录：
@@ -307,7 +309,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
-- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 101 个 Python 测试通过（含区域测试、自动更新捕获/失败状态与 16 组参数矩阵）。
+- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 103 个 Python 测试通过（含区域测试、自动更新捕获/失败状态与 16 组参数矩阵）。
 - 2026-12-23 区域过滤验收（Chromium CDP + WKWebView，生产 8765）：谱面库默认 CN 5653 张、切日服搜索 10560 回レ得到 4 条、全部 7095 张；`回レ！雪月花`、`コネクト[DX]` 及宴在 CN 模式被拦截/不进链；JP-only 目标切日服后可出链；同一首歌 `11007-5` CN Master 的 CN 链不含非 CN `11007-6` Re:MASTER；随机 20 条链所有节点均 CN；全量 5645 个 CN chart_id 目标解析通过；链/树/分享图/焦点表/B50/能力页区域标签显示，390px 无横向溢出；B50 自有成绩不筛选，能力页推荐与紫谱链按 CN 过滤。
 - 2026-12-23 默认 10 首 / 放宽验收（WKWebView，生产 8765）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。

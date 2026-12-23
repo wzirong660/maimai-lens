@@ -343,7 +343,9 @@
     var user = data.user || {};
     var profile = (user.name || '玩家') + ' · Rating ' + fmtRating(data.rating) +
       '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' + fmtRating(data.rating_b15) + '）' +
-      ' · 匹配 ' + (data.matched === undefined ? '—' : data.matched) + ' / ' +
+      ' · 纳入能力分析 ' + (data.stat_matched === undefined
+        ? (data.matched === undefined ? '—' : data.matched)
+        : data.stat_matched) + ' / ' +
       (data.total_scores === undefined ? '—' : data.total_scores) + ' 条成绩';
     drawText(ctx, profile, M, 160, { size: 17, weight: 600, color: C.muted, maxWidth: 1000 });
     var now = new Date();
