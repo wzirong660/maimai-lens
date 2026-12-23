@@ -247,6 +247,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - `python3 -m unittest tests.test_qr_normalize`: 验证 SGWCMAID 文本、WeChat 链接、MAID 文本和空白字符的归一化。
 - `python3 -m unittest tests.test_bind_concurrency`: 验证并发环境变量 0/负数/非整数回退 12、同 uid 绑定锁与刷新锁互斥、不同 uid 可并行、单次二维码解析缓存（sdgb_client 复用首次解析结果）。
 - `python3 -m unittest tests.test_background_logout`: 验证数据先回/后台登出、玩家锁和槽位延迟释放、返回后同 uid/同二维码 HTTP 409、`/api/refresh` 立即 409、后台清理失败保留 marker 并释放锁，以及 15 槽位排队模拟（HTTP 端到端使用 fake 官方客户端，真实 15 张二维码仍单独验收）。
+- `python3 -m unittest tests.test_re_master_targets`: 验证 `chart_id=11778-6`（Re:MASTER）的 chains/breakdown/focus 均可用、普通 Master 的 `11662-5` 结果不变、chart_id 无 query 也能解析，以及错误文案不再含内部英文。
 
 在项目根目录：
 
@@ -266,6 +267,8 @@ PASS: 12-step levels/titles match analysis/path_raputa.md
 ```
 
 测试脚本会直接解析 `analysis/path_raputa.md` 的第 2 节路径表并逐项比对标题、难度和定数，同时断言步数、tier 与平均相似度（0.761258…）。新主副本初始缺少这份基准报告，本次从旧副本补回了 `analysis/path_raputa.md`；`path.js`/`b50.js` 未改动。
+
+补充：Re:MASTER 目标 `11778-6` 的 `chart_id`（不传 `difficulty`）已验证：`/api/chains` 200（10 首）、`/api/breakdown` 200（8 段）、`/api/focus` 200（默认 3 首）；普通 Master `raputa` 的查询和链路结果不变。
 
 补充：本地服务运行时，新接口巡检结果为 `GET /api/analysis?level_min=14` → 200（使用本地测试账号；count 与四象限为个人数据），`GET /api/breakdown?query=11662&difficulty=Master&segments=8` → 200（8 段），`GET /api/focus?...` → 200（steps 数组）。
 

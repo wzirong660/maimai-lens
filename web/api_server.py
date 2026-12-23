@@ -394,6 +394,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if raw == "/api/breakdown":
                     return self._json(200, _api_breakdown(qs))
                 return self._json(200, _api_focus(qs, _uid_from_cookie(self)))
+            except ValueError as e:
+                return self._json(400, {"ok": False, "error": str(e)})
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
@@ -506,6 +508,52 @@ def _qs(qs, name, default=None):
     return v[0] if v else default
 
 
+def _target_error_message(message, difficulty=None, actual_difficulty=None):
+    """Map chain.search_target's internal CLI messages to player-facing text."""
+    text = str(message or "")
+    if text.startswith("no matching chart"):
+        wanted = (difficulty or "").strip()
+        actual = (actual_difficulty or "").strip()
+        if actual and wanted and actual.lower() != wanted.lower():
+            return "这首歌是 %s，没有 %s 难度数据；请换一个难度，或先按整首练法。" % (actual, wanted)
+        if wanted:
+            return "找不到这首歌的 %s 难度数据；请换一个难度，或先按整首练法。" % wanted
+        return "这首歌对应难度的数据暂时不可用；请先按整首练法，或换一个难度再试。"
+    if text.startswith("target not found"):
+        return "找不到这首歌，请从谱面库重新进入。"
+    if text.startswith("chart_id not found"):
+        return "找不到这首歌的谱面数据，请刷新页面后重试。"
+    if "cannot interpret" in text:
+        return "难度格式无法识别，请从列表里选择一个难度。"
+    return "暂时无法定位这首歌，请刷新页面或换一个目标再试。"
+
+
+def _api_target_lookup(qs):
+    """Resolve a target for the chain endpoints.
+
+    chart_id is authoritative: when it is supplied without an explicit
+    difficulty, do not fall back to Master (that broke every Re:MASTER target).
+    A query without chart_id keeps the old Master default for compatibility.
+    """
+    from maimai_lens import chain
+    rows = _rows()
+    query = _qs(qs, "query", "") or ""
+    chart_id = _qs(qs, "chart_id")
+    difficulty = _qs(qs, "difficulty")
+    if not chart_id and not difficulty:
+        difficulty = "Master"
+    try:
+        return chain.search_target(rows, query, difficulty, chart_id)
+    except SystemExit as exc:
+        actual = None
+        if chart_id:
+            for row in rows:
+                if str(row.get("chart_id")) == str(chart_id):
+                    actual = row.get("difficulty_name")
+                    break
+        raise ValueError(_target_error_message(str(exc), difficulty, actual))
+
+
 def _segment_index():
     from maimai_lens import multichain
     if "segment_index" not in _CACHE:
@@ -518,14 +566,9 @@ def _segment_index():
 
 
 def _api_chains(qs):
-    from maimai_lens import chain, multichain
+    from maimai_lens import multichain
     rows = _rows()
-    try:
-        target, _ = chain.search_target(
-            rows, _qs(qs, "query", ""), _qs(qs, "difficulty", "Master"), _qs(qs, "chart_id")
-        )
-    except SystemExit as exc:
-        raise ValueError(str(exc))
+    target, _ = _api_target_lookup(qs)
     try:
         steps = int(_qs(qs, "steps", 10))
         min_level = float(_qs(qs, "min_level", 0.0) or 0.0)
@@ -544,9 +587,8 @@ def _api_chains(qs):
 
 
 def _api_breakdown(qs):
-    from maimai_lens import chain, segment
-    rows = _rows()
-    target, _ = chain.search_target(rows, _qs(qs, "query"), _qs(qs, "difficulty", "Master"), _qs(qs, "chart_id"))
+    from maimai_lens import segment
+    target, _ = _api_target_lookup(qs)
     n = int(_qs(qs, "segments", 8))
     segs = segment.segment_target(target, n)
     out = []
@@ -559,9 +601,9 @@ def _api_breakdown(qs):
 
 
 def _api_focus(qs, uid=None):
-    from maimai_lens import chain, greedy
+    from maimai_lens import greedy
     rows = _rows()
-    target, _ = chain.search_target(rows, _qs(qs, "query"), _qs(qs, "difficulty", "Master"), _qs(qs, "chart_id"))
+    target, _ = _api_target_lookup(qs)
     focus = [t.strip() for t in (_qs(qs, "focus_tags") or "").split(",") if t.strip()]
     step_rows = greedy.greedy_chain(
         target, rows,

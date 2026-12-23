@@ -70,11 +70,13 @@ def main():
     from . import chain as C
     ap = argparse.ArgumentParser(description="Split a chart into time segments and label each segment's fine-tag profile")
     ap.add_argument("--query", required=True, help="song title substring / song_id / chart_id")
-    ap.add_argument("--difficulty", default="Master")
+    ap.add_argument("--difficulty", default=None)
     ap.add_argument("--chart-id", default=None)
     ap.add_argument("--segments", type=int, default=8)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    if not a.difficulty and not a.chart_id:
+        a.difficulty = "Master"
     rows = load_rows()
     target, _ = C.search_target(rows, a.query, a.difficulty, a.chart_id)
     segs = segment_target(target, a.segments)

@@ -181,6 +181,13 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 数据结果：`/api/chains` 的算法和返回结构未改。默认简单练法用同接口 `steps=5` 新取一条短链并选平均匹配最好的一条；完整多链仍用原默认 `steps=10`、5 条结果。已用 `raputa[MASTER 14.9]` 对比改造前后 API 响应，`steps=10` 与 `steps=5` 的响应哈希均一致。
 - 额外实测：`raputa` 与 `PANDORA PARADOXXX` 两个目标首屏均显示 4 首练习 + 目标 + 主按钮；390px 宽度无横向滚动，标题完整；高级 5 条链、技术树图 1800×2035、焦点链 7 首、简单分享图 1200×1612 均可打开；页面主内容（除品牌名外）无 R1 所列算法词。详见验收报告。
 
+### Re:MASTER 目标回归（2026-12-23）
+
+- 修复：`chart_id` 目标不再被默认 `Master` 过滤；`_api_chains` / `_api_breakdown` / `_api_focus` 在有 chart_id 时按目标自身难度匹配，普通 query 路径仍保持默认 Master。`segment` CLI 在传 `--chart-id` 时也不再套默认 Master。
+- 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）原结果逐字节不变；默认查询 raputa 仍取 Master。
+- 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 51 个通过。
+
 ### B50 完整版玩家画像（#/b50）
 
 B50 页同时保留原有 **B50 图片**入口，并把 **完整版画像**作为主分享图入口（顶部主按钮与页面下方 CTA 均可触发）：

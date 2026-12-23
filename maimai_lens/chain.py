@@ -66,7 +66,7 @@ def jaccard(a: Sequence[str], b: Sequence[str]) -> float:
 
 def search_target(rows: List[dict], query: str, difficulty: Optional[str],
                   chart_id: Optional[str]) -> Tuple[dict, List[dict]]:
-    q = query.strip().lower()
+    q = (query or "").strip().lower()
     if chart_id:
         pool = [r for r in rows if r["chart_id"] == chart_id]
         if not pool:
