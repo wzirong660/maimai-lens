@@ -78,7 +78,7 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 - **扫码并发与安全登出**：`MAIMAI_LENS_BIND_CONCURRENCY` 默认 `12`（0/负数/非整数也回退到 12），当前测试服配置为 `12`；最多同时处理 N 个不同玩家的“绑定/后台安全登出”。POST 在数据抓取、raw 保存、profile 构建后返回，随后后台继续原始 62 秒等待、退出请求和 `isLogin=false` 确认；返回后玩家锁和槽位仍保留到登出确认（或清理失败）后才释放，因此第 N+1 个请求会等待约 60–70 秒。同一玩家在后台登出完成前再次绑定会返回 409，手动 `/api/refresh` 也会立即返回 409。服务日志会区分“data-visible / 返回”“background safe logout confirmed / failed”“slot-released”“auto-refresh-enable”；另有 `GET /api/health` 显示并发配置和未完成的登出 marker 数。
 - **依赖**：`pip install -e '.[arcade]'`；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」，也不会显示启用按钮。
 - **官方没有公开的长期成绩 API**；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；规则变化或 AP 加成仍以完整扫码为准。
-- **真机验证状态**：2026-12-24 03:03 首次“一码捕获”真机尝试：绑定 200/5.4s，安全登出确认，但登录后同码捕获 `AimeServerError`，未生成凭据。用户选择**方案 A**：停止一码自动启用，改为先绑定、再单独用一张新码启用。方案 A 的代码/自动化测试已完成，**真机等待第二张新码验收**；不把它写成已通过。
+- **真机验证状态**：2026-12-24 03:03 首次“一码捕获”尝试失败（绑定 200/5.4s，捕获 `AimeServerError`，无凭据）；用户选择方案 A。2026-12-24 03:17 第二张新码走 `POST /api/auto-refresh/enable` 成功：uid 11753521，捕获只调 Aime、无标题登录/无 62 秒等待，`arcade_credential.json` 600 已保存，`auto_refresh_enabled=true`；随后不扫码 `POST /api/refresh` 200（0.384s），B50 更新为 `arcade_auto`，PC/FC/FS 仍标“来自 03:03 完整扫码”。错误/过期码和不同账号码仍未真机验收；这两项完成前不把全部失败分支写成通过。
 
 小范围分享（测试服）时，建议加一个共享邀请码（**至少 16 位随机码**；API 已加滑动窗口限流，但限流不是鉴权），并只通过 HTTPS 隧道对外：
 
@@ -263,7 +263,7 @@ B50 页同时保留原有 **B50 图片**入口，并把 **完整版画像**作�
 - 权重 `taxonomy.py` 是**手工设定**，不是学出来的。
 - 回归解释力很弱（13+ 的 R² ≈ 14%，带 PC），只能当粗读数；**没有**历史快照，无法验证"练了有没有涨"。
 - PC / FC / FS 来自完整扫码的 `GetUserMusicApi`；自动更新使用的 Arcade 简化成绩接口不返回这些字段，所以它们停留在最近一次完整扫码。自动更新后的 B50 是本地按当前达成率重算的结果。
-- 体验版仍没有账号体系、跨设备恢复、退出/删除入口，Cookie 无过期；Mac/Tailscale 离线即不可用；12 路真实官方并发、15 路真机并发、方案 A 的“新码启用自动更新”真机流程都未验证。当前 4 个已有玩家目录没有 `arcade_credential.json`，自动更新尚未真正启用。详见 [docs/EXPERIENCE_LIMITS.md](docs/EXPERIENCE_LIMITS.md)。
+- 体验版仍没有账号体系、跨设备恢复、退出/删除入口，Cookie 无过期；Mac/Tailscale 离线即不可用；12 路真实官方并发、15 路真机并发、方案 A 的“新码启用自动更新”真机成功已确认，但错误/过期/不同账号分支未验收。当前 11753521 已启用，其余 3 个真实玩家目录仍没有 `arcade_credential.json`。详见 [docs/EXPERIENCE_LIMITS.md](docs/EXPERIENCE_LIMITS.md)。
 
 ## 致谢
 
