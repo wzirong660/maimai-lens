@@ -33,6 +33,22 @@
     { main: '#8d5c2a', tint: '#f7ebdd' }
   ];
 
+  var REGION_ORDER = ['cn', 'jp', 'intl', 'us'];
+  var REGION_LABELS = { cn: '国服', jp: '日服', intl: '国际服', us: '美服' };
+
+  function regionLabels(regions) {
+    var out = [];
+    REGION_ORDER.forEach(function (key) {
+      if (Array.isArray(regions) && regions.indexOf(key) >= 0) out.push(REGION_LABELS[key]);
+    });
+    return out;
+  }
+
+  function regionText(regions) {
+    var labels = regionLabels(regions);
+    return labels.length ? labels.join(' / ') : '未收录/旧谱';
+  }
+
   var measureCtx = null;
 
   function getMeasureCtx() {
@@ -297,6 +313,7 @@
     var badgeLabels = [
       String(target.difficulty_name || '谱面'),
       levelText(target),
+      '区域：' + regionText(target.regions),
       '目标'
     ];
     ctx.save();
@@ -312,7 +329,7 @@
     var badges = badgeLabels.map(function (label, index) {
       var x = badgeStart;
       for (var j = 0; j < index; j++) x += badgeWidths[j] + badgeGap;
-      return { label: label, x: x, width: badgeWidths[index], target: index === 2 };
+      return { label: label, x: x, width: badgeWidths[index], target: index === badgeLabels.length - 1 };
     });
     var badgeTop = afterTitle + 6;
     var badgeHeight = 30;
@@ -377,6 +394,7 @@
         var maxTitleWidth = laneWidth - 38;
         var titleLines = measureLines(ctx, font(titleWeight, titleSize), step.title || '', maxTitleWidth, 2);
         var subText = (step.difficulty_name || '—') + ' ' + levelText(step) + ' · ' + fmtSim(step.similarity);
+        var nodeRegion = regionText(step.regions);
         var node = {
           step: step,
           importance: importance,
@@ -386,12 +404,14 @@
           titleLines: titleLines,
           titleLineHeight: titleLineHeight,
           subText: subText,
+          regionText: nodeRegion,
           circleTop: y,
           centerY: y + radius
         };
         node.titleTop = node.centerY + radius + 10;
         node.subTop = node.titleTop + titleLines.length * titleLineHeight + 4;
-        node.blockBottom = node.subTop + 14;
+        node.regionTop = node.subTop + 17;
+        node.blockBottom = node.regionTop + 14;
         y = node.blockBottom + 26;
         return node;
       });
@@ -651,6 +671,12 @@
         color: C.muted,
         align: 'center'
       });
+      drawText(ctx, node.regionText, branch.centerX, node.regionTop, {
+        size: 10.5,
+        weight: 600,
+        color: C.faint,
+        align: 'center'
+      });
     });
   }
 
@@ -805,6 +831,12 @@
       color: '#6c5c87',
       align: 'right'
     });
+    drawText(ctx, regionText(step.regions), card.x + card.w - 18, card.y + 49, {
+      size: 12.5,
+      weight: 600,
+      color: C.faint,
+      align: 'right'
+    });
     drawText(ctx, '练什么', textX, card.y + 82, { size: 13, weight: 600, color: '#9b89b6' });
     simplePillRow(ctx, step.focusTags || [], textX + 52, card.y + 76, textW - 52, {
       height: 26, size: 13.5, fill: 'rgba(244, 236, 255, 0.92)',
@@ -919,8 +951,16 @@
       drawLines(ctx, heroTitle.lines, 300, heroTop + 52, heroTitle.size * 1.18, {
         size: heroTitle.size, weight: 800, color: C.text, align: 'left'
       });
-      drawText(ctx, target.difficultyName + ' ' + target.level, 300, heroTop + 158, {
+      var heroDiffText = target.difficultyName + ' ' + target.level;
+      drawText(ctx, heroDiffText, 300, heroTop + 158, {
         size: 22, weight: 700, color: '#5f4d7d'
+      });
+      ctx.save();
+      ctx.font = font(700, 22);
+      var heroDiffWidth = ctx.measureText(heroDiffText).width;
+      ctx.restore();
+      drawText(ctx, regionText(target.regions), 300 + heroDiffWidth + 18, heroTop + 158, {
+        size: 14, weight: 650, color: C.faint
       });
       drawText(ctx, '主要难在', 300, heroTop + 197, { size: 14, weight: 650, color: '#9b89b6' });
       simplePillRow(ctx, model.mainTags || [], 376, heroTop + 189, 844, {
@@ -987,9 +1027,16 @@
         drawLines(ctx, finalTitle.lines, finalCard.x + 140, finalCard.y + 55, finalTitle.size * 1.2, {
           size: finalTitle.size, weight: 800, color: C.text, align: 'left'
         });
-        drawText(ctx, target.difficultyName + ' ' + target.level, finalCard.x + 140, finalCard.y + 101, {
+        var finalDiffText = target.difficultyName + ' ' + target.level;
+        drawText(ctx, finalDiffText, finalCard.x + 140, finalCard.y + 101, {
           size: 20, weight: 700, color: '#5f4d7d'
         });
+        ctx.save();
+        ctx.font = font(700, 20);
+        var finalDiffWidth = ctx.measureText(finalDiffText).width;
+        ctx.restore();
+        drawText(ctx, regionText(target.regions), finalCard.x + 140 + finalDiffWidth + 14,
+          finalCard.y + 101, { size: 12.5, weight: 600, color: C.faint });
         drawText(ctx, '把上面练顺的动作带回原速。', finalCard.x + finalCard.w - 18, finalCard.y + 104, {
           size: 14, weight: 550, color: C.faint, align: 'right'
         });

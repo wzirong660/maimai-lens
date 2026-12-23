@@ -7,7 +7,7 @@ from unittest import mock
 from web import api_server
 
 
-def _query(chart_id, steps, min_level=0.0, min_gap=0.45, max_gap=1.10, probe=False):
+def _query(chart_id, steps, min_level=0.0, min_gap=0.45, max_gap=1.10, probe=False, region=None):
     qs = {
         "chart_id": [str(chart_id)],
         "steps": [str(steps)],
@@ -17,6 +17,8 @@ def _query(chart_id, steps, min_level=0.0, min_gap=0.45, max_gap=1.10, probe=Fal
     }
     if probe:
         qs["probe"] = ["1"]
+    if region:
+        qs["region"] = [region]
     return qs
 
 
@@ -137,7 +139,7 @@ class ChainRelaxTest(unittest.TestCase):
         # Basic 1.0 has no lower-level candidate, so even the whole-chart
         # fallback cannot produce a ladder.
         with self.assertRaises(ValueError) as raised:
-            api_server._api_chains(_query("11035-2", 10))
+            api_server._api_chains(_query("11035-2", 10, region="all"))
         message = str(raised.exception)
         self.assertIn("多链和整谱单链都没排出来", message)
         self.assertNotIn("no feasible", message)

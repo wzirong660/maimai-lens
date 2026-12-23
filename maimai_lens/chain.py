@@ -41,6 +41,8 @@ def load_rows() -> List[dict]:
         for line in fh:
             if line.strip():
                 rows.append(json.loads(line))
+    from . import regions
+    regions.annotate_rows(rows)
     return rows
 
 
@@ -455,14 +457,18 @@ def main():
     ap.add_argument("--min-gap", type=float, default=MIN_LEVEL_GAP, help="相邻最小定数差")
     ap.add_argument("--max-gap", type=float, default=MAX_LEVEL_GAP, help="相邻最大定数差")
     ap.add_argument("--min-level", type=float, default=0.0, help="候选最低定数（如 13.7）")
+    ap.add_argument("--region", default="cn", help="cn 国服（默认）/ jp 日服 / intl / us / all 全部")
     args = ap.parse_args()
     if not (2 <= args.steps <= 14):
         raise SystemExit("--steps 必须在 2–14 之间")
+    from . import regions
     rows = load_rows()
-    target, candidates = resolve_target(rows, args.query, args.difficulty, args.chart_id)
-    path, tier_note, avg_sim = find_path(target, rows, args.steps, args.min_level, args.min_gap, args.max_gap)
+    target, candidates = regions.resolve_target_or_exit(
+        rows, args.query, args.difficulty, args.chart_id, args.region)
+    scoped = regions.filter_rows(rows, args.region)
+    path, tier_note, avg_sim = find_path(target, scoped, args.steps, args.min_level, args.min_gap, args.max_gap)
     same_song = sorted(
-        [r for r in rows if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],
+        [r for r in scoped if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],
         key=lambda r: (r["level_num"], r["chart_id"]))
     doc = make_path_doc(target, path, tier_note, same_song)
     if args.out:

@@ -3,8 +3,9 @@
 """Rebuild the offline data files used by the 舞萌链路 PWA.
 
 Reads (read-only):
-    analysis/features.jsonl
-    analysis/taxonomy.py
+    data/features.jsonl
+    data/regions.json       (per-chart CN/JP/INTL/US availability)
+    taxonomy constants from maimai_lens/taxonomy.py
 
 Writes:
     pwa/data/charts.json   trimmed chart records
@@ -84,6 +85,13 @@ def build_charts() -> list[dict]:
     import os
     data_dir = Path(os.environ.get("MAIMAI_LENS_DATA", ROOT / "data"))
     source = data_dir / "features.jsonl"
+    region_map = {}
+    region_path = data_dir / "regions.json"
+    if region_path.is_file():
+        with region_path.open(encoding="utf-8") as rf:
+            region_map = (json.load(rf).get("charts") or {})
+    else:
+        print("warning: %s missing; chart region labels will be empty" % region_path)
     with source.open(encoding="utf-8") as fh:
         for line_no, line in enumerate(fh, 1):
             if not line.strip():
@@ -95,6 +103,7 @@ def build_charts() -> list[dict]:
                         "chart_id": row["chart_id"],
                         "song_id": row["song_id"],
                         "title": row["title"],
+                        "regions": list((region_map.get(str(row["chart_id"])) or {}).get("regions") or []),
                         "difficulty_name": row["difficulty_name"],
                         "difficulty": row["difficulty"],
                         "level": row["level"],

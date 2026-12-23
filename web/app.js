@@ -35,8 +35,13 @@
     'Re:MASTER': 'remaster',
     '宴': 'utage'
   };
+  var REGION_ORDER = ['cn', 'jp', 'intl', 'us'];
+  var REGION_LABELS = { cn: '国服', jp: '日服', intl: '国际服', us: '美服' };
+  var REGION_MODE_LABELS = { cn: '国服', jp: '日服', intl: '国际服', us: '美服', all: '全部' };
+  var REGION_FILTER_MODES = ['cn', 'jp', 'all'];
 
   var state = {
+    region: 'cn',
     charts: { query: '', difficulty: '', page: 0 },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
@@ -113,6 +118,13 @@
       actions.push('<button type="button" class="ghost-btn compact" data-chain-action="accept">就按 ' + actualSteps + ' 首练</button>');
     }
     actions.push('<button type="button" class="ghost-btn compact" data-chain-action="restore">恢复推荐设置</button>');
+    if (data && data.region_limited && data.region && data.region !== 'all') {
+      REGION_FILTER_MODES.forEach(function (code) {
+        if (code === data.region) return;
+        actions.push('<button type="button" class="ghost-btn compact region-switch-inline" ' +
+          'data-region-action="' + code + '">切到' + esc(REGION_MODE_LABELS[code]) + '</button>');
+      });
+    }
     return '<div class="chain-feedback ' + ((shortfall || fallback) ? 'is-warn' : 'is-info') + '">' +
       '<p>' + esc(reason) + '</p>' +
       '<div class="chain-feedback-actions">' + actions.join('') + '</div>' +
@@ -138,6 +150,87 @@
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
       }
     );
+  }
+
+  function regionMode() {
+    return state.region || 'cn';
+  }
+
+  function regionLabels(regions) {
+    var out = [];
+    REGION_ORDER.forEach(function (key) {
+      if (Array.isArray(regions) && regions.indexOf(key) >= 0) out.push(REGION_LABELS[key]);
+    });
+    return out;
+  }
+
+  function regionChipsHtml(regions, extraClass) {
+    var labels = regionLabels(regions).map(function (label) {
+      var key = 'unknown';
+      REGION_ORDER.forEach(function (code) {
+        if (REGION_LABELS[code] === label) key = code;
+      });
+      return { key: key, label: label };
+    });
+    if (!labels.length) labels = [{ key: 'unknown', label: '未收录/旧谱' }];
+    return '<span class="region-chips' + (extraClass ? ' ' + extraClass : '') + '">' +
+      labels.map(function (item) {
+        return '<span class="region-chip region-' + item.key + '">' + esc(item.label) + '</span>';
+      }).join('') +
+    '</span>';
+  }
+
+  function regionChartAvailable(chart, mode) {
+    mode = mode || regionMode();
+    if (mode === 'all') return true;
+    var regions = chart && Array.isArray(chart.regions) ? chart.regions : [];
+    return regions.indexOf(mode) >= 0;
+  }
+
+  function regionFilteredCharts(mode) {
+    mode = mode || regionMode();
+    if (mode === 'all') return charts.slice();
+    return charts.filter(function (chart) { return regionChartAvailable(chart, mode); });
+  }
+
+  function regionUnavailableReason(chart, mode) {
+    mode = mode || regionMode();
+    var labels = regionLabels(chart && chart.regions);
+    if (!labels.length) return '这首歌没有区域记录（未收录/旧谱）';
+    if (labels.indexOf(REGION_MODE_LABELS[mode]) >= 0) return '';
+    if (mode === 'cn' && labels.indexOf('日服') >= 0) return '这首歌国服没有（日服可用）';
+    return '这首歌' + (REGION_MODE_LABELS[mode] || mode) + '没有（' + labels.join('、') + '可用）';
+  }
+
+  function regionSwitchHtml(mode) {
+    mode = mode || regionMode();
+    return '<span class="region-switch" role="group" aria-label="区域筛选">' +
+      REGION_FILTER_MODES.map(function (code) {
+        return '<button type="button" class="region-switch-btn' +
+          (code === mode ? ' is-active' : '') + '" data-region-action="' + code + '" ' +
+          'aria-pressed="' + (code === mode ? 'true' : 'false') + '">' +
+          esc(REGION_MODE_LABELS[code]) + '</button>';
+      }).join('') +
+    '</span>';
+  }
+
+  function regionWarningHtml(chart, mode) {
+    mode = mode || regionMode();
+    if (regionChartAvailable(chart, mode)) return '';
+    var reason = regionUnavailableReason(chart, mode);
+    return '<div class="region-warning" role="status">' +
+      '<p><b>当前区域：' + esc(REGION_MODE_LABELS[mode]) + '。</b>' + esc(reason) + '。</p>' +
+      '<div class="region-warning-actions"><span class="region-switch-label">切换区域：</span>' +
+        regionSwitchHtml(mode) + '</div>' +
+    '</div>';
+  }
+
+  function regionSelectHtml(mode) {
+    mode = mode || regionMode();
+    return REGION_FILTER_MODES.map(function (code) {
+      return '<option value="' + code + '"' + (code === mode ? ' selected' : '') + '>' +
+        esc(REGION_MODE_LABELS[code]) + (code === 'cn' ? '（默认）' : '') + '</option>';
+    }).join('');
   }
 
   function mdEscape(value) {
@@ -454,6 +547,7 @@
     var out = [];
     for (var i = 0; i < charts.length; i++) {
       var c = charts[i];
+      if (!regionChartAvailable(c, regionMode())) continue;
       if (diff && c.difficulty_name !== diff) continue;
       if (q) {
         var als = aliases[String(c.song_id)] || [];
@@ -471,6 +565,7 @@
       '<span class="card-main">' +
         '<span class="card-title">' + esc(chart.title) + '</span>' +
         '<span class="card-sub">' +
+          regionChipsHtml(chart.regions, 'region-chips-inline') +
           '物量 ' + esc(chart.total_notes) +
           ' · 曲 ID ' + esc(chart.song_id) +
           (aliases[String(chart.song_id)] ? ' · 别名 ' + esc(aliases[String(chart.song_id)].slice(0,3).join('、')) : '') + '</span>' +
@@ -504,7 +599,7 @@
     if (listEl) {
       listEl.innerHTML = slice.length
         ? slice.map(chartCardHtml).join('')
-        : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词，或者清空难度筛选试试。</p></div>';
+        : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词、清空难度，或切换到日服/全部区域试试。</p></div>';
     }
     if (pagerEl) {
       if (total <= PAGE_SIZE) {
@@ -562,11 +657,16 @@
     DIFF_NAMES.forEach(function (name) {
       options += '<option value="' + esc(name) + '">' + esc(name) + '</option>';
     });
+    var regionName = REGION_MODE_LABELS[regionMode()] || regionMode();
+    var regionCount = regionFilteredCharts().length;
+    var regionSub = '搜索' + regionName + ' ' + regionCount + ' 张谱面' +
+      (regionMode() === 'all' ? '' : '（总 ' + charts.length + ' 张）') +
+      '，选择一张作为练习目标。';
     appEl.innerHTML =
       '<header class="library-head">' +
         '<p class="eyebrow">CHART LIBRARY</p>' +
         '<h1 class="library-title">谱面库</h1>' +
-        '<p class="library-sub">搜索全部 ' + esc(charts.length) + ' 张谱面，选择一张作为练习目标。</p>' +
+        '<p class="library-sub" id="libraryRegionSub">' + esc(regionSub) + '</p>' +
       '</header>' +
       '<section class="toolbar" id="toolbar">' +
         '<label class="field search-field">' +
@@ -579,6 +679,10 @@
           '<span class="field-label">难度</span>' +
           '<select id="difficultySelect">' + options + '</select>' +
         '</label>' +
+        '<label class="field region-field">' +
+          '<span class="field-label">区域</span>' +
+          '<select id="regionSelect">' + regionSelectHtml(regionMode()) + '</select>' +
+        '</label>' +
       '</section>' +
       '<div class="results-head">' +
         '<span id="resultCount" class="result-count"></span>' +
@@ -589,11 +693,13 @@
 
     var searchInput = document.getElementById('searchInput');
     var difficultySelect = document.getElementById('difficultySelect');
+    var regionSelect = document.getElementById('regionSelect');
     var pagerEl = document.getElementById('pager');
     var listEl = document.getElementById('chartList');
 
     searchInput.value = state.charts.query;
     difficultySelect.value = state.charts.difficulty;
+    if (regionSelect) regionSelect.value = regionMode();
 
     searchInput.addEventListener('input', function () {
       state.charts.query = searchInput.value;
@@ -606,6 +712,13 @@
       state.charts.page = 0;
       updateChartsList();
     });
+    if (regionSelect) {
+      regionSelect.addEventListener('change', function () {
+        state.region = regionSelect.value;
+        state.charts.page = 0;
+        handleRoute();
+      });
+    }
 
     pagerEl.addEventListener('click', function (event) {
       var btn = event.target.closest('button[data-page]');
@@ -642,6 +755,14 @@
       if (a.level_num !== b.level_num) return a.level_num - b.level_num;
       return a.chart_id < b.chart_id ? -1 : (a.chart_id > b.chart_id ? 1 : 0);
     });
+    var regionNow = regionMode();
+    var regionAvailable = regionChartAvailable(chart, regionNow);
+    var regionNotice = regionWarningHtml(chart, regionNow);
+    var regionFilterBar = !regionNotice
+      ? '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
+          regionSwitchHtml(regionNow) + '</div>'
+      : '';
+    var breakdownHidden = regionAvailable ? '' : ' hidden';
     var sameSongHtml = sameSong.length
       ? '<section class="panel">' +
           '<h2 class="panel-title">同曲其它难度</h2>' +
@@ -650,6 +771,7 @@
               return '<a class="same-song" href="' + chartLink(c.index) + '">' +
                 '<span>' + badgeHtml(c) + '</span>' +
                 '<span class="same-song-level">' + esc(levelText(c)) + '</span>' +
+                regionChipsHtml(c.regions, 'region-chips-inline') +
               '</a>';
             }).join('') +
           '</div>' +
@@ -659,6 +781,7 @@
     appEl.innerHTML =
       '<article class="detail">' +
         '<a class="back-link" href="#/charts">← 返回列表</a>' +
+        regionNotice + regionFilterBar +
         '<header class="detail-head detail-head-cover">' +
           '<div class="detail-cover">' + coverHtml(chart.song_id, chart.title, 'cover-lg', true) + '</div>' +
           '<div class="detail-head-main">' +
@@ -667,6 +790,7 @@
             '<div class="detail-badges">' + badgeHtml(chart) +
               '<span class="level-big">' + esc(levelText(chart)) + '</span>' +
               '<span class="chart-id">' + esc(chart.chart_id) + '</span>' +
+              regionChipsHtml(chart.regions, 'region-chips-detail') +
             '</div>' +
           '</div>' +
         '</header>' +
@@ -710,7 +834,7 @@
             '<div class="tag-bars">' + tagHtml + '</div>' +
           '</div>' +
         '</details>' +
-        '<details class="advanced focus-details" id="breakdownPanel">' +
+        '<details class="advanced focus-details" id="breakdownPanel"' + breakdownHidden + '>' +
           '<summary>只看某一个难点</summary>' +
           '<div class="focus-details-body">' +
             '<div class="breakdown-head">' +
@@ -737,7 +861,8 @@
       '&steps=' + encodeURIComponent(settings.steps) +
       '&min_level=' + encodeURIComponent(settings.minLevel) +
       '&min_gap=' + encodeURIComponent(settings.minGap) +
-      '&max_gap=' + encodeURIComponent(settings.maxGap);
+      '&max_gap=' + encodeURIComponent(settings.maxGap) +
+      '&region=' + encodeURIComponent(regionMode());
   }
 
   function readPathSettings(prefix, errorEl, quiet) {
@@ -794,6 +919,7 @@
         level: entry.level,
         level_num: entry.level_num,
         index: entry.index,
+        regions: Array.isArray(entry.regions) ? entry.regions.slice() : [],
         is_target: isTarget,
         similarity: isTarget ? 1.0 : (entry._sim || 0),
         match_segment: null
@@ -865,7 +991,8 @@
           '<div class="simple-step-body">' +
             '<div class="simple-step-head">' +
               title +
-              '<span class="simple-step-meta">' + esc(step.difficultyName) + ' ' + esc(step.level) + '</span>' +
+              '<span class="simple-step-meta">' + esc(step.difficultyName) + ' ' + esc(step.level) +
+                regionChipsHtml(step.regions, 'region-chips-step') + '</span>' +
             '</div>' +
             '<div class="simple-step-focus">' +
               '<span class="simple-mini-label">练什么</span>' +
@@ -887,7 +1014,8 @@
             '<p class="simple-target-label">最后回到目标</p>' +
             '<div class="simple-step-head">' +
               targetLink +
-              '<span class="simple-step-meta">' + esc(model.target.difficultyName) + ' ' + esc(model.target.level) + '</span>' +
+              '<span class="simple-step-meta">' + esc(model.target.difficultyName) + ' ' + esc(model.target.level) +
+                regionChipsHtml(model.target.regions, 'region-chips-step') + '</span>' +
             '</div>' +
             '<p class="simple-step-why">把上面练顺的动作带回原速，最后再打这首。</p>' +
           '</div>' +
@@ -922,7 +1050,8 @@
           '<div class="simple-hero-head">' +
             '<h1 class="simple-hero-title">' + targetLink + '</h1>' +
             '<div class="simple-hero-meta">' + badgeHtml(chart) +
-              '<span class="level-big">' + esc(levelText(chart)) + '</span></div>' +
+              '<span class="level-big">' + esc(levelText(chart)) + '</span>' +
+              regionChipsHtml(chart.regions) + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="simple-hero-detail">' +
@@ -985,18 +1114,44 @@
 
   function renderPath(chart) {
     setTitle('练习顺序 · ' + chart.title);
+    var regionNow = regionMode();
+    if (!regionChartAvailable(chart, regionNow)) {
+      appEl.innerHTML =
+        '<section class="path-page path-simple-page">' +
+          '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+          regionWarningHtml(chart, regionNow) +
+          '<div class="simple-hero region-blocked-hero">' +
+            '<div class="simple-hero-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-target', true) + '</div>' +
+            '<div class="simple-hero-main">' +
+              '<p class="eyebrow">推荐练法</p>' +
+              '<div class="simple-hero-head">' +
+                '<h1 class="simple-hero-title"><a class="simple-step-title" href="' + chartLink(chart.index) + '">' +
+                  esc(chart.title) + '</a></h1>' +
+                '<div class="simple-hero-meta">' + badgeHtml(chart) +
+                  '<span class="level-big">' + esc(levelText(chart)) + '</span>' +
+                  regionChipsHtml(chart.regions) + '</div>' +
+              '</div>' +
+              '<p class="simple-conclusion">当前区域不出链。切换到可用区域后会自动重新生成。</p>' +
+            '</div>' +
+          '</div>' +
+        '</section>';
+      return;
+    }
     var sSimple = state.pathSimpleSettings;
     var sFull = state.pathSettings;
     var loadingHtml = '<div class="simple-loading">' +
         '<p class="eyebrow">推荐练法</p>' +
         '<h1 class="simple-loading-title">' + esc(chart.title) + '</h1>' +
         '<div class="detail-badges">' + badgeHtml(chart) +
-          '<span class="level-big">' + esc(levelText(chart)) + '</span></div>' +
+          '<span class="level-big">' + esc(levelText(chart)) + '</span>' +
+          regionChipsHtml(chart.regions) + '</div>' +
         '<div class="loading-inline"><span class="spinner"></span>正在找一条适合你的练法…</div>' +
       '</div>';
     appEl.innerHTML =
       '<section class="path-page path-simple-page">' +
         '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+        '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
+          regionSwitchHtml(regionNow) + '</div>' +
         '<div id="pathSimpleResult" class="path-result simple-result">' + loadingHtml + '</div>' +
         '<details class="advanced path-advanced" id="pathAdvancedOptions">' +
           '<summary>高级选项</summary>' +
@@ -1262,8 +1417,15 @@
 
     function publishSimpleFallback(token, settings, isAuto) {
       if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
+      if (!regionChartAvailable(chart, regionMode())) {
+        simpleResultEl.innerHTML = '<div class="simple-empty region-empty">' +
+          regionWarningHtml(chart, regionMode()) +
+          '<p>当前区域不会用本地备用算法绕过区域过滤。</p>' +
+        '</div>';
+        return;
+      }
       try {
-        var fallback = engine.findPath(chart, charts, settings);
+        var fallback = engine.findPath(chart, regionFilteredCharts(), settings);
         if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
         var chain = fallbackSimpleChain(chart, settings, fallback);
         var model = simplePathModelFor(chart, chain);
@@ -1308,6 +1470,13 @@
         if (token !== simpleToken || !pageAlive(simpleResultEl)) return;
         var response = result.response;
         var data = result.data;
+        if (data && data.code === 'region_unavailable') {
+          simpleResultEl.innerHTML = '<div class="simple-empty region-empty">' +
+            regionWarningHtml(chart, regionMode()) +
+            '<p>' + esc(data.error || '这首歌在当前区域没有可用谱面。') + '</p>' +
+          '</div>';
+          return;
+        }
         if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {
           var chain = pickRecommendedChain(data.chains);
           if (!chain) {
@@ -1336,8 +1505,15 @@
 
     function fullFallback(token, settings) {
       if (token !== fullToken || !pageAlive(advancedResultEl)) return;
+      if (!regionChartAvailable(chart, regionMode())) {
+        advancedResultEl.innerHTML = '<div class="simple-empty region-empty">' +
+          regionWarningHtml(chart, regionMode()) +
+          '<p>当前区域不会用本地备用算法绕过区域过滤。</p>' +
+        '</div>';
+        return;
+      }
       try {
-        var fallback = engine.findPath(chart, charts, settings);
+        var fallback = engine.findPath(chart, regionFilteredCharts(), settings);
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
         var actualSteps = fallback.path.length;
         var feedback = localFallbackData(settings, actualSteps,
@@ -1376,6 +1552,13 @@
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
         var response = result.response;
         var data = result.data;
+        if (data && data.code === 'region_unavailable') {
+          advancedResultEl.innerHTML = '<div class="simple-empty region-empty">' +
+            regionWarningHtml(chart, regionMode()) +
+            '<p>' + esc(data.error || '这首歌在当前区域没有可用谱面。') + '</p>' +
+          '</div>';
+          return;
+        }
         if (response.ok && data && data.ok === true && Array.isArray(data.chains) && data.chains.length) {
           lastFullData = data;
           renderMultiChainResult(chart, data, settings);
@@ -1469,6 +1652,7 @@
           '<a href="' + chartLink(chart.index) + '">' + esc(chart.title) + '</a>' +
         '</span></td>' +
         '<td class="nowrap">' + esc(chart.difficulty_name) + ' / ' + esc(levelText(chart)) + '</td>' +
+        '<td class="nowrap">' + regionChipsHtml(chart.regions, 'region-chips-table') + '</td>' +
         '<td class="num">' + deltaPrev + '</td>' +
         '<td class="num">' + deltaTarget + '</td>' +
         '<td class="num">' + fmtFixed(sim, 3) + '</td>' +
@@ -1485,7 +1669,8 @@
           coverHtml(chart.song_id, chart.title, 'cover-chain', true) +
           '<span class="step-num">' + (i + 1) + '</span>' +
           '<a class="step-title" href="' + chartLink(chart.index) + '">' + esc(chart.title) + '</a>' +
-          '<span class="step-meta">' + badgeHtml(chart) + ' ' + esc(levelText(chart)) + '</span>' +
+          '<span class="step-meta">' + badgeHtml(chart) + ' ' + esc(levelText(chart)) +
+            regionChipsHtml(chart.regions, 'region-chips-step') + '</span>' +
         '</div>' +
         '<div class="step-sub">' +
           (isTarget ? '链路终点（目标谱）' : '与目标相似度 ' + fmtFixed(sim, 3)) +
@@ -1526,7 +1711,7 @@
       '<div class="table-wrap">' +
         '<table class="path-table">' +
           '<thead><tr>' +
-            '<th>#</th><th>曲名</th><th>难度 / 定数</th>' +
+            '<th>#</th><th>曲名</th><th>难度 / 定数</th><th>区域</th>' +
             '<th>Δ上一步</th><th>Δ目标</th><th>相似度</th><th>关联</th>' +
           '</tr></thead>' +
           '<tbody>' + rows + '</tbody>' +
@@ -1599,6 +1784,7 @@
         coverHtml(step.song_id, step.title, 'cover-chain', true) + titleHtml +
       '</span></td>' +
       '<td class="nowrap">' + esc(step.difficulty_name || '—') + ' / ' + esc(levelText(step)) + '</td>' +
+      '<td class="nowrap">' + regionChipsHtml(step.regions, 'region-chips-table') + '</td>' +
       '<td class="num">' + deltaPrev + '</td>' +
       '<td class="num">' + deltaTarget + '</td>' +
       '<td class="num">' + similarity + '</td>' +
@@ -1649,7 +1835,7 @@
         '<div class="table-wrap">' +
           '<table class="path-table chain-table">' +
             '<thead><tr>' +
-              '<th>顺序</th><th>曲名</th><th>难度 / 定数</th>' +
+              '<th>顺序</th><th>曲名</th><th>难度 / 定数</th><th>区域</th>' +
               '<th>比上一首难多少</th><th>离目标差多少</th><th>匹配程度</th><th>练的是哪一段</th>' +
             '</tr></thead>' +
             '<tbody>' + rows + '</tbody>' +
@@ -2063,8 +2249,17 @@
 
   function focusChainHtml(chart, data) {
     var steps = Array.isArray(data.steps) ? data.steps : [];
+    var regionNote = data.region_limited
+      ? '<div class="region-limit-note">' + esc(data.reason || '当前区域可用谱面不足。') +
+          '<span class="region-limit-actions">' + (data.region && data.region !== 'all'
+            ? REGION_FILTER_MODES.filter(function (code) { return code !== data.region; }).map(function (code) {
+                return '<button type="button" class="ghost-btn compact" data-region-action="' + code + '">切到' +
+                  esc(REGION_MODE_LABELS[code]) + '</button>';
+              }).join('')
+            : '') + '</span></div>'
+      : '';
     if (!steps.length) {
-      return '<p class="muted">没有找到合适的难点顺序，可以换一个难度起点或换几个难点再试。</p>';
+      return regionNote + '<p class="muted">没有找到合适的难点顺序，可以换一个难度起点或换几个难点再试。</p>';
     }
     var rows = steps.map(function (step) {
       var isTarget = String(step.chart_id) === String(chart.chart_id);
@@ -2080,6 +2275,7 @@
           '<span class="focus-title-text">' +
             '<span class="focus-title">' + esc(step.title) + '</span>' +
             difficultyBadgeHtml(step.difficulty_name) +
+            regionChipsHtml(step.regions, 'region-chips-inline') +
           '</span>' +
         '</span></td>' +
         '<td class="num">' + fmtFixed(step.level, 1) + '</td>' +
@@ -2087,7 +2283,8 @@
         '<td class="num focus-ach">' + esc(achPc) + '</td>' +
       '</tr>';
     }).join('');
-    return '<div class="focus-result-head">' +
+    return regionNote +
+      '<div class="focus-result-head">' +
         '<h3 class="focus-heading">只练这些难点的顺序</h3>' +
         '<span class="analysis-count">' + steps.length + ' 首 · 从易到难</span>' +
       '</div>' +
@@ -2228,8 +2425,8 @@
     var seq = ++focusRequestSeq;
     focusResult.innerHTML =
       '<div class="loading-inline"><span class="spinner"></span>正在找只练这个难点的顺序…</div>';
-    var url = '/api/focus?query=' + encodeURIComponent(chart.song_id) +
-      '&difficulty=' + encodeURIComponent(chart.difficulty_name) +
+    var url = '/api/focus?chart_id=' + encodeURIComponent(chart.chart_id) +
+      '&region=' + encodeURIComponent(regionMode()) +
       '&focus_tags=' + encodeURIComponent(Array.from(selected).join(',')) +
       '&floor=' + encodeURIComponent(floorSelect.value) +
       '&max_drop=' + encodeURIComponent(maxDropSelect.value) +
@@ -2265,8 +2462,8 @@
     }
     resultEl.innerHTML =
       '<div class="loading-inline"><span class="spinner"></span>正在看各段难点…</div>';
-    var url = '/api/breakdown?query=' + encodeURIComponent(chart.song_id) +
-      '&difficulty=' + encodeURIComponent(chart.difficulty_name) + '&segments=8';
+    var url = '/api/breakdown?chart_id=' + encodeURIComponent(chart.chart_id) +
+      '&region=' + encodeURIComponent(regionMode()) + '&segments=8';
     fetchJsonApi(url).then(function (result) {
       if (!pageAlive(resultEl) || seq !== breakdownRequestSeq) return;
       var response = result.response;
@@ -2620,6 +2817,7 @@
         '<span class="ability-rec-title">' + esc(row.title) + '</span>' +
         '<span class="ability-rec-meta">' + difficultyBadgeHtml(row.difficulty_name) +
           '<span class="ability-rec-level">' + fmtFixed(row.ds, 1) + '</span>' +
+          regionChipsHtml(row.regions, 'region-chips-inline') +
           '<span>达成 ' + fmtFixed(row.ach, 4) + '% → ' + fmtFixed(row.next, 1) + '%</span>' +
           (nextGap > 0 ? '<span class="ability-rec-gap">差 ' + fmtFixed(nextGap, 2) + '%</span>' : '') +
         '</span>' +
@@ -2645,6 +2843,7 @@
       '<span class="ability-chain-song">' + esc(step.title) + '</span>' +
       (step.is_target ? '<span class="ability-chain-target">目标</span>' : '') +
       '<span class="ability-chain-ach">' + esc(achText) + '</span>' +
+      '<span class="ability-chain-regions">' + regionChipsHtml(step.regions, 'region-chips-inline') + '</span>' +
     '</button>';
   }
 
@@ -2664,6 +2863,7 @@
           '<span class="ability-chain-title">' + esc(chain.title) + '</span>' +
           '<span class="ability-chain-meta">' + difficultyBadgeHtml(chain.difficulty_name) +
             '<span>' + fmtFixed(chain.level_num, 1) + '</span>' +
+            regionChipsHtml(chain.regions, 'region-chips-inline') +
             '<span>达成 ' + fmtFixed(chain.ach, 2) + '% · PC ' + esc(dashValue(chain.pc)) + '</span>' +
           '</span>' +
           '<span class="ability-chain-gain">+' + esc(gainText) + ' rating → ' +
@@ -3181,6 +3381,7 @@
           '<span class="title-text">' +
             '<span class="b50-score-title">' + esc(score.title) + '</span>' +
             (typeLabel ? ' <span class="score-type">' + esc(typeLabel) + '</span>' : '') +
+            regionChipsHtml(score.regions, 'region-chips-inline') +
           '</span>' +
         '</span></td>' +
         '<td class="nowrap"><span class="badge diff-' + diffClass(diffName) + '">' +
@@ -3627,6 +3828,15 @@
       aliases = aliasMap || {};
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
+      document.addEventListener('click', function (event) {
+        var button = event.target && event.target.closest
+          ? event.target.closest('[data-region-action]') : null;
+        if (!button) return;
+        var mode = button.getAttribute('data-region-action');
+        if (!mode || mode === state.region) return;
+        state.region = mode;
+        handleRoute();
+      });
       handleRoute();
       checkAccess();
       setupServiceWorker();

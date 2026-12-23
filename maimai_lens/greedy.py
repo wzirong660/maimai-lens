@@ -59,16 +59,19 @@ def main():
     ap.add_argument("--focus-beta", type=float, default=0.3)
     ap.add_argument("--max-drop", type=float, default=1.0, help="一步最多降多少定数")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--region", default="cn", help="cn 国服（默认）/ jp 日服 / intl / us / all 全部")
     a = ap.parse_args()
+    from . import regions
     rows = P.load_rows()
-    target, _ = P.resolve_target(rows, a.query, a.difficulty, a.chart_id)
+    target, _ = regions.resolve_target_or_exit(rows, a.query, a.difficulty, a.chart_id, a.region)
+    scoped = regions.filter_rows(rows, a.region)
     weights = [0.0 if n in P.SUPPRESS_TAGS else P.VECTOR_WEIGHTS[n] for n in P.VECTOR_NAMES]
     focus = [t.strip() for t in a.focus_tags.split(",") if t.strip()] if a.focus_tags else None
     used = {target["chart_id"]}
     chain = [target]
     cur = target
     while len(chain) < a.max_steps:
-        cands = [r for r in rows if r["chart_id"] not in used and r["level_num"] >= a.floor and r["level_num"] < cur["level_num"] - 1e-9 and r["level_num"] >= cur["level_num"] - a.max_drop]
+        cands = [r for r in scoped if r["chart_id"] not in used and r["level_num"] >= a.floor and r["level_num"] < cur["level_num"] - 1e-9 and r["level_num"] >= cur["level_num"] - a.max_drop]
         if not cands:
             break
         if focus:
@@ -92,7 +95,7 @@ def main():
     for r in chain:
         print("%s %s sim=%.3f weak=%.2f" % (r["title"], r["level"], sim(target, r, weights), sum(r["fine_tags"].get(t, 0) for t in ["16分连打", "折返楼梯", "顺时针交互", "双交互"]) / 4))
     print("steps:", len(chain), "levels:", [r["level"] for r in chain])
-    same = sorted([r for r in rows if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]], key=lambda r: (r["level_num"], r["chart_id"]))
+    same = sorted([r for r in scoped if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]], key=lambda r: (r["level_num"], r["chart_id"]))
     doc = P.make_path_doc(target, chain, "贪心最近邻（每条取最相似的低定数谱）", same)
     if a.out:
         Path(a.out).write_text(doc, encoding="utf-8"); print("wrote", a.out)

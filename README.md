@@ -194,30 +194,40 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 67 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 82 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
-- 根因是 `chart_id` 路径仍被套用默认 `difficulty=Master`，因此基本/高级/专家/Re:MASTER 全部在目标解析阶段失败；不是 Re:MASTER 单例问题。
+- 根因是 `chart_id` 路径仍被套用默认 `difficulty=Master`，因此基本/高级/专家/Re:MASTER 全部在目标解析阶段失败；不是 Re:MASTER 单例问题。现在所有目标同时受**区域（默认国服）**约束，详见下一节。
 - 统一入口：`maimai_lens.chain.resolve_target(rows, query, difficulty, chart_id)`。
   - 有 `chart_id`：只按 chart_id 找目标，忽略调用方残留的 difficulty（包括默认 Master）。
   - 没有 `chart_id`：按曲名/ song_id 搜索时才应用 difficulty，未指定默认 Master。
   - API 的 `_api_chains` / `_api_breakdown` / `_api_focus` 与 `chain` / `segment` / `greedy` / `weak_chain` CLI 全部改走该入口，不再有调用点各自默认 Master。
-- 全量覆盖：features 7095 行 / 7087 个唯一 chart_id，**7095/7095** 都能通过 API 解析 helper（Basic 1699、Advanced 1699、Expert 1699、Master 1699、Re:MASTER 171、宴 128）；无 `no matching chart`。
-- 全难度接口实测（chart_id 不带 difficulty）：
+- 全量覆盖：features 7095 行 / 7087 个唯一 chart_id。区域全部模式下 **7095/7095** 能解析；默认国服模式下 **5645/5645 个 CN 唯一 chart_id** 也能解析（Basic 1699、Advanced 1699、Expert 1699、Master 1699、Re:MASTER 171、宴 128 的分布不变；宴不进入 CN）。无 `no matching chart`。
+- 全难度接口实测（chart_id 不带 difficulty；宴按区域说明单独测 JP）：
 
-| 难度 | 目标 | chains | breakdown | focus |
-|---|---|---:|---:|---:|
-| Basic | 11820-2 Xaleid◆scopiX | 3 条 × 10 首 | 8 段 | 5 首 |
-| Advanced | 834-3 PANDORA PARADOXXX | 4 条 × 10 首 | 8 段 | 6 首 |
-| Expert | 11662-4 raputa | 8 条 × 10 首 | 8 段 | 3 首 |
-| Master | 11662-5 raputa | 5 条 × 10 首，无 fallback | 8 段 | 6 首 |
-| Re:MASTER | 11778-6 シリウスの輝きのように | 6 条 × 10 首 | 8 段 | 3 首 |
-| 宴 | 100772-7 [狂]FREEDOM DiVE | 8 条 × 10 首 | 8 段 | 6 首 |
+| 难度 | 区域 | 目标 | chains | breakdown | focus |
+|---|---|---|---|---:|---:|---:|
+| Basic | CN | 11820-2 Xaleid◆scopiX | 3 条 × 10 首 | 8 段 | 5 首 |
+| Advanced | CN | 834-3 PANDORA PARADOXXX | 4 条 × 10 首 | 8 段 | 6 首 |
+| Expert | CN | 11662-4 raputa | 8 条 × 10 首 | 8 段 | 3 首 |
+| Master | CN | 11662-5 raputa | 5 条 × 10 首，无 fallback | 8 段 | 6 首 |
+| Re:MASTER | CN | 11778-6 シリウスの輝きのように | 6 条 × 10 首 | 8 段 | 3 首 |
+| 宴 | JP | 100018-7 [協]Love You | 2 条 × 10 首 | 8 段 | 3 首 |
 
-- 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 在现有数据里也支持 chain/breakdown/focus；若未来某宴谱缺少源文件，接口返回中文错误而非英文堆栈（目标解析和分发错误仍统一中文）。
+- 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析、六种难度分布、各难度至少一个目标的 chains/breakdown/focus、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵（2/8/12/14 首 × 0/13 起点 × 两档步距）与非法参数矩阵验证通用放宽/中文说明。全量 **67 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **82 个 Python 测试**通过。
+
+### 国服白名单与谱面区域（2026-12-23）
+
+- **默认 `region=cn`**；国服模式下目标与候选都按**谱面**级 `regions` 过滤，不按歌名一刀切。`region=jp/intl/us/all` 可切换，UI 只暴露国服/日服/全部。
+- 数据来源：`realtvop/maimai_music_metadata`（1646 首、6743 谱，MAGiCAL 2026-09-17）的 `availableRegions` 为主；`CrazyKidCN/maimaiDX-CN-songs-database`（1324 首，Ver.CN1.60，2026-12-17）复核 CN。匹配规则、日期、局限见 [REGIONS.md](REGIONS.md)。`data/region_sources/` 为本地源快照，`scripts/build_regions.py` 生成 `data/regions.json`。
+- 统计：7095 张谱中 **CN 5653**（唯一 chart_id 5645）、JP 6238、INTL 6050、US 5824、unknown/old 758；CN 元数据初值 5708，被 CN 库否决 55；明确非 CN 684；CN 库无 ID/无宴字段，**宴全部不进入 CN**（99 张元数据有记录但 CN 未验证、29 张未知）。歌曲 1732 首，有 CN 1322 首、没有 CN 410 首（按 metadata music id 合并 SD/DX）。
+- 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
+- 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
+- 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 82 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 

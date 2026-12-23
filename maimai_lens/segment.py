@@ -13,7 +13,10 @@ NORM = None
 
 def load_rows():
     from .paths import FEATURES_PATH
-    return [json.loads(l) for l in FEATURES_PATH.open(encoding='utf-8')]
+    from . import regions
+    rows = [json.loads(l) for l in FEATURES_PATH.open(encoding='utf-8')]
+    regions.annotate_rows(rows)
+    return rows
 
 
 def seg_parse(full, t0, t1):
@@ -74,9 +77,11 @@ def main():
     ap.add_argument("--chart-id", default=None)
     ap.add_argument("--segments", type=int, default=8)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--region", default="cn", help="cn 国服（默认）/ jp 日服 / intl / us / all 全部")
     a = ap.parse_args()
+    from . import regions
     rows = load_rows()
-    target, _ = C.resolve_target(rows, a.query, a.difficulty, a.chart_id)
+    target, _ = regions.resolve_target_or_exit(rows, a.query, a.difficulty, a.chart_id, a.region)
     segs = segment_target(target, a.segments)
     lines = ["# %s 难点拆解\n" % target["title"],
              "> 目标：%s %s，定数 %s；等时长 %d 段。\n" % (target["title"], target["difficulty_name"], target["level"], a.segments),

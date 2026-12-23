@@ -16,6 +16,7 @@ DATA_DIR = Path(os.environ.get("MAIMAI_LENS_DATA", REPO_ROOT / "data")).expandus
 CHART_ROOT = Path(os.environ.get("MAIMAI_LENS_CHARTS", REPO_ROOT)).expanduser()
 
 FEATURES_PATH = DATA_DIR / "features.jsonl"
+REGIONS_JSON = DATA_DIR / "regions.json"
 CHARTS_JSON = DATA_DIR / "charts.json"
 ALIASES_JSON = DATA_DIR / "aliases.json"
 PC_RECORDS = DATA_DIR / "pc_records.json"

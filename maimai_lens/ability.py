@@ -308,6 +308,7 @@ def rating_recommendations(raw: dict, rows, records, limit: int = 120) -> list[d
             "inb": in_b50,
             "pc": int(record.get("play_count") or 0),
             "version": chart.get("version"),
+            "regions": list(chart.get("regions") or []),
         })
     recs.sort(key=lambda r: (-r["gain"], r["next"] - r["ach"], -r["ds"], r["chart_id"] or ""))
     return recs[:limit]
@@ -411,6 +412,7 @@ def purple_chains(
                 "ach": round(played["ach"], 4) if "ach" in played else None,
                 "pc": played.get("pc"),
                 "is_target": step["chart_id"] == target["chart_id"],
+                "regions": list(step.get("regions") or []),
             })
         chains.append({
             "title": target.get("title"),
@@ -426,5 +428,6 @@ def purple_chains(
             "inb": rec.get("inb"),
             "steps": converted,
             "floor": float(floor),
+            "regions": list(target.get("regions") or []),
         })
     return {"floor": float(floor), "targets": chains}

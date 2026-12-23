@@ -13,5 +13,20 @@
 | `players/<uid>/arcade_credential.json` | 自动更新用的长期只读加密 userId（已有凭据可继续用；当前新绑定暂不自动生成；不要提交） |
 | `national_ranks.json` | 可选：B50/能力页与完整画像显示的手工维护“全国前 X%”；格式例如 `{"11753521":{"top_percent":15.2}}`，不是官方实时排名源 |
 | `segments.jsonl.gz` | 分段多链索引（每张谱 8 段的 fine-tag 向量）；由 `scripts/build_segments.py` 从谱面文件生成，不含玩家数据 |
+| `regions.json` | 谱面级 CN/JP/INTL/US 区域与统计；由 `python3 scripts/build_regions.py` 从 `region_sources/` 的元数据与国服库生成；不进 Git |
+| `region_sources/meta.compacted.json` | `realtvop/maimai_music_metadata` 快照（1646 首，MAGiCAL 2026-09-17）；`--download` 可更新 |
+| `region_sources/maidata.json` / `cn_README.md` | `CrazyKidCN/maimaiDX-CN-songs-database` 快照（1324 首，Ver.CN1.60，2026-12-17）与版本说明；`--download` 可更新 |
 
 环境变量：`MAIMAI_LENS_DATA` 指向本目录（默认 `./data`）。
+
+
+## 区域数据（2026-12-23）
+
+`regions.json` 的构建与匹配规则见仓库根 [REGIONS.md](../REGIONS.md)。要点：
+
+- 元数据按 **ID/type/difficulty** 匹配：DX `song_id-10000`、SD 原 ID、宴原 ID+type 2；不靠标题匹配。
+- CN 用国服库精确标题 + Link 艺术家消歧 + SD/DX 各级字段复核；元数据 CN 无国服库证据会被否决。
+- 宴没有国服难度字段，全部不进入 CN；JP/INTL/US 按元数据保留。
+- 本次 7095 张谱：CN 5653（唯一 chart_id 5645）、JP 6238、INTL 6050、US 5824、unknown/old 758；歌曲 1732（有 CN 1322 / 无 CN 410）。
+- `MAIMAI_LENS_DATA` 指向本目录时，`web/build.py` 会把 `regions` 合并进 `web/data/charts.json`；API/CLI 运行时直接读 `regions.json`。没有该文件时区域标签为空且默认 CN 会拦掉所有目标，因此部署前必须先生成它。
+- 重新构建：`python3 scripts/build_regions.py --download` 后 `python3 scripts/build_regions.py`，必要时 `python3 web/build.py` 重建静态数据。

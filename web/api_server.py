@@ -26,7 +26,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import pending_logout, player  # noqa: E402
+from maimai_lens import pending_logout, player, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -202,7 +202,9 @@ def _rows():
         with _cache_lock:
             if "rows" not in _CACHE:
                 from maimai_lens import b50
-                _CACHE["rows"] = b50.load_features()
+                rows = b50.load_features()
+                regions.annotate_rows(rows)
+                _CACHE["rows"] = rows
     return _CACHE["rows"]
 
 
@@ -256,9 +258,14 @@ def _data_meta(uid, raw_player):
 
 
 def _chart_brief(c):
+    chart_id = c.get("chart_id")
+    chart_regions = c.get("regions")
+    if chart_regions is None:
+        chart_regions = regions.chart_regions(chart_id)
     return {"title": c.get("title"), "difficulty_name": c.get("difficulty_name"),
             "level": c.get("level"), "level_num": c.get("level_num"),
-            "chart_id": c.get("chart_id"), "song_id": c.get("song_id")}
+            "chart_id": chart_id, "song_id": c.get("song_id"),
+            "regions": list(chart_regions or [])}
 
 
 def _pc_map(uid):
@@ -313,7 +320,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return
 
         if raw == "/api/config":
-            return self._json(200, {"invite_required": bool(INVITE_CODE), "bind_concurrency": BIND_CONCURRENCY})
+            region_data = regions.load_region_data()
+            return self._json(200, {
+                "invite_required": bool(INVITE_CODE),
+                "bind_concurrency": BIND_CONCURRENCY,
+                "default_region": "cn",
+                "region_stats": region_data.get("stats") or {},
+            })
 
         if raw == "/api/health":
             pending = pending_logout.list_pending(DATA_DIR)
@@ -380,7 +393,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, _api_chains(qs))
             except Exception as e:
                 from maimai_lens import multichain
-                code = "segments_unavailable" if isinstance(e, multichain.SegmentsUnavailable) else "chains_error"
+                if isinstance(e, regions.RegionUnavailable):
+                    code = "region_unavailable"
+                elif isinstance(e, multichain.SegmentsUnavailable):
+                    code = "segments_unavailable"
+                else:
+                    code = "chains_error"
                 status = 503 if code == "segments_unavailable" else 400
                 return self._json(status, {"ok": False, "error": str(e), "code": code})
 
@@ -395,7 +413,10 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json(200, _api_breakdown(qs))
                 return self._json(200, _api_focus(qs, _uid_from_cookie(self)))
             except ValueError as e:
-                return self._json(400, {"ok": False, "error": str(e)})
+                payload = {"ok": False, "error": str(e)}
+                if isinstance(e, regions.RegionUnavailable):
+                    payload["code"] = "region_unavailable"
+                return self._json(400, payload)
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
@@ -528,20 +549,28 @@ def _target_error_message(message, difficulty=None, actual_difficulty=None):
     return "暂时无法定位这首歌，请刷新页面或换一个目标再试。"
 
 
-def _api_target_lookup(qs):
-    """Resolve a target for the chain endpoints.
+def _api_region(qs):
+    return regions.normalize_mode(_qs(qs, "region", "cn"))
+
+
+def _api_target_lookup(qs, mode=None):
+    """Resolve a target inside the requested region.
 
     chart_id is authoritative and a caller-supplied difficulty is ignored for
     it.  Only a title/query search without chart_id applies a difficulty
-    filter, defaulting to Master for compatibility.
+    filter, defaulting to Master for compatibility.  With a region mode, the
+    target itself must be available there; query-only searches choose from the
+    region-filtered pool instead of silently falling back to a non-CN chart.
     """
-    from maimai_lens import chain
     rows = _rows()
+    mode = mode or _api_region(qs)
     query = _qs(qs, "query", "") or ""
     chart_id = _qs(qs, "chart_id")
     difficulty = _qs(qs, "difficulty")
     try:
-        return chain.resolve_target(rows, query, difficulty, chart_id)
+        return regions.resolve_target(rows, query, difficulty, chart_id, mode)
+    except regions.RegionUnavailable:
+        raise
     except SystemExit as exc:
         actual = None
         if chart_id:
@@ -550,6 +579,14 @@ def _api_target_lookup(qs):
                     actual = row.get("difficulty_name")
                     break
         raise ValueError(_target_error_message(str(exc), difficulty, actual))
+
+
+def _api_scope(qs):
+    """Target + region-filtered candidate rows for a chain endpoint."""
+    mode = _api_region(qs)
+    target, _ = _api_target_lookup(qs, mode)
+    rows = regions.filter_rows(_rows(), mode)
+    return target, rows, mode
 
 
 def _segment_index():
@@ -693,6 +730,7 @@ def _chain_target_brief(target):
         "level": target.get("level"),
         "level_num": target.get("level_num"),
         "duration": target.get("duration"),
+        "regions": regions.chart_regions(target.get("chart_id")),
     }
 
 
@@ -865,28 +903,57 @@ def _probe_chains(rows, target, index, base):
     }
 
 
+def _attach_chain_regions(data):
+    target = data.get("target")
+    if isinstance(target, dict):
+        target = dict(target)
+        target["regions"] = regions.chart_regions(target.get("chart_id"))
+        data["target"] = target
+    for chain in data.get("chains") or []:
+        for step in chain.get("path") or []:
+            if isinstance(step, dict):
+                step["regions"] = regions.chart_regions(step.get("chart_id"))
+    return data
+
+
 def _api_chains(qs):
-    rows = _rows()
-    target, _ = _api_target_lookup(qs)
+    target, rows, mode = _api_scope(qs)
     settings = _chain_parse_settings(qs)
     index = _segment_index()
     probe = str(_qs(qs, "probe", "") or "").lower() in ("1", "true", "yes")
     if probe:
-        return _probe_chains(rows, target, index, settings)
-
-    result, _ = _try_multichain(rows, target, index, settings)
-    if result:
-        return _chain_decorate(result, settings)
-
-    relaxed_result, _, fallback = _relax_and_build(rows, target, index, settings)
-    if relaxed_result is None:
-        raise ValueError("多链和整谱单链都没排出来；请降低起点、放宽相邻步长，或换一个目标。")
-    return _chain_decorate(relaxed_result, settings, fallback=fallback)
+        out = _probe_chains(rows, target, index, settings)
+    else:
+        result, _ = _try_multichain(rows, target, index, settings)
+        if result:
+            out = _chain_decorate(result, settings)
+        else:
+            relaxed_result, _, fallback = _relax_and_build(rows, target, index, settings)
+            if relaxed_result is None:
+                region_hint = ""
+                if mode != "all":
+                    region_hint = "当前仅使用%s可用谱面；" % regions.REGION_MODE_LABELS.get(mode, mode)
+                raise ValueError("多链和整谱单链都没排出来；" + region_hint +
+                                 "可以切到日服/全部、降低起点、放宽相邻步长，或换一个目标。")
+            out = _chain_decorate(relaxed_result, settings, fallback=fallback)
+    out = _attach_chain_regions(out)
+    out["region"] = mode
+    if mode != "all":
+        actual_steps = (out.get("actual") or {}).get("steps")
+        if out.get("fallback") or (actual_steps is not None and actual_steps < settings["steps"]):
+            out["region_limited"] = True
+            if "当前仅使用" not in (out.get("reason") or ""):
+                label = regions.REGION_MODE_LABELS.get(mode, mode)
+                out["reason"] = "当前仅使用%s谱面（若%s可选谱面不足，可切到日服/全部再试）；%s" % (
+                    label, label, out.get("reason") or "",
+                )
+    return out
 
 
 def _api_breakdown(qs):
     from maimai_lens import segment
     target, _ = _api_target_lookup(qs)
+    mode = _api_region(qs)
     n = int(_qs(qs, "segments", 8))
     segs = segment.segment_target(target, n)
     out = []
@@ -895,13 +962,12 @@ def _api_breakdown(qs):
         out.append({"index": i, "t0": round(t0, 1), "t1": round(t1, 1),
                     "nps": round(f["notes_per_sec"], 2), "peak": f.get("peak_density_2s"),
                     "tags": [{"tag": k, "strength": round(v, 3)} for k, v in tags]})
-    return {"ok": True, "target": _chart_brief(target), "segments": out}
+    return {"ok": True, "target": _chart_brief(target), "segments": out, "region": mode}
 
 
 def _api_focus(qs, uid=None):
     from maimai_lens import greedy
-    rows = _rows()
-    target, _ = _api_target_lookup(qs)
+    target, rows, mode = _api_scope(qs)
     try:
         target_level = float(target.get("level_num") or 0.0)
     except (TypeError, ValueError):
@@ -936,7 +1002,13 @@ def _api_focus(qs, uid=None):
                           weak=round(r.get("_weak", 0), 3),
                           ach=round(p["achievement"], 4) if p else None,
                           pc=p["play_count"] if p else None))
-    return {"ok": True, "target": _chart_brief(target), "steps": steps}
+    out = {"ok": True, "target": _chart_brief(target), "steps": steps, "region": mode}
+    if mode != "all" and len(steps) < 2:
+        out["region_limited"] = True
+        out["reason"] = "%s可用谱面不足，只排到目标自己；可以切到日服/全部或降低起点。" % (
+            regions.REGION_MODE_LABELS.get(mode, mode)
+        )
+    return out
 
 
 def _api_ability(qs, uid=None):
@@ -948,14 +1020,23 @@ def _api_ability(qs, uid=None):
     if not raw_player:
         return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
     out = ability.ability_report(raw_player, rows, _chart_stats() or {}, limit=60)
+    mode = _api_region(qs)
+    scoped_rows = regions.filter_rows(rows, mode)
     try:
         floor = float(_qs(qs, "floor")) if _qs(qs, "floor") else None
     except ValueError:
         floor = None
+    if mode != "all":
+        allowed = {str(row.get("chart_id")) for row in scoped_rows}
+        out["recommendations"] = [
+            rec for rec in out["recommendations"]
+            if str(rec.get("chart_id")) in allowed
+        ]
     out["chains"] = ability.purple_chains(
-        raw_player, rows, out["recommendations"], floor=floor,
+        raw_player, scoped_rows, out["recommendations"], floor=floor,
         evaluation=out["b50"],
     )
+    out["region"] = mode
     out["user"] = player.build_profile(raw_player, rows)["user"]
     out["meta"] = _data_meta(uid, raw_player)
     out["national_top_percent"] = _national_top_percent(uid)

@@ -70,6 +70,8 @@ def _ser_b50_entry(entry: dict, idx: dict, score_idx: dict) -> Optional[dict]:
             "level_value": None, "achievements": ach, "dx_score": None,
             "dx_rating": None, "rate": None, "fc": None, "fs": None, "dx_star": None,
             "play_count": score.get("playCount"),
+            "chart_id": None,
+            "regions": [],
         }
     ds = float(f["level_num"])
     rating = single_rating(ach, ds)
@@ -88,6 +90,8 @@ def _ser_b50_entry(entry: dict, idx: dict, score_idx: dict) -> Optional[dict]:
         "fs": SYNC_NAMES[score["syncStatus"]] if isinstance(score.get("syncStatus"), int) and 0 <= score["syncStatus"] < len(SYNC_NAMES) else None,
         "dx_star": None,
         "play_count": score.get("playCount"),
+        "chart_id": f.get("chart_id"),
+        "regions": list(f.get("regions") or []),
     }
 
 

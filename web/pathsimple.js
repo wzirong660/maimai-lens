@@ -128,6 +128,8 @@
       difficultyName: target.difficulty_name || (targetStepRaw && targetStepRaw.difficulty_name) || '—',
       level: target.level !== undefined ? String(target.level) : (targetStepRaw && targetStepRaw.level) || '',
       levelNum: targetLevel,
+      regions: Array.isArray(target.regions) ? target.regions.slice()
+        : ((targetStepRaw && Array.isArray(targetStepRaw.regions)) ? targetStepRaw.regions.slice() : []),
       isTarget: true
     };
 
@@ -171,6 +173,8 @@
         difficultyName: step.difficulty_name || '—',
         level: level,
         levelNum: levelNum,
+        regions: Array.isArray(step.regions) ? step.regions.slice()
+          : (candidate && Array.isArray(candidate.regions) ? candidate.regions.slice() : []),
         focusTags: focus,
         focusText: focusText,
         segmentText: segment,
@@ -191,6 +195,7 @@
       difficultyName: targetInfo.difficultyName,
       level: targetInfo.level,
       levelNum: targetInfo.levelNum,
+      regions: targetInfo.regions.slice(),
       focusTags: mainTags.slice(0, 2),
       focusText: mainTags.slice(0, 2).join('、'),
       segmentText: '',

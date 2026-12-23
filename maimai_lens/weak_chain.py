@@ -84,7 +84,9 @@ def main():
     ap.add_argument("--min-ach", type=float, default=0.0, help="已打过的谱若无达到此达成率则剔除（0=不过滤，如 99）")
     ap.add_argument("--min-weak", type=float, default=0.0)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--region", default="cn", help="cn 国服（默认）/ jp 日服 / intl / us / all 全部")
     a = ap.parse_args()
+    from . import regions
     tags = [t.strip() for t in a.weak_tags.split(",") if t.strip()]
     rows = P.load_rows()
     ach_map = {}
@@ -93,10 +95,11 @@ def main():
         from .paths import PC_RECORDS
         for x in _json.load(PC_RECORDS.open(encoding='utf-8')):
             ach_map[(str(x['musicId']), x['level'] + 1)] = x['achievement'] / 10000
-    target, _ = P.resolve_target(rows, a.query, a.difficulty, a.chart_id)
-    path, label, avg = find_path_weak(target, rows, a.steps, a.min_level, a.min_gap, a.max_gap,
+    target, _ = regions.resolve_target_or_exit(rows, a.query, a.difficulty, a.chart_id, a.region)
+    scoped = regions.filter_rows(rows, a.region)
+    path, label, avg = find_path_weak(target, scoped, a.steps, a.min_level, a.min_gap, a.max_gap,
                                       tags, a.beta, a.min_weak, ach_map, a.min_ach)
-    same = sorted([r for r in rows if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],
+    same = sorted([r for r in scoped if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],
                   key=lambda r: (r["level_num"], r["chart_id"]))
     doc = P.make_path_doc(target, path, label, same)
     # add weak tag column note

@@ -29,7 +29,7 @@ TARGETS = {
     "Expert": "11662-4",
     "Master": "11662-5",
     "Re:MASTER": "11778-6",
-    "宴": "100772-7",
+    "宴": "100018-7",
 }
 EXPECTED_DIFFICULTY_COUNTS = {
     "Basic": 1699,
@@ -81,6 +81,7 @@ class AllChartTargetTest(unittest.TestCase):
             with self.subTest(chart_id=row.get("chart_id")):
                 target, candidates = api_server._api_target_lookup({
                     "chart_id": [row["chart_id"]],
+                    "region": ["all"],
                 })
                 self.assertEqual(str(target["chart_id"]), str(row["chart_id"]))
                 self.assertEqual(target["difficulty_name"], row["difficulty_name"])
@@ -94,6 +95,7 @@ class AllChartTargetTest(unittest.TestCase):
                 target, _ = api_server._api_target_lookup({
                     "chart_id": [chart_id],
                     "difficulty": ["Master"],
+                    "region": ["all"],
                 })
                 self.assertEqual(target["difficulty_name"], expected)
 
@@ -102,10 +104,10 @@ class AllChartTargetTest(unittest.TestCase):
         for fn in (chain.main, greedy.main, segment.main, weak_chain.main):
             source = inspect.getsource(fn)
             with self.subTest(entry=fn.__module__):
-                self.assertIn("resolve_target(", source)
+                self.assertTrue("resolve_target(" in source or "resolve_target_or_exit(" in source)
                 self.assertNotIn("search_target(", source)
         api_source = inspect.getsource(api_server._api_target_lookup)
-        self.assertIn("resolve_target(", api_source)
+        self.assertIn("regions.resolve_target(", api_source)
         self.assertNotIn("search_target(", api_source)
 
     def test_query_only_still_uses_difficulty_filter(self):
@@ -117,6 +119,9 @@ class AllChartTargetTest(unittest.TestCase):
         })
         self.assertEqual(expert["difficulty_name"], "Expert")
         self.assertEqual(str(expert["chart_id"]), "11662-4")
+
+
+ENDPOINT_REGION = {"宴": "jp"}
 
 
 @unittest.skipUnless(DATA_READY and SEGMENTS_READY,
@@ -132,9 +137,11 @@ class AllDifficultyEndpointsTest(unittest.TestCase):
         for expected, chart_id in TARGETS.items():
             row = self.targets[expected]
             with self.subTest(difficulty=expected, chart_id=chart_id):
+                region = ENDPOINT_REGION.get(expected, "cn")
                 chains = api_server._api_chains({
                     "chart_id": [chart_id],
                     "steps": ["10"],
+                    "region": [region],
                 })
                 self.assertTrue(chains["ok"])
                 self.assertEqual(chains["target"]["chart_id"], chart_id)
@@ -145,7 +152,10 @@ class AllDifficultyEndpointsTest(unittest.TestCase):
                     self.assertEqual(chains["chain_count"], 5)
                     self.assertIsNone(chains["fallback"])
 
-                focus = api_server._api_focus({"chart_id": [chart_id]})
+                focus = api_server._api_focus({
+                    "chart_id": [chart_id],
+                    "region": [region],
+                })
                 self.assertTrue(focus["ok"])
                 self.assertEqual(focus["target"]["chart_id"], chart_id)
                 self.assertEqual(focus["target"]["difficulty_name"], expected)
@@ -156,7 +166,10 @@ class AllDifficultyEndpointsTest(unittest.TestCase):
                 if not chart_root:
                     continue
                 with mock.patch.object(paths, "CHART_ROOT", chart_root):
-                    breakdown = api_server._api_breakdown({"chart_id": [chart_id]})
+                    breakdown = api_server._api_breakdown({
+                        "chart_id": [chart_id],
+                        "region": [region],
+                    })
                 self.assertTrue(breakdown["ok"])
                 self.assertEqual(breakdown["target"]["chart_id"], chart_id)
                 self.assertEqual(breakdown["target"]["difficulty_name"], expected)
