@@ -94,6 +94,7 @@ def build_charts() -> list[dict]:
     charts = []
     import os
     data_dir = Path(os.environ.get("MAIMAI_LENS_DATA", ROOT / "data"))
+    artists = _load_meta_artists(data_dir)
     source = data_dir / "features.jsonl"
     region_map = {}
     region_path = data_dir / "regions.json"
@@ -122,6 +123,14 @@ def build_charts() -> list[dict]:
                         "vector": [round(float(v), 3) for v in row["vector"]],
                         "active_tags": row["active_tags"],
                         "top_fine_tags": row["top_fine_tags"],
+                        "artist": artists.get(_music_id_for_row(row), "") or "",
+                        "category": row.get("category") or "",
+                        "charter": ((row.get("charter") or "").strip() if (row.get("charter") or "").strip() not in ("", "-") else ""),
+                        "version": row.get("version") or "",
+                        "bpm": row.get("bpm"),
+                        "bpm_min": row.get("bpm_min"),
+                        "bpm_max": row.get("bpm_max"),
+                        "bpm_changes": row.get("bpm_changes"),
                         "fine_tags": {
                             name: value
                             for name, value in row["fine_tags"].items()
@@ -129,8 +138,6 @@ def build_charts() -> list[dict]:
                         },
                         "notes_per_sec": row["notes_per_sec"],
                         "peak_density_2s": row["peak_density_2s"],
-                        "bpm_max": row["bpm_max"],
-                        "bpm_changes": row["bpm_changes"],
                         "duration": round(float(row["duration"]), 3),
                         "total_notes": row["total_notes"],
                         "tap": row["tap"],
@@ -143,6 +150,38 @@ def build_charts() -> list[dict]:
             except (KeyError, TypeError, ValueError) as exc:
                 raise SystemExit("bad features.jsonl line %d: %s" % (line_no, exc))
     return charts
+
+
+
+def _load_meta_artists(data_dir: Path) -> dict:
+    """Map music id -> artist from the optional compressed music metadata."""
+    path = data_dir / "region_sources" / "meta.compacted.json"
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    artists = {}
+    for item in payload.get("musics") or []:
+        try:
+            artists[int(item[0])] = str(item[2] or "")
+        except (IndexError, TypeError, ValueError):
+            continue
+    return artists
+
+
+def _music_id_for_row(row: dict):
+    try:
+        song_id = int(row.get("song_id"))
+    except (TypeError, ValueError):
+        return None
+    title = str(row.get("title") or "")
+    if title.endswith("[DX]"):
+        return song_id - 10000
+    if title.endswith("[SD]") or title.endswith("[宴]"):
+        return song_id
+    return song_id
 
 
 def dump_json(path: Path, obj) -> bytes:

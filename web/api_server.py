@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import arcades, pending_logout, player, regions  # noqa: E402
+from maimai_lens import arcades, chartsearch, pending_logout, player, progress, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -77,6 +77,9 @@ RATE_LIMITS = {
     ("GET", "/api/arcades/map"): (240, 60),
     ("GET", "/api/arcades/meta"): (120, 60),
     ("GET", "/api/arcades/status"): (60, 60),
+    ("GET", "/api/charts"): (240, 60),
+    ("GET", "/api/tables"): (120, 60),
+    ("GET", "/api/progress"): (120, 60),
 }
 DEFAULT_RATE_LIMIT = (300, 60)
 RATE_LIMIT_EXEMPT = {"/api/health"}
@@ -313,6 +316,16 @@ def _uid_from_cookie(handler) -> str | None:
         if uid:
             return str(uid)
     return str(DEV_UID) if DEV_UID else None
+
+
+def _chart_catalog():
+    if "chart_catalog" in _CACHE:
+        return _CACHE["chart_catalog"]
+    rows = _rows()
+    with _cache_lock:
+        if "chart_catalog" not in _CACHE:
+            _CACHE["chart_catalog"] = chartsearch.load_catalog(rows, data_dir=DATA_DIR)
+    return _CACHE["chart_catalog"]
 
 
 def _rows():
@@ -617,6 +630,60 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, out)
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
+        if raw in ("/api/tables", "/api/progress"):
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            raw_player = player.load_raw(uid, DATA_DIR)
+            if not raw_player:
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+            try:
+                catalog = _chart_catalog()
+                if raw == "/api/progress":
+                    summary, _ = progress.build(_rows(), raw_player, catalog=catalog)
+                    return self._json(200, {"ok": True, "progress": summary,
+                                            "meta": _data_meta(uid, raw_player)})
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                def first(name, default=""):
+                    return (qs.get(name) or [default])[0]
+                result = progress.table(
+                    _rows(), raw_player, catalog=catalog,
+                    status=first("status", "all"), q=first("q"),
+                    difficulty=first("difficulty"),
+                    level_min=first("level_min", None), level_max=first("level_max", None),
+                    combo=first("combo"), sync=first("sync"), rank=first("rank"),
+                    page=first("page", "1"), page_size=first("page_size", "40"),
+                )
+                result["meta"] = _data_meta(uid, raw_player)
+                return self._json(200, result)
+            except ValueError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:
+                _log_api("tables/progress failed uid=%s", uid)
+                return self._json(400, {"ok": False, "error": "成绩表读取失败，请稍后重试"})
+
+        if raw == "/api/charts":
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                def first(name, default=""):
+                    return (qs.get(name) or [default])[0]
+                result = chartsearch.search(
+                    _chart_catalog(),
+                    q=first("q"), region=first("region", "cn"),
+                    difficulty=first("difficulty"),
+                    artist=first("artist"), charter=first("charter"),
+                    version=first("version"), category=first("category"),
+                    bpm_min=first("bpm_min"), bpm_max=first("bpm_max"),
+                    level_min=first("level_min"), level_max=first("level_max"),
+                    page=first("page", "1"), page_size=first("page_size", "80"),
+                )
+                return self._json(200, result)
+            except ValueError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:
+                _log_api("charts search failed")
+                return self._json(400, {"ok": False, "error": "谱面搜索读取失败，请稍后重试"})
 
         if raw.startswith("/api/arcades"):
             try:

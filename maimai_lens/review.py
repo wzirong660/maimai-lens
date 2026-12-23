@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
-from . import history, player, scores
+from . import history, player, progress, scores
 
 RANK_NAMES = ["初心者", "初段", "二段", "三段", "四段", "五段", "六段",
               "七段", "八段", "九段", "十段", "皆传"]
@@ -284,23 +284,13 @@ def _level_distribution(score_rows):
 
 
 def _combo_distribution(score_rows):
-    counts = Counter()
-    for row in score_rows:
-        counts[_int(row.get("combo_status"))] += 1
-    labels = []
-    for idx, name in enumerate(player.FC_NAMES[1:], start=1):
-        labels.append({"label": name, "count": counts.get(idx, 0)})
-    return labels
+    # Shared with the scores/tables FC/AP statistics so the two pages cannot
+    # drift apart.
+    return progress.combo_distribution(score_rows)
 
 
 def _sync_distribution(score_rows):
-    counts = Counter()
-    for row in score_rows:
-        counts[_int(row.get("sync_status"))] += 1
-    labels = []
-    for idx, name in enumerate(player.SYNC_NAMES[1:], start=1):
-        labels.append({"label": name, "count": counts.get(idx, 0)})
-    return labels
+    return progress.sync_distribution(score_rows)
 
 
 def build_review(raw, rows, uid=None, data_dir=None):
