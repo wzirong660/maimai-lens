@@ -577,6 +577,782 @@
     });
   }
 
+
+  // ---------------------------------------------------------------- full profile
+  // The "complete" poster intentionally reuses this module's B50 layout,
+  // light palette, card helpers and cover loader.  It combines the B50 payload,
+  // the live /api/ability report and the analysis "stuck" list so every section
+  // is generated from the current player's data.
+
+  var GROUP_ORDER = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+  var GROUP_WORD = {
+    '交互': '交互', '楼梯': '楼梯', '双押': '双押', '滑键': '滑键',
+    '触摸': '触摸', '节奏': '节奏感', '耐力': '耐力', '手': '手'
+  };
+  var FULL_HEADER_H = 620;
+  var FULL_HEADER_GAP = 16;
+  var REC_CARD_H = 186;
+  var REC_GAP = 14;
+  var DETAIL_CARD_H = 224;
+  var DETAIL_SUMMARY_H = 96;
+  var FULL_EVAL_H = 196;
+  var FULL_FOOTER_H = 56;
+  var RATE_NEXT_STEPS = [94, 95, 96, 97, 98, 99, 99.5, 100, 100.5];
+
+  function fixed(value, digits) {
+    var n = Number(value);
+    return Number.isFinite(n) ? n.toFixed(digits) : '—';
+  }
+
+  function fmtSigned(value, digits) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    var text = n.toFixed(digits);
+    return n >= 0 ? '+' + text : text;
+  }
+
+  function fmtDateTime(value) {
+    if (!value) return '';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  function ratingTierLabel(rating) {
+    var v = Number(rating);
+    if (!Number.isFinite(v)) return '';
+    if (v >= 15000) return '彩框';
+    if (v >= 14500) return '铂金框';
+    if (v >= 14000) return '金框';
+    if (v >= 13000) return '银框';
+    if (v >= 12000) return '铜框';
+    if (v >= 10000) return '紫框';
+    if (v >= 7000) return '红框';
+    if (v >= 4000) return '黄框';
+    if (v >= 2000) return '绿框';
+    if (v >= 1000) return '蓝框';
+    return '白框';
+  }
+
+  function previousRateStep(next) {
+    var value = Number(next);
+    var prev = RATE_NEXT_STEPS[0];
+    RATE_NEXT_STEPS.forEach(function (step) {
+      if (step < value) prev = step;
+    });
+    return prev;
+  }
+
+  function rateStepLabel(next) {
+    return rateFor({ achievements: Number(next) }) || '下一档';
+  }
+
+  function topGroupEntries(groups) {
+    var g = groups || {};
+    return GROUP_ORDER.map(function (name) {
+      return { name: name, word: GROUP_WORD[name] || name, value: Number(g[name]) || 0 };
+    }).sort(function (a, b) { return b.value - a.value; });
+  }
+
+  function topWeakNames(ability, limit) {
+    var tags = (ability.weak_tags || []).slice().sort(function (a, b) {
+      return Number(a.res) - Number(b.res);
+    });
+    return tags.slice(0, limit || 3).map(function (tag) { return tag.tag; });
+  }
+
+  function topStrongTags(ability, limit) {
+    var tags = (ability.strong_tags || []).slice().sort(function (a, b) {
+      return Number(b.res) - Number(a.res);
+    });
+    return tags.slice(0, limit || 5);
+  }
+
+  function topWeakTags(ability, limit) {
+    var tags = (ability.weak_tags || []).slice().sort(function (a, b) {
+      return Number(a.res) - Number(b.res);
+    });
+    return tags.slice(0, limit || 5);
+  }
+
+  function uniqueRecommendations(ability) {
+    var seen = {};
+    var out = [];
+    (ability.recommendations || []).forEach(function (rec) {
+      var key = rec.chart_id || (rec.song_id + '|' + rec.ds);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(rec);
+    });
+    return out.slice(0, 4);
+  }
+
+  function drawSparkle(ctx, x, y, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color || 'rgba(223, 59, 118, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.quadraticCurveTo(size * 0.12, -size * 0.12, size, 0);
+    ctx.quadraticCurveTo(size * 0.12, size * 0.12, 0, size);
+    ctx.quadraticCurveTo(-size * 0.12, size * 0.12, -size, 0);
+    ctx.quadraticCurveTo(-size * 0.12, -size * 0.12, 0, -size);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawAvatarPhoto(ctx, image, name, x, y, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.clip();
+    if (image) {
+      var scale = Math.max((r * 2) / image.width, (r * 2) / image.height);
+      var sw = r * 2;
+      var sh = r * 2;
+      var sx = (image.width * scale - sw) / (2 * scale);
+      var sy = (image.height * scale - sh) / (2 * scale);
+      ctx.drawImage(image, sx, sy, sw / scale, sh / scale, x - r, y - r, sw, sh);
+    } else {
+      var gradient = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      gradient.addColorStop(0, '#ff9cc7');
+      gradient.addColorStop(1, '#9f8cf5');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      drawText(ctx, initialOf(name), x, y + 2, {
+        size: r * 0.9, weight: 800, color: '#ffffff', align: 'center', baseline: 'middle'
+      });
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFullRadar(ctx, groups, cx, cy, radius) {
+    var values = GROUP_ORDER.map(function (name) { return Number((groups || {})[name]) || 0; });
+    var ringRatios = [0.25, 0.5, 0.75, 1.0];
+    function point(index, ratio) {
+      var angle = -Math.PI / 2 + index * Math.PI * 2 / GROUP_ORDER.length;
+      return [cx + Math.cos(angle) * radius * ratio, cy + Math.sin(angle) * radius * ratio];
+    }
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ringRatios.forEach(function (ratio) {
+      ctx.beginPath();
+      GROUP_ORDER.forEach(function (_, index) {
+        var p = point(index, ratio);
+        if (index === 0) ctx.moveTo(p[0], p[1]);
+        else ctx.lineTo(p[0], p[1]);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(123, 92, 201, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    GROUP_ORDER.forEach(function (_, index) {
+      var p = point(index, 1);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(p[0], p[1]);
+      ctx.strokeStyle = 'rgba(123, 92, 201, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    var ratios = values.map(function (value) {
+      return Math.max(0.06, Math.min(1, (50 + value * 80) / 100));
+    });
+    ctx.beginPath();
+    ratios.forEach(function (ratio, index) {
+      var p = point(index, ratio);
+      if (index === 0) ctx.moveTo(p[0], p[1]);
+      else ctx.lineTo(p[0], p[1]);
+    });
+    ctx.closePath();
+    var fill = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    fill.addColorStop(0, 'rgba(223, 59, 118, 0.21)');
+    fill.addColorStop(1, 'rgba(123, 92, 201, 0.11)');
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = '#df5b93';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ratios.forEach(function (ratio, index) {
+      var p = point(index, ratio);
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#df3b76';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    });
+    GROUP_ORDER.forEach(function (name, index) {
+      var angle = -Math.PI / 2 + index * Math.PI * 2 / GROUP_ORDER.length;
+      var lx = cx + Math.cos(angle) * (radius + 27);
+      var ly = cy + Math.sin(angle) * (radius + 27);
+      var align = 'center';
+      if (Math.cos(angle) > 0.25) align = 'left';
+      else if (Math.cos(angle) < -0.25) align = 'right';
+      var baseline = 'middle';
+      if (Math.sin(angle) < -0.45) baseline = 'bottom';
+      else if (Math.sin(angle) > 0.45) baseline = 'top';
+      drawText(ctx, name, lx, ly, {
+        size: 14, weight: 700, color: '#4d3d6d', align: align, baseline: baseline
+      });
+    });
+    ctx.restore();
+  }
+
+  function drawChipBox(ctx, x, y, w, h, title, labels, tone) {
+    var strong = tone === 'strong';
+    ctx.save();
+    ctx.shadowColor = 'rgba(82, 62, 145, 0.10)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    fillRoundRect(ctx, x, y, w, h, 15, 'rgba(255, 255, 255, 0.86)', C.cardLine);
+    ctx.restore();
+    fillRoundRect(ctx, x, y, w, h, 15, 'rgba(255, 255, 255, 0.86)', C.cardLine);
+    drawText(ctx, title, x + 14, y + 14, {
+      size: 12, weight: 800, color: strong ? '#1e8b67' : '#d43b76'
+    });
+    var chipFont = 11.5;
+    var cursor = x + 56;
+    (labels || []).forEach(function (label) {
+      ctx.save();
+      ctx.font = font(650, chipFont);
+      var text = fitText(ctx, label, 62);
+      var cw = ctx.measureText(text).width + 18;
+      ctx.restore();
+      if (cursor + cw > x + w - 8) return;
+      fillRoundRect(ctx, cursor, y + 10, cw, 26, 13,
+        strong ? 'rgba(103, 224, 164, 0.20)' : 'rgba(255, 79, 139, 0.14)',
+        strong ? 'rgba(28, 153, 122, 0.24)' : 'rgba(223, 59, 118, 0.20)');
+      drawText(ctx, text, cursor + 9, y + 18, {
+        size: chipFont, weight: 650, color: strong ? '#167c5d' : '#c52d67', maxWidth: 64
+      });
+      cursor += cw + 6;
+    });
+  }
+
+  function drawFullHeader(ctx, data, ability, avatarImage) {
+    var user = data.user || {};
+    var name = user.name || 'PLAYER';
+    var rating = data.rating !== undefined ? data.rating : user.rating;
+    var courseRank = Number(user.course_rank);
+    var tier = Number.isFinite(courseRank) && RANK_NAMES[courseRank] ? RANK_NAMES[courseRank] : '';
+    var scoreCount = data.score_count !== undefined ? data.score_count : (ability.total_scores !== undefined ? ability.total_scores : '—');
+    var totalPc = data.total_pc !== undefined ? data.total_pc : '—';
+
+    var rainbow = ctx.createLinearGradient(0, 0, W, 0);
+    rainbow.addColorStop(0, '#f3a5c8');
+    rainbow.addColorStop(0.28, '#f6d39d');
+    rainbow.addColorStop(0.52, '#b8e8ee');
+    rainbow.addColorStop(0.76, '#c7b3f2');
+    rainbow.addColorStop(1, '#f1acd0');
+    ctx.fillStyle = rainbow;
+    ctx.fillRect(0, 0, W, 6);
+
+    drawSparkle(ctx, 525, 137, 8, 'rgba(223, 59, 118, 0.33)');
+    drawSparkle(ctx, 1143, 489, 10, 'rgba(224, 167, 91, 0.42)');
+    drawSparkle(ctx, 1048, 592, 7, 'rgba(179, 143, 237, 0.36)');
+
+    var logo = ctx.createLinearGradient(M, 30, M + 20, 50);
+    logo.addColorStop(0, '#ff8abd');
+    logo.addColorStop(1, '#9b7ae6');
+    fillRoundRect(ctx, M, 29, 18, 18, 6, logo);
+    drawText(ctx, '舞萌能力画像', M + 27, 26, { size: 14, weight: 800, color: '#35284e' });
+
+    fillRoundRect(ctx, W - M - 268, 24, 268, 30, 15, 'rgba(255, 255, 255, 0.70)', 'rgba(223, 59, 118, 0.14)');
+    drawText(ctx, '舞萌DX · KALEiDOSCOPE', W - M - 134, 34, {
+      size: 11, weight: 700, color: '#cf3e75', align: 'center', baseline: 'middle'
+    });
+
+    drawText(ctx, '玩家能力与吃分点', M, 63, { size: 42, weight: 800, color: '#2b2444' });
+    ctx.save();
+    ctx.font = font(800, 42);
+    var titleW = ctx.measureText('玩家能力与吃分点').width;
+    ctx.restore();
+    drawText(ctx, 'PLAYER PROFILE', M + titleW + 16, 81, {
+      size: 12, weight: 600, color: C.faint
+    });
+
+    var avatarX = M + 66;
+    var avatarY = 216;
+    var avatarR = 62;
+    drawAvatarPhoto(ctx, avatarImage, name, avatarX, avatarY, avatarR);
+
+    var nameX = M + 150;
+    var nameY = 151;
+    ctx.save();
+    ctx.font = font(800, 38);
+    var fittedName = fitText(ctx, name, 500);
+    var nameW = ctx.measureText(fittedName).width;
+    ctx.restore();
+    drawText(ctx, fittedName, nameX, nameY, { size: 38, weight: 800, color: '#2b2444' });
+    if (tier) {
+      ctx.save();
+      ctx.font = font(700, 13);
+      var tierW = ctx.measureText(tier).width + 28;
+      ctx.restore();
+      var tierX = nameX + nameW + 14;
+      var tierGradient = ctx.createLinearGradient(tierX, 0, tierX + tierW, 0);
+      tierGradient.addColorStop(0, '#f07aa3');
+      tierGradient.addColorStop(1, '#af74d2');
+      fillRoundRect(ctx, tierX, 164, tierW, 28, 14, tierGradient);
+      drawText(ctx, tier, tierX + tierW / 2, 178, {
+        size: 13, weight: 750, color: '#ffffff', align: 'center', baseline: 'middle'
+      });
+    }
+
+    var metaParts = [];
+    var tierLabel = ratingTierLabel(rating);
+    if (tierLabel) metaParts.push(tierLabel);
+    if (scoreCount !== null && scoreCount !== undefined) metaParts.push('全成绩 ' + scoreCount + ' 首');
+    if (totalPc !== null && totalPc !== undefined) metaParts.push('PC ' + totalPc);
+    drawText(ctx, metaParts.join(' · '), nameX, 198, {
+      size: 14.5, weight: 600, color: C.muted, maxWidth: 500
+    });
+
+    drawText(ctx, 'RATING', M, 283, { size: 11.5, weight: 700, color: C.faint });
+    ctx.save();
+    ctx.font = font(800, 96);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    var ratingGradient = ctx.createLinearGradient(0, 300, 0, 405);
+    ratingGradient.addColorStop(0, '#e13a78');
+    ratingGradient.addColorStop(1, '#7b5cc9');
+    ctx.fillStyle = ratingGradient;
+    ctx.fillText(fmtRating(rating), M - 4, 300);
+    ctx.restore();
+    drawText(ctx, 'B35 ' + fmtRating(data.rating_b35), M + 320, 336, {
+      size: 15.5, weight: 700, color: '#594879'
+    });
+    drawText(ctx, 'B15 ' + fmtRating(data.rating_b15), M + 320, 361, {
+      size: 15.5, weight: 700, color: '#594879'
+    });
+
+    drawFullRadar(ctx, ability.groups || {}, W - M - 205, 245, 148);
+
+    var groups = topGroupEntries(ability.groups || {});
+    var strengths = groups.filter(function (entry) { return entry.value > 0; }).slice(0, 3);
+    var weakNames = topWeakNames(ability, 3);
+    var strengthText = strengths.map(function (entry) { return entry.word; }).join('、');
+    var weakText = weakNames.join('、');
+    var prefix = strengthText ? '强在' : '当前优势不明显';
+    var suffix = weakText ? '，' + weakText + '是失分点。' : '，当前没有明显短板。';
+    var quoteSize = 30;
+    var quoteX = M + 18;
+    var quoteY = 442;
+    var barGradient = ctx.createLinearGradient(0, 442, 0, 488);
+    barGradient.addColorStop(0, '#e13a78');
+    barGradient.addColorStop(1, '#b06bd5');
+    fillRoundRect(ctx, M, 442, 6, 47, 3, barGradient);
+    var qx = quoteX;
+    drawText(ctx, prefix, qx, quoteY, { size: quoteSize, weight: 800, color: '#45345f' });
+    ctx.save();
+    ctx.font = font(800, quoteSize);
+    qx += ctx.measureText(prefix).width;
+    ctx.restore();
+    if (strengthText) {
+      ctx.save();
+      ctx.font = font(800, quoteSize);
+      var strengthGrad = ctx.createLinearGradient(qx, 0, qx + ctx.measureText(strengthText).width, 0);
+      strengthGrad.addColorStop(0, '#e13a78');
+      strengthGrad.addColorStop(1, '#9b6cdb');
+      ctx.fillStyle = strengthGrad;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(strengthText, qx, quoteY);
+      qx += ctx.measureText(strengthText).width;
+      ctx.restore();
+    }
+    drawText(ctx, suffix, qx, quoteY, { size: quoteSize, weight: 800, color: '#45345f' });
+
+    var subtitleParts = [];
+    strengths.forEach(function (entry) {
+      subtitleParts.push(entry.name + ' ' + fmtSigned(entry.value, 2));
+    });
+    var weakValues = topWeakTags(ability, 3);
+    var leftText = strengths.length ? '相对全服同谱平均：' + subtitleParts.join(' · ') : '相对全服同谱平均';
+    if (weakValues.length) {
+      leftText += '；' + weakValues.map(function (tag) {
+        return tag.tag + ' ' + fmtSigned(tag.res, 2);
+      }).join(' · ');
+    }
+    drawText(ctx, leftText, M + 2, 494, { size: 13, weight: 600, color: '#8b7aa8', maxWidth: W - 2 * M });
+
+    drawChipBox(ctx, M, 530, (W - 2 * M - 14) / 2, 48, '强项',
+      topStrongTags(ability, 5).map(function (tag) { return tag.tag; }), 'strong');
+    drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 530, (W - 2 * M - 14) / 2, 48, '弱项',
+      topWeakTags(ability, 5).map(function (tag) { return tag.tag; }), 'weak');
+  }
+
+  function drawRecSection(ctx, recs, images, titleTop, cardsTop) {
+    var topNext = recs.length ? Number(recs[0].next) : null;
+    var title = topNext !== null ? '最接近 ' + rateStepLabel(topNext) + ' 的吃分点' : '吃分推荐';
+    drawText(ctx, title, M, titleTop, { size: 21, weight: 800, color: '#2b2444' });
+    if (topNext !== null) {
+      drawText(ctx, '推到 ' + fixed(topNext, 1) + '% 的收益', M + 315, titleTop + 7, {
+        size: 11.5, weight: 600, color: C.faint
+      });
+    }
+    if (!recs.length) {
+      drawText(ctx, '当前没有可以通过下一档获得 rating 的曲目。', M, cardsTop + 16, {
+        size: 14, weight: 500, color: C.muted
+      });
+      return;
+    }
+    var cols = 4;
+    var cardW = (W - 2 * M - REC_GAP * (cols - 1)) / cols;
+    recs.forEach(function (rec, index) {
+      var x = M + index * (cardW + REC_GAP);
+      var y = cardsTop;
+      ctx.save();
+      ctx.shadowColor = 'rgba(82, 62, 145, 0.12)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      fillRoundRect(ctx, x, y, cardW, REC_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+      ctx.restore();
+      fillRoundRect(ctx, x, y, cardW, REC_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+
+      var pad = 10;
+      var coverH = 100;
+      var coverW = cardW - pad * 2;
+      var image = images[String(rec.song_id)];
+      ctx.save();
+      roundRectPath(ctx, x + pad, y + pad, coverW, coverH, 12);
+      ctx.clip();
+      if (image) {
+        var scale = Math.max(coverW / image.width, coverH / image.height);
+        var sw = coverW / scale;
+        var sh = coverH / scale;
+        ctx.drawImage(image, (image.width - sw) / 2, (image.height - sh) / 2, sw, sh,
+          x + pad, y + pad, coverW, coverH);
+      } else {
+        var hue = hashHue(rec.song_id || rec.title);
+        var gradient = ctx.createLinearGradient(x, y, x + coverW, y + coverH);
+        gradient.addColorStop(0, 'hsl(' + hue + ', 72%, 75%)');
+        gradient.addColorStop(1, 'hsl(' + ((hue + 42) % 360) + ', 60%, 62%)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(x + pad, y + pad, coverW, coverH);
+        drawText(ctx, initialOf(rec.title), x + cardW / 2, y + pad + coverH / 2 - 12, {
+          size: 38, weight: 800, color: '#ffffff', align: 'center'
+        });
+      }
+      ctx.restore();
+      fillRoundRect(ctx, x + cardW - 68, y + coverH - 22, 50, 28, 10, 'rgba(223, 59, 118, 0.92)');
+      drawText(ctx, '+' + (Math.abs(rec.gain - Math.round(rec.gain)) < 0.01 ? String(Math.round(rec.gain)) : fixed(rec.gain, 1)),
+        x + cardW - 43, y + coverH - 8, {
+          size: 14, weight: 800, color: '#ffffff', align: 'center', baseline: 'middle'
+        });
+
+      drawText(ctx, stripType(rec.title), x + pad + 2, y + 121, {
+        size: 15, weight: 750, color: '#2b2444', maxWidth: cardW - 24
+      });
+      var label = rateStepLabel(rec.next);
+      drawText(ctx, '定数 ' + fixed(rec.ds, 1) + ' · ' + label + ' 还差 ' +
+        fixed(Math.max(0, Number(rec.next) - Number(rec.ach)), 2) + '%',
+        x + pad + 2, y + 146, { size: 11.5, weight: 600, color: '#7d7294', maxWidth: cardW - 24 });
+      var prev = previousRateStep(rec.next);
+      var progress = Math.max(0, Math.min(1, (Number(rec.ach) - prev) / Math.max(0.001, Number(rec.next) - prev)));
+      fillRoundRect(ctx, x + pad + 2, y + 171, cardW - pad * 2 - 4, 5, 2.5, 'rgba(223, 59, 118, 0.10)');
+      var barGradient = ctx.createLinearGradient(x + pad, 0, x + cardW - pad, 0);
+      barGradient.addColorStop(0, '#ee6ea0');
+      barGradient.addColorStop(1, '#a789ef');
+      fillRoundRect(ctx, x + pad + 2, y + 171, Math.max(4, (cardW - pad * 2 - 4) * progress), 5, 2.5, barGradient);
+    });
+  }
+
+  function drawBar(ctx, label, value, x, y, barW, colorA, colorB) {
+    drawText(ctx, label, x, y + 1, { size: 11.5, weight: 600, color: '#6b5a87', maxWidth: 38 });
+    var trackX = x + 42;
+    fillRoundRect(ctx, trackX, y + 5, barW, 7, 3.5, 'rgba(123, 92, 201, 0.10)');
+    var pct = Math.max(4, Math.min(100, 50 + Number(value) * 80));
+    var gradient = ctx.createLinearGradient(trackX, 0, trackX + barW, 0);
+    gradient.addColorStop(0, colorA || '#f18ab4');
+    gradient.addColorStop(1, colorB || '#9e86e6');
+    fillRoundRect(ctx, trackX, y + 5, barW * pct / 100, 7, 3.5, gradient);
+    drawText(ctx, fmtSigned(value, 2), trackX + barW + 10, y + 1, {
+      size: 11, weight: 600, color: '#8d7ca7', align: 'right'
+    });
+  }
+
+  function drawPillRows(ctx, items, x, y, maxWidth, tone) {
+    var chipFont = 12;
+    var chipH = 27;
+    var cursorX = x;
+    var cursorY = y;
+    items.forEach(function (label) {
+      ctx.save();
+      ctx.font = font(700, chipFont);
+      var cw = ctx.measureText(label).width + 18;
+      ctx.restore();
+      if (cursorX > x && cursorX + cw > x + maxWidth) {
+        cursorX = x;
+        cursorY += chipH + 7;
+      }
+      fillRoundRect(ctx, cursorX, cursorY, cw, chipH, 13.5,
+        tone === 'weak' ? 'rgba(255, 79, 139, 0.12)' : 'rgba(103, 224, 164, 0.12)',
+        tone === 'weak' ? 'rgba(255, 79, 139, 0.26)' : 'rgba(103, 224, 164, 0.25)');
+      drawText(ctx, label, cursorX + 9, cursorY + 7, {
+        size: chipFont, weight: 700, color: tone === 'weak' ? '#cf3b76' : '#1d8a67'
+      });
+      cursorX += cw + 7;
+    });
+    return cursorY + chipH;
+  }
+
+  function drawDetailSection(ctx, data, ability, analysis, top, stats) {
+    var groups = topGroupEntries(ability.groups || {});
+    var positives = groups.filter(function (entry) { return entry.value > 0; });
+    var shownGroups = positives.slice(0, 6);
+    var hiddenGroups = groups.filter(function (entry) {
+      return !shownGroups.some(function (shown) { return shown.name === entry.name; });
+    });
+    var weakTags = topWeakTags(ability, 5);
+    var stuck = (analysis && analysis.stuck ? analysis.stuck : []).slice(0, 4);
+    var upper = (data.user || {}).name || '玩家';
+
+    drawText(ctx, '个人能力详情', M, top, { size: 21, weight: 800, color: '#2b2444' });
+    drawText(ctx, '相对全服同谱平均（同难度、同谱面）', M + 155, top + 7, {
+      size: 11.5, weight: 600, color: C.faint
+    });
+
+    var cardsTop = top + 39;
+    var gap = 14;
+    var cardW = (W - 2 * M - gap * 2) / 3;
+    [0, 1, 2].forEach(function (index) {
+      var x = M + index * (cardW + gap);
+      ctx.save();
+      ctx.shadowColor = 'rgba(82, 62, 145, 0.10)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+      ctx.restore();
+      fillRoundRect(ctx, x, cardsTop, cardW, DETAIL_CARD_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+    });
+
+    var x0 = M;
+    var x1 = M + cardW + gap;
+    var x2 = M + (cardW + gap) * 2;
+    var innerPad = 16;
+    drawText(ctx, '优势', x0 + innerPad, cardsTop + 19, { size: 15, weight: 800, color: '#1d8a67' });
+    shownGroups.forEach(function (entry, index) {
+      drawBar(ctx, entry.name, entry.value, x0 + innerPad, cardsTop + 55 + index * 24,
+        cardW - innerPad * 2 - 110);
+    });
+    if (!shownGroups.length) {
+      drawText(ctx, '当前没有明显的优势分组。', x0 + innerPad, cardsTop + 58, {
+        size: 12, weight: 500, color: C.faint
+      });
+    }
+
+    drawText(ctx, '短板', x1 + innerPad, cardsTop + 19, { size: 15, weight: 800, color: '#d43b76' });
+    var pillBottom = drawPillRows(ctx, weakTags.map(function (tag) {
+      return tag.tag + ' ' + fmtSigned(tag.res, 2);
+    }), x1 + innerPad, cardsTop + 53, cardW - innerPad * 2, 'weak');
+    var restNames = hiddenGroups.slice(0, 3).map(function (entry) {
+      return entry.name + ' ' + fmtSigned(entry.value, 2);
+    }).join('、');
+    var weakNote = '';
+    if (restNames) weakNote += '其余分组：' + restNames + '，接近平均；';
+    if (weakTags.length) {
+      weakNote += '当前最明显的是“' + weakTags.slice(0, 3).map(function (tag) { return tag.tag; }).join(' / ') + '”。';
+    } else {
+      weakNote += '没有明显的短板标签。';
+    }
+    drawWrapped(ctx, weakNote, x1 + innerPad, Math.max(pillBottom + 14, cardsTop + 137), {
+      size: 11.5, weight: 500, color: '#9484ad', maxWidth: cardW - innerPad * 2,
+      lineHeight: 19, maxLines: 4
+    });
+
+    drawText(ctx, '卡点（PC 高、仍低于同类平均）', x2 + innerPad, cardsTop + 17, {
+      size: 14, weight: 800, color: '#45345f', maxWidth: cardW - innerPad * 2
+    });
+    var stuckTop = cardsTop + 49;
+    stuck.forEach(function (entry, index) {
+      var rowY = stuckTop + index * 37;
+      var title = stripType(entry.title || '');
+      fillRoundRect(ctx, x2 + innerPad, rowY + 7, 4, 4, 2, '#7b5cc9');
+      drawText(ctx, title, x2 + innerPad + 12, rowY, {
+        size: 12.5, weight: 700, color: '#372b50', maxWidth: cardW - innerPad * 2 - 12
+      });
+      var sub = (entry.difficulty || 'Master') + ' ' + fixed(entry.level, 1) +
+        ' · 达成 ' + fixed(entry.ach, 2) + ' · PC ' + (entry.pc === null || entry.pc === undefined ? '—' : entry.pc);
+      drawText(ctx, sub, x2 + innerPad + 12, rowY + 18, {
+        size: 10.5, weight: 500, color: '#9b8ab5', maxWidth: cardW - innerPad * 2 - 12
+      });
+    });
+    if (!stuck.length) {
+      drawText(ctx, '当前没有明显卡点。', x2 + innerPad, cardsTop + 54, {
+        size: 12, weight: 500, color: C.faint
+      });
+    }
+    drawWrapped(ctx, stuck.length ? '这些谱练得不少但还没到同难度平均线，先不急着推。' : '',
+      x2 + innerPad, cardsTop + 190, {
+        size: 10.5, weight: 500, color: '#a393bb', maxWidth: cardW - innerPad * 2, lineHeight: 17, maxLines: 2
+      });
+
+    var summaryTop = cardsTop + DETAIL_CARD_H + 14;
+    fillRoundRect(ctx, M, summaryTop, W - 2 * M, DETAIL_SUMMARY_H, 18, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+    var rating = data.rating !== undefined ? data.rating : (data.user || {}).rating;
+    var scoreCount = data.score_count !== undefined ? data.score_count : '—';
+    var totalPc = data.total_pc !== undefined ? data.total_pc : '—';
+    var courseRank = Number((data.user || {}).course_rank);
+    var tier = Number.isFinite(courseRank) && RANK_NAMES[courseRank] ? RANK_NAMES[courseRank] : '';
+    var strengthNames = (groups.filter(function (e) { return e.value > 0; }).slice(0, 3).map(function (e) { return e.word; })).join('、');
+    var weakNames = topWeakNames(ability, 3).join('、');
+    var summary = '全成绩 ' + scoreCount + ' 首，总 PC ' + totalPc + ' 次；' + (tier || '—') +
+      '，Rating ' + fmtRating(rating) + (ratingTierLabel(rating) ? '（' + ratingTierLabel(rating) + '）' : '') + '。';
+    if (strengthNames) summary += '相对全服同谱平均，主要优势在' + strengthNames + '；';
+    summary += weakNames ? weakNames + '是当前最明显的短板。' : '当前没有明显短板标签。';
+    summary += 'B50 平均定数 ' + fixed(stats.avgDs, 2) + '、平均达成率 ' + fixed(stats.avgAch, 2) +
+      '%，SSS+ ' + (stats.rates['SSS+'] || 0) + ' 首、SS+ ' + (stats.rates['SS+'] || 0) + ' 首。';
+    drawWrapped(ctx, summary, M + 20, summaryTop + 16, {
+      size: 13, weight: 550, color: '#4c3d69', maxWidth: W - 2 * M - 40, lineHeight: 22, maxLines: 3
+    });
+  }
+
+  function drawFullEval(ctx, data, ability, stats, top) {
+    fillRoundRect(ctx, M, top, W - 2 * M, FULL_EVAL_H, 20, 'rgba(255, 255, 255, 0.88)', C.cardLine);
+    drawText(ctx, 'B50 评价', M + 24, top + 20, { size: 19, weight: 800, color: '#2b2444' });
+    drawText(ctx, 'CURRENT B35 + B15', W - M - 24, top + 26, {
+      size: 10.5, weight: 700, color: C.faint, align: 'right'
+    });
+    var labels = [
+      'SSS+ ' + (stats.rates['SSS+'] || 0),
+      'SSS ' + (stats.rates['SSS'] || 0),
+      'SS+ ' + (stats.rates['SS+'] || 0),
+      '平均定数 ' + fixed(stats.avgDs, 2),
+      '14.4+ ' + stats.high144 + ' 首'
+    ];
+    drawChips(ctx, labels, M + 24, top + 51, W - 2 * M - 48);
+
+    var b35Text = stats.b35Avg === null ? '—' : stats.b35Avg.toFixed(1);
+    var b15Text = stats.b15Avg === null ? '—' : stats.b15Avg.toFixed(1);
+    var gap = (stats.b35Avg !== null && stats.b15Avg !== null) ? stats.b35Avg - stats.b15Avg : null;
+    var text = 'B50 平均达成率 ' + fixed(stats.avgAch, 2) + '%、平均定数 ' + fixed(stats.avgDs, 2) +
+      '；B35 平均单曲 ' + b35Text + '，B15 ' + b15Text;
+    if (gap !== null) text += '（B15 ' + (gap >= 0 ? '低 ' : '高 ') + Math.abs(gap).toFixed(1) + '）';
+    text += '；14.4+ 共 ' + stats.high144 + ' 首' +
+      (stats.high145 ? '（14.5+ ' + stats.high145 + ' 首）' : '') + '。';
+    var ssplus = (ability.b50 && ability.b50.ssplus) ? ability.b50.ssplus : [];
+    if (ssplus.length) {
+      var high = ssplus.filter(function (entry) { return Number(entry.level) >= 14.4; }).length;
+      text += ' ' + ssplus.length + ' 首 SS+ 中有 ' + high + ' 首在 14.4+，是当前 Rating 最直接的吃分点。';
+    }
+    drawWrapped(ctx, text, M + 24, top + 105, {
+      size: 13.3, weight: 500, color: C.muted, lineHeight: 24, maxWidth: W - 2 * M - 48, maxLines: 3
+    });
+  }
+
+  function drawFullFooter(ctx, y, meta) {
+    ctx.strokeStyle = C.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(M, y);
+    ctx.lineTo(W - M, y);
+    ctx.stroke();
+    var sync = meta && meta.last_updated_at ? fmtDateTime(meta.last_updated_at) : fmtDate(new Date());
+    drawText(ctx, '数据完整同步 ' + sync + ' · 基线：水鱼 chart_stats 同谱全服平均', M, y + 15, {
+      size: 10.5, weight: 500, color: C.faint
+    });
+    drawText(ctx, '舞萌链路 · MAIMAI LENS · 生成 ' + fmtDate(new Date()), W - M, y + 15, {
+      size: 10.5, weight: 600, color: C.faint, align: 'right'
+    });
+  }
+
+  function renderFull(data, charts, ability, analysis, options) {
+    if (!data || data.ok === false) return Promise.reject(new Error('没有可用的 B50 数据'));
+    if (!ability || ability.ok === false) return Promise.reject(new Error('没有可用的能力数据'));
+    if (!analysis || analysis.ok === false) return Promise.reject(new Error('没有可用的分析数据'));
+    var matcher = null;
+    if (root.MaimaiB50 && root.MaimaiB50.createMatcher && Array.isArray(charts) && charts.length) {
+      matcher = root.MaimaiB50.createMatcher(charts);
+    }
+    var b35 = sortScores(data.b35).map(function (score) { return decorate(score, matcher); });
+    var b15 = sortScores(data.b15).map(function (score) { return decorate(score, matcher); });
+    var recs = uniqueRecommendations(ability);
+    var recEntries = recs.map(function (rec) {
+      return { coverId: String(rec.song_id), title: stripType(rec.title) };
+    });
+    var allEntries = b35.concat(b15, recEntries);
+    var stats = readStats(b35, b15);
+    var opts = options || {};
+    var avatarUrl = opts.avatarUrl || '/api/avatar';
+
+    return Promise.all([loadCovers(allEntries), loadImage(avatarUrl)]).then(function (loaded) {
+      var images = loaded[0] || {};
+      var avatarImage = loaded[1];
+      var b35H = b35.length ? Math.ceil(b35.length / COLS) * (CARD_H + CARD_GAP) - CARD_GAP : 0;
+      var b15H = b15.length ? Math.ceil(b15.length / COLS) * (CARD_H + CARD_GAP) - CARD_GAP : 0;
+      var recTitleTop = FULL_HEADER_H + FULL_HEADER_GAP;
+      var recCardsTop = recTitleTop + 42;
+      var recBottom = recs.length ? recCardsTop + REC_CARD_H : recCardsTop + 34;
+      var b50TitleTop = recBottom + 26;
+      var b35HeadingTop = b50TitleTop + 48;
+      var b35Top = b35HeadingTop + SECTION_HEAD_H;
+      var b15HeadingTop = b35Top + b35H + 30;
+      var b15Top = b15HeadingTop + SECTION_HEAD_H;
+      var b50Bottom = b15Top + b15H;
+      var detailTop = b50Bottom + 28;
+      var detailSummaryTop = detailTop + 39 + DETAIL_CARD_H + 14;
+      var detailBottom = detailSummaryTop + DETAIL_SUMMARY_H;
+      var evalTop = detailBottom + 22;
+      var footerTop = evalTop + FULL_EVAL_H + 26;
+      var height = footerTop + FULL_FOOTER_H;
+
+      var canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = height;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      drawBackground(ctx, height);
+      drawFullHeader(ctx, data, ability, avatarImage);
+      drawRecSection(ctx, recs, images, recTitleTop, recCardsTop);
+
+      drawText(ctx, 'Best 50', M, b50TitleTop, { size: 22, weight: 800, color: '#2b2444' });
+      drawText(ctx, 'B35 ' + fmtRating(data.rating_b35) + ' + B15 ' + fmtRating(data.rating_b15) +
+        ' = ' + fmtRating(data.rating), M + 112, b50TitleTop + 6, {
+        size: 13, weight: 600, color: C.muted
+      });
+      drawSectionHeading(ctx, 'B35', b35, C.pink, b35HeadingTop);
+      drawGrid(ctx, b35, b35Top, images);
+      drawSectionHeading(ctx, 'B15', b15, C.purple, b15HeadingTop);
+      drawGrid(ctx, b15, b15Top, images);
+
+      drawDetailSection(ctx, data, ability, analysis, detailTop, stats);
+      drawFullEval(ctx, data, ability, stats, evalTop);
+      drawFullFooter(ctx, footerTop, data.meta);
+      return new Promise(function (resolve, reject) {
+        if (typeof canvas.toBlob === 'function') {
+          canvas.toBlob(function (blob) {
+            if (blob) resolve(blob);
+            else reject(new Error('完整版画像导出失败'));
+          }, 'image/png');
+          return;
+        }
+        try {
+          var dataUrl = canvas.toDataURL('image/png');
+          var binary = atob(dataUrl.split(',')[1]);
+          var bytes = new Uint8Array(binary.length);
+          for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          resolve(new Blob([bytes], { type: 'image/png' }));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+  }
+
   function render(data, charts) {
     if (!data || data.ok === false) return Promise.reject(new Error('没有可用的 B50 数据'));
     var matcher = null;
@@ -632,5 +1408,5 @@
     });
   }
 
-  root.MaimaiB50Poster = { render: render };
+  root.MaimaiB50Poster = { render: render, renderFull: renderFull };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

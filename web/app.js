@@ -2590,7 +2590,8 @@
             (metaLine ? '<p class="data-meta">' + esc(metaLine) + '</p>' : '') +
           '</div>' +
           '<div class="b50-head-actions">' +
-            '<button type="button" class="ghost-btn" id="b50Image">生成图片</button>' +
+            '<button type="button" class="ghost-btn" id="b50Image">B50 图片</button>' +
+            '<button type="button" class="ghost-btn" id="b50Profile">完整版画像</button>' +
             (syncEnabled ? '<button type="button" class="ghost-btn" id="b50Sync">同步成绩</button>' : '') +
             '<button type="button" class="ghost-btn" id="b50Scan">扫码更新</button>' +
             '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
@@ -2627,6 +2628,14 @@
           '</div>' +
           b50TableHtml(b15) +
         '</section>' +
+      '</div>' +
+      '<div class="chain-poster-cta b50-poster-cta b50-profile-cta">' +
+        '<div class="chain-poster-copy">' +
+          '<p class="eyebrow">COMPLETE PLAYER PROFILE</p>' +
+          '<h3>生成完整版玩家画像</h3>' +
+          '<p>头像、昵称、段位与 Rating、能力雷达、结论与强弱项、4 张吃分推荐、Best 50 全部 50 首、个人能力详情和 B50 评价。点击时按需读取 /api/ability 与分析数据，全部在浏览器本地绘制并保存 PNG。</p>' +
+        '</div>' +
+        '<button type="button" class="primary-btn" id="b50ProfileBottom">生成完整版画像 →</button>' +
       '</div>' +
       '<div class="chain-poster-cta b50-poster-cta">' +
         '<div class="chain-poster-copy">' +
@@ -2684,6 +2693,56 @@
     }
     if (imageBtn) imageBtn.addEventListener('click', generateB50Image);
     if (imageBtnBottom) imageBtnBottom.addEventListener('click', generateB50Image);
+
+    var profileBtn = page.querySelector('#b50Profile');
+    var profileBtnBottom = page.querySelector('#b50ProfileBottom');
+    var profileImageBusy = false;
+    function generateFullProfileImage() {
+      if (profileImageBusy) return;
+      if (!window.MaimaiB50Poster || typeof window.MaimaiB50Poster.renderFull !== 'function') {
+        showToast('完整版画像模块未加载，请刷新页面');
+        return;
+      }
+      profileImageBusy = true;
+      var buttons = [profileBtn, profileBtnBottom].filter(function (button) { return !!button; });
+      var labels = buttons.map(function (button) { return button.textContent; });
+      buttons.forEach(function (button) {
+        button.disabled = true;
+        button.textContent = '读取能力数据…';
+      });
+      var playerName = data.user && data.user.name ? data.user.name : 'player';
+      var ratingPart = data.rating !== null && data.rating !== undefined ? '_' + data.rating : '';
+      var filename = '完整画像_' + safeFilePart(playerName, 'player') + ratingPart + '_' + fileDateStamp() + '.png';
+      Promise.all([
+        fetchJsonApi('/api/ability'),
+        fetchJsonApi('/api/analysis?level_min=14')
+      ]).then(function (results) {
+        var abilityResult = results[0] || {};
+        var analysisResult = results[1] || {};
+        if (!abilityResult.response || !abilityResult.response.ok || !abilityResult.data || abilityResult.data.ok !== true) {
+          throw new Error((abilityResult.data && abilityResult.data.error) || ('能力数据读取失败（HTTP ' + (abilityResult.response ? abilityResult.response.status : '?') + '）'));
+        }
+        if (!analysisResult.response || !analysisResult.response.ok || !analysisResult.data || analysisResult.data.ok !== true) {
+          throw new Error((analysisResult.data && analysisResult.data.error) || ('分析数据读取失败（HTTP ' + (analysisResult.response ? analysisResult.response.status : '?') + '）'));
+        }
+        buttons.forEach(function (button) { button.textContent = '绘制完整画像…'; });
+        return window.MaimaiB50Poster.renderFull(data, charts, abilityResult.data, analysisResult.data, {
+          avatarUrl: '/api/avatar?t=' + Date.now()
+        });
+      }).then(function (blob) {
+        showImagePreview(blob, filename, '完整版画像已生成');
+      }).catch(function (err) {
+        showToast('完整版画像生成失败：' + ((err && err.message) || err));
+      }).then(function () {
+        profileImageBusy = false;
+        buttons.forEach(function (button, index) {
+          button.disabled = false;
+          button.textContent = labels[index];
+        });
+      });
+    }
+    if (profileBtn) profileBtn.addEventListener('click', generateFullProfileImage);
+    if (profileBtnBottom) profileBtnBottom.addEventListener('click', generateFullProfileImage);
     var tables = page.querySelector('#b50Tables');
     if (tables) {
       tables.addEventListener('click', function (event) {

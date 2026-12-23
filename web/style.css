@@ -985,6 +985,15 @@ select {
   line-height: 1.7;
 }
 
+.b50-profile-cta {
+  background: linear-gradient(135deg, rgba(255, 252, 254, 0.98), rgba(246, 239, 255, 0.95));
+  border-color: rgba(223, 59, 118, 0.18);
+}
+
+.b50-profile-cta .primary-btn {
+  background: linear-gradient(120deg, var(--pink), #8a62d2);
+}
+
 .chain-poster-cta .primary-btn {
   flex: 0 0 auto;
   min-height: 46px;

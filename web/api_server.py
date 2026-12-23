@@ -297,6 +297,27 @@ class Handler(SimpleHTTPRequestHandler):
                 "pending_logout_error_count": sum(1 for p in pending if p.get("state") == "error"),
             })
 
+        if raw == "/api/avatar":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            player_dir = PLAYERS_DIR / str(uid)
+            candidates = [player_dir / "portrait.jpg"]
+            candidates.extend(sorted(player_dir.glob("portrait_*.jpg")))
+            for image_path in candidates:
+                try:
+                    data = image_path.read_bytes()
+                except OSError:
+                    continue
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "private, no-cache")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            return self._json(404, {"ok": False, "error": "当前玩家没有头像"})
+
         if raw == "/api/me":
             uid = _uid_from_cookie(self)
             if not uid:
