@@ -69,7 +69,7 @@ python3 web/api_server.py 8765
 
 - 分析页 `#/analysis`：`GET /api/analysis?level_min=14`；下拉可切换 13.0 / 13.5 / 14.0 / 14.4。展示四象限、弱项标签（avg + weight）、强项标签和真卡点 Top 20。点击卡点行按 `chart_id` 或 `song_id + 难度` 找到 `charts.json` 行号并跳到详情。
 - 详情页折叠区「只看某一个难点」里点「查看各段难点」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
-- 「只练这些难点」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`，floor 可选 13.0/13.5/12.5，max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
+- 「只练这些难点」：`GET /api/focus?query=...&difficulty=...&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`。高档目标（≥14）的 floor 仍是 13.0/13.5/12.5；低档目标自动按目标定数调整（如 Basic 7.9 → 6.9/7.4/6.4），避免只剩目标自己。`chart_id` 路径可省略 query/difficulty。max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
 - 分段多链：`GET /api/chains?chart_id=<chart_id>&steps=10&min_level=0&min_gap=0.45&max_gap=1.10`。返回目标 8 段、按段相似度聚出的配置，以及每个配置一条从易到难并以目标收尾的链；每步包含候选谱中命中的那一段、时间和局部相似度。需要先运行 `scripts/build_segments.py` 生成 `data/segments.jsonl.gz`；没有索引时接口返回 503，页面退回整谱单链。
 - 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、整谱链路和 B50 降级页。
 
@@ -251,6 +251,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - `python3 -m unittest tests.test_background_logout`: 验证数据先回/后台登出、玩家锁和槽位延迟释放、返回后同 uid/同二维码 HTTP 409、`/api/refresh` 立即 409、后台清理失败保留 marker 并释放锁，以及 15 槽位排队模拟（HTTP 端到端使用 fake 官方客户端，真实 15 张二维码仍单独验收）。
 - `python3 -m unittest tests.test_re_master_targets`: 验证 `chart_id=11778-6`（Re:MASTER）的 chains/breakdown/focus 均可用、普通 Master 的 `11662-5` 结果不变、chart_id 无 query 也能解析，以及错误文案不再含内部英文。
 - `python3 -m unittest tests.test_chain_relax`: 验证严格条件自动放宽、有链但缩短的 metadata/建议、建议重试成功、推荐 10 首恢复、probe 当前条件、整谱单链回退、低级目标无单链时的中文错误。
+- `python3 -m unittest tests.test_all_difficulties`: 验证 7095 个 features chart_id 逐个通过 API 解析 helper、各难度分布、六种难度（含宴）的 chains/breakdown/focus、chart_id 优先于错误 difficulty、query-only difficulty 过滤，以及 API/CLI 都走共享 resolver。
 
 在项目根目录：
 
@@ -271,7 +272,7 @@ PASS: 12-step levels/titles match analysis/path_raputa.md
 
 测试脚本会直接解析 `analysis/path_raputa.md` 的第 2 节路径表并逐项比对标题、难度和定数，同时断言步数、tier 与平均相似度（0.761258…）。新主副本初始缺少这份基准报告，本次从旧副本补回了 `analysis/path_raputa.md`；`path.js`/`b50.js` 未改动。
 
-补充：Re:MASTER 目标 `11778-6` 的 `chart_id`（不传 `difficulty`）已验证：`/api/chains` 200（10 首）、`/api/breakdown` 200（8 段）、`/api/focus` 200（默认 3 首）；普通 Master `raputa` 的查询和链路结果不变。
+补充：`chart_id` 现在是权威目标：`chart_id` 存在时显式 difficulty 也不会过滤掉它；只有没有 chart_id、按曲名搜索时才按 difficulty 过滤（未指定默认 Master）。`11778-6`：chains 6 条×10 首、breakdown 8 段、focus 3 首；普通 Master `raputa` 仍 5 条×10 首。
 
 补充：本地服务运行时，新接口巡检结果为 `GET /api/analysis?level_min=14` → 200（使用本地测试账号；count 与四象限为个人数据），`GET /api/breakdown?query=11662&difficulty=Master&segments=8` → 200（8 段），`GET /api/focus?...` → 200（steps 数组）。
 
@@ -303,6 +304,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
+- 2026-12-23 全难度目标解析验收：本地与公共入口（8765 / 443 / 8443）的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced/宴 的 chain/breakdown/focus 均可用；全量 7095/7095 chart_id 解析通过；全量 67 个 Python 测试通过（含 16 组参数矩阵）。
 - 2026-12-23 默认 10 首 / 放宽验收（WKWebView，生产 8765）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。
 - 2026-12-23 链条封面验收（WKWebView，生产 8765）：目标头 180/96/128px、步骤卡 72/88px；默认 10 首的步骤封面中 Re:MASTER 有 3 张本地缺图显示首字占位；高级表 raputa 50/60 个封面中缺图的 2/4 个显示占位；分享图与技术树节点均有封面/占位；390px 文档无横向滚动。

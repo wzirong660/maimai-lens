@@ -191,10 +191,33 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 ### Re:MASTER 目标回归（2026-12-23）
 
-- 修复：`chart_id` 目标不再被默认 `Master` 过滤；`_api_chains` / `_api_breakdown` / `_api_focus` 在有 chart_id 时按目标自身难度匹配，普通 query 路径仍保持默认 Master。`segment` CLI 在传 `--chart-id` 时也不再套默认 Master。
+- 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 58 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 67 个通过。
+
+### 全难度目标解析（2026-12-23）
+
+- 根因是 `chart_id` 路径仍被套用默认 `difficulty=Master`，因此基本/高级/专家/Re:MASTER 全部在目标解析阶段失败；不是 Re:MASTER 单例问题。
+- 统一入口：`maimai_lens.chain.resolve_target(rows, query, difficulty, chart_id)`。
+  - 有 `chart_id`：只按 chart_id 找目标，忽略调用方残留的 difficulty（包括默认 Master）。
+  - 没有 `chart_id`：按曲名/ song_id 搜索时才应用 difficulty，未指定默认 Master。
+  - API 的 `_api_chains` / `_api_breakdown` / `_api_focus` 与 `chain` / `segment` / `greedy` / `weak_chain` CLI 全部改走该入口，不再有调用点各自默认 Master。
+- 全量覆盖：features 7095 行 / 7087 个唯一 chart_id，**7095/7095** 都能通过 API 解析 helper（Basic 1699、Advanced 1699、Expert 1699、Master 1699、Re:MASTER 171、宴 128）；无 `no matching chart`。
+- 全难度接口实测（chart_id 不带 difficulty）：
+
+| 难度 | 目标 | chains | breakdown | focus |
+|---|---|---:|---:|---:|
+| Basic | 11820-2 Xaleid◆scopiX | 3 条 × 10 首 | 8 段 | 5 首 |
+| Advanced | 834-3 PANDORA PARADOXXX | 4 条 × 10 首 | 8 段 | 6 首 |
+| Expert | 11662-4 raputa | 8 条 × 10 首 | 8 段 | 3 首 |
+| Master | 11662-5 raputa | 5 条 × 10 首，无 fallback | 8 段 | 6 首 |
+| Re:MASTER | 11778-6 シリウスの輝きのように | 6 条 × 10 首 | 8 段 | 3 首 |
+| 宴 | 100772-7 [狂]FREEDOM DiVE | 8 条 × 10 首 | 8 段 | 6 首 |
+
+- 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 在现有数据里也支持 chain/breakdown/focus；若未来某宴谱缺少源文件，接口返回中文错误而非英文堆栈（目标解析和分发错误仍统一中文）。
+- 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析、六种难度分布、各难度至少一个目标的 chains/breakdown/focus、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵（2/8/12/14 首 × 0/13 起点 × 两档步距）与非法参数矩阵验证通用放宽/中文说明。全量 **67 个 Python 测试**通过。
 
 ### B50 完整版玩家画像（#/b50）
 

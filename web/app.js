@@ -2103,6 +2103,19 @@
       '<p class="table-hint">点击任意一行查看谱面详情。</p>';
   }
 
+  function focusFloorValues(chart) {
+    var level = Number(chart && chart.level_num);
+    if (!Number.isFinite(level) || level <= 0) level = 14;
+    var base = Math.max(1, Math.min(13, Math.round((level - 1) * 10) / 10));
+    var values = [base, Math.min(13.5, base + 0.5), Math.max(1, base - 0.5)];
+    var out = [];
+    values.forEach(function (v) {
+      var text = v.toFixed(1);
+      if (out.indexOf(text) < 0) out.push(text);
+    });
+    return out;
+  }
+
   function renderBreakdown(chart, data) {
     var resultEl = document.getElementById('breakdownResult');
     if (!resultEl) return;
@@ -2115,8 +2128,9 @@
     var selectedText = selected.size
       ? '已选难点：' + Array.from(selected).join('、')
       : '至少选一个难点';
-    var floorOptions = ['13.0', '13.5', '12.5'].map(function (v) {
-      return '<option value="' + v + '"' + (v === '13.0' ? ' selected' : '') + '>' + v + '</option>';
+    var floors = focusFloorValues(chart);
+    var floorOptions = floors.map(function (v, index) {
+      return '<option value="' + v + '"' + (index === 0 ? ' selected' : '') + '>' + v + '</option>';
     }).join('');
     var maxDropOptions = ['0.6', '0.8', '1.0'].map(function (v) {
       return '<option value="' + v + '"' + (v === '0.8' ? ' selected' : '') + '>' + v + '</option>';

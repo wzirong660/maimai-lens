@@ -50,7 +50,7 @@ def greedy_chain(target, rows, floor=13.0, max_drop=1.0, max_steps=12,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--query", required=True)
-    ap.add_argument("--difficulty", default=None)
+    ap.add_argument("--difficulty", default=None, help="按曲名搜索未指定时默认 Master；chart-id 优先")
     ap.add_argument("--chart-id", default=None)
     ap.add_argument("--floor", type=float, default=13.5, help="最低定数")
     ap.add_argument("--max-steps", type=int, default=12)
@@ -61,7 +61,7 @@ def main():
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     rows = P.load_rows()
-    target, _ = P.search_target(rows, a.query, a.difficulty, a.chart_id)
+    target, _ = P.resolve_target(rows, a.query, a.difficulty, a.chart_id)
     weights = [0.0 if n in P.SUPPRESS_TAGS else P.VECTOR_WEIGHTS[n] for n in P.VECTOR_NAMES]
     focus = [t.strip() for t in a.focus_tags.split(",") if t.strip()] if a.focus_tags else None
     used = {target["chart_id"]}

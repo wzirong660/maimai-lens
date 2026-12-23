@@ -111,38 +111,65 @@ class ReMasterTargetTest(unittest.TestCase):
         self.assertGreaterEqual(len(result["steps"]), 2)
         self.assertEqual(result["steps"][-1]["chart_id"], TARGET_ID)
 
-    def test_breakdown_target_error_is_player_facing(self):
+    def test_breakdown_query_mismatch_error_is_player_facing(self):
         with self.assertRaises(ValueError) as raised:
             api_server._api_breakdown({
-                "chart_id": [TARGET_ID],
-                "difficulty": ["Master"],
+                "query": ["raputa"],
+                "difficulty": ["Re:MASTER"],
             })
         message = str(raised.exception)
         self.assertNotIn("no matching chart", message)
+        self.assertNotIn("query=", message)
         self.assertIn("Re:MASTER", message)
 
-    def test_focus_target_error_is_player_facing(self):
+    def test_focus_query_mismatch_error_is_player_facing(self):
         with self.assertRaises(ValueError) as raised:
             api_server._api_focus({
-                "chart_id": [TARGET_ID],
-                "difficulty": ["Master"],
+                "query": ["raputa"],
+                "difficulty": ["Re:MASTER"],
             })
         message = str(raised.exception)
         self.assertNotIn("no matching chart", message)
+        self.assertNotIn("query=", message)
         self.assertIn("Re:MASTER", message)
 
-    def test_target_error_is_player_facing(self):
+    def test_chains_query_mismatch_error_is_player_facing(self):
         with self.assertRaises(ValueError) as raised:
             api_server._api_chains({
-                "chart_id": [TARGET_ID],
-                "difficulty": ["Master"],
+                "query": ["raputa"],
+                "difficulty": ["Re:MASTER"],
                 "steps": ["5"],
             })
         message = str(raised.exception)
         self.assertNotIn("no matching chart", message)
         self.assertNotIn("query=", message)
         self.assertIn("Re:MASTER", message)
-        self.assertIn("Master", message)
+
+    def test_chart_id_wins_over_stale_difficulty_for_all_endpoints(self):
+        target, _ = api_server._api_target_lookup({
+            "chart_id": [TARGET_ID],
+            "difficulty": ["Master"],
+        })
+        self.assertEqual(target["difficulty_name"], "Re:MASTER")
+        chains = api_server._api_chains({
+            "chart_id": [TARGET_ID],
+            "difficulty": ["Master"],
+            "steps": ["5"],
+        })
+        self.assertEqual(chains["target"]["difficulty_name"], "Re:MASTER")
+        focus = api_server._api_focus({
+            "chart_id": [TARGET_ID],
+            "difficulty": ["Master"],
+        })
+        self.assertEqual(focus["target"]["difficulty_name"], "Re:MASTER")
+        if self.chart_root:
+            with mock.patch.object(paths, "CHART_ROOT", self.chart_root):
+                breakdown = api_server._api_breakdown({
+                    "chart_id": [TARGET_ID],
+                    "difficulty": ["Master"],
+                })
+            self.assertEqual(breakdown["target"]["difficulty_name"], "Re:MASTER")
+            self.assertEqual(len(breakdown["segments"]), 8)
 
 
 if __name__ == "__main__":

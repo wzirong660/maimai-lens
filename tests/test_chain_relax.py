@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Chain relaxation, shortfall metadata, probes and single-chain fallback."""
+import itertools
 import unittest
 from unittest import mock
 
@@ -73,6 +74,49 @@ class ChainRelaxTest(unittest.TestCase):
         self.assertTrue(short["feasibility"]["feasible"])
         self.assertEqual(short["feasibility"]["steps"], 9)
         self.assertIn("最多只能排到 9 首", short["reason"])
+
+    def test_parameter_matrix_has_generic_relaxation_metadata(self):
+        for steps, min_level, (min_gap, max_gap) in itertools.product(
+                (2, 8, 12, 14), (0.0, 13.0), ((0.45, 1.10), (0.6, 0.8))):
+            with self.subTest(steps=steps, min_level=min_level,
+                              min_gap=min_gap, max_gap=max_gap):
+                data = api_server._api_chains(_query(
+                    "11662-5", steps, min_level, min_gap, max_gap))
+                self.assertTrue(data["ok"])
+                self.assertEqual(data["requested"], {
+                    "steps": steps, "min_level": min_level,
+                    "min_gap": min_gap, "max_gap": max_gap,
+                })
+                self.assertGreaterEqual(data["chain_count"], 1)
+                self.assertLessEqual(data["actual"]["steps"], steps)
+                self.assertIn(data["fallback"], (None, "whole_path"))
+                self.assertNotIn("no matching", data["reason"])
+                self.assertNotIn("no feasible", data["reason"])
+                fields = {item["field"] for item in data["relaxed"]}
+                if data["actual"]["steps"] < steps:
+                    self.assertIn("steps", fields)
+                    self.assertIn("条件太严", data["reason"])
+                if data["fallback"] == "whole_path":
+                    self.assertIn("整谱单链", data["reason"])
+                self.assertTrue(data["suggested"])
+                self.assertTrue(data["recommended"])
+
+    def test_invalid_parameter_matrix_is_readable_chinese(self):
+        cases = [
+            {"chart_id": ["11662-5"], "steps": ["1"]},
+            {"chart_id": ["11662-5"], "steps": ["15"]},
+            {"chart_id": ["11662-5"], "min_gap": ["0"]},
+            {"chart_id": ["11662-5"], "min_gap": ["0.8"], "max_gap": ["0.5"]},
+            {"chart_id": ["11662-5"], "min_level": ["-1"]},
+        ]
+        for qs in cases:
+            with self.subTest(qs=qs):
+                with self.assertRaises(ValueError) as raised:
+                    api_server._api_chains(qs)
+                message = str(raised.exception)
+                self.assertNotIn("no feasible", message)
+                self.assertNotIn("no matching", message)
+                self.assertTrue(any("\u4e00" <= ch <= "\u9fff" for ch in message))
 
     def test_whole_path_fallback_metadata_and_target(self):
         with mock.patch.object(api_server, "_try_multichain",

@@ -73,7 +73,7 @@ def find_path_weak(target, rows, steps, min_level, min_gap, max_gap, weak_tags, 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--query", required=True)
-    ap.add_argument("--difficulty", default=None)
+    ap.add_argument("--difficulty", default=None, help="按曲名搜索未指定时默认 Master；chart-id 优先")
     ap.add_argument("--chart-id", default=None)
     ap.add_argument("--steps", type=int, default=10)
     ap.add_argument("--min-level", type=float, default=0.0)
@@ -93,7 +93,7 @@ def main():
         from .paths import PC_RECORDS
         for x in _json.load(PC_RECORDS.open(encoding='utf-8')):
             ach_map[(str(x['musicId']), x['level'] + 1)] = x['achievement'] / 10000
-    target, _ = P.search_target(rows, a.query, a.difficulty, a.chart_id)
+    target, _ = P.resolve_target(rows, a.query, a.difficulty, a.chart_id)
     path, label, avg = find_path_weak(target, rows, a.steps, a.min_level, a.min_gap, a.max_gap,
                                       tags, a.beta, a.min_weak, ach_map, a.min_ach)
     same = sorted([r for r in rows if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],

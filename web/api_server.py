@@ -531,19 +531,17 @@ def _target_error_message(message, difficulty=None, actual_difficulty=None):
 def _api_target_lookup(qs):
     """Resolve a target for the chain endpoints.
 
-    chart_id is authoritative: when it is supplied without an explicit
-    difficulty, do not fall back to Master (that broke every Re:MASTER target).
-    A query without chart_id keeps the old Master default for compatibility.
+    chart_id is authoritative and a caller-supplied difficulty is ignored for
+    it.  Only a title/query search without chart_id applies a difficulty
+    filter, defaulting to Master for compatibility.
     """
     from maimai_lens import chain
     rows = _rows()
     query = _qs(qs, "query", "") or ""
     chart_id = _qs(qs, "chart_id")
     difficulty = _qs(qs, "difficulty")
-    if not chart_id and not difficulty:
-        difficulty = "Master"
     try:
-        return chain.search_target(rows, query, difficulty, chart_id)
+        return chain.resolve_target(rows, query, difficulty, chart_id)
     except SystemExit as exc:
         actual = None
         if chart_id:
@@ -904,10 +902,26 @@ def _api_focus(qs, uid=None):
     from maimai_lens import greedy
     rows = _rows()
     target, _ = _api_target_lookup(qs)
+    try:
+        target_level = float(target.get("level_num") or 0.0)
+    except (TypeError, ValueError):
+        target_level = 0.0
+    floor_raw = _qs(qs, "floor")
+    if floor_raw is None or not str(floor_raw).strip():
+        # The original 13.0 floor only made sense for 14+ charts.  Keep it
+        # for high targets, but move it down with the target for Basic /
+        # Advanced / lower Expert targets so focus chains can actually find
+        # practice songs.
+        floor = max(1.0, min(13.0, target_level - 1.0))
+    else:
+        try:
+            floor = float(floor_raw)
+        except (TypeError, ValueError):
+            raise ValueError("起点定数必须是数字")
     focus = [t.strip() for t in (_qs(qs, "focus_tags") or "").split(",") if t.strip()]
     step_rows = greedy.greedy_chain(
         target, rows,
-        floor=float(_qs(qs, "floor", 13.0)),
+        floor=floor,
         max_drop=float(_qs(qs, "max_drop", 0.8)),
         max_steps=int(_qs(qs, "max_steps", 12)),
         focus=focus or None,

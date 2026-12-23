@@ -106,6 +106,24 @@ def search_target(rows: List[dict], query: str, difficulty: Optional[str],
     return pool[0], pool
 
 
+def resolve_target(rows: List[dict], query: Optional[str], difficulty: Optional[str],
+                   chart_id: Optional[str], default_difficulty: str = "Master") -> Tuple[dict, List[dict]]:
+    """Single player-facing target resolver used by API and CLI entry points.
+
+    chart_id is authoritative.  A default difficulty only applies to a
+    title search with no chart_id; it must never filter an explicit chart_id.
+    """
+    if difficulty is not None and not str(difficulty).strip():
+        difficulty = None
+    if chart_id:
+        # The chart id identifies one exact chart; a stale/default difficulty
+        # from the caller must not filter it away.
+        return search_target(rows, query, None, chart_id)
+    if not difficulty:
+        difficulty = default_difficulty
+    return search_target(rows, query, difficulty, None)
+
+
 def make_candidate_pool(target: dict, rows: List[dict], tier: int, min_level: float = 0.0) -> List[dict]:
     """tier 0: same coarse class OR >=3 common top tags
        tier 1: >=2 common top tags
@@ -430,7 +448,7 @@ def make_path_doc(target: dict, path: List[dict], tier_note: str, same_song: Lis
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--query", required=True, help="曲名子串 / song_id / chart_id")
-    ap.add_argument("--difficulty", default=None, help="Master / Expert / 1-6 / 定数如 14.9")
+    ap.add_argument("--difficulty", default=None, help="Master / Expert / 1-6 / 定数如 14.9；按曲名搜索未指定时默认 Master")
     ap.add_argument("--chart-id", default=None, help="精确指定 chart_id，如 11662-5")
     ap.add_argument("--steps", type=int, default=DEFAULT_STEPS, help="路径总步数（含目标），5–14")
     ap.add_argument("--out", default=None, help="写入的 markdown 路径")
@@ -441,7 +459,7 @@ def main():
     if not (2 <= args.steps <= 14):
         raise SystemExit("--steps 必须在 2–14 之间")
     rows = load_rows()
-    target, candidates = search_target(rows, args.query, args.difficulty, args.chart_id)
+    target, candidates = resolve_target(rows, args.query, args.difficulty, args.chart_id)
     path, tier_note, avg_sim = find_path(target, rows, args.steps, args.min_level, args.min_gap, args.max_gap)
     same_song = sorted(
         [r for r in rows if str(r["song_id"]) == str(target["song_id"]) and r["chart_id"] != target["chart_id"]],
