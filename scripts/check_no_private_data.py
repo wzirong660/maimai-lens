@@ -9,6 +9,7 @@ from pathlib import Path
 
 PRIVATE_DIRS = ("data/", "web/data/", "web/covers/")
 ALLOWED = {"data/.gitkeep", "data/README.md", "data.example/README.md"}
+PUBLIC_DATA_PREFIXES = ("data/arcades/",)
 PRIVATE_NAMES = {"b50_credentials.json", "arcade_credential.json", "pc_records.json", "chart_stats.json", "aliases.json"}
 PRIVATE_SUFFIXES = {".jsonl", ".qr", ".pem", ".key"}
 QR_RE = re.compile(r"SGWCMAID[0-9A-F]{30,}")
@@ -21,6 +22,8 @@ def tracked() -> list[str]:
 
 def is_private(path: str) -> bool:
     if path in ALLOWED or path.startswith("data.example/") or path.startswith("tests/fixtures/"):
+        return False
+    if path.startswith(PUBLIC_DATA_PREFIXES):
         return False
     if path.startswith(PRIVATE_DIRS) and path not in ("data/.gitkeep", "data/README.md"):
         return True

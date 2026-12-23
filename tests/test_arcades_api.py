@@ -30,6 +30,14 @@ class ArcadeApiTest(unittest.TestCase):
         conn.close()
         return response.status, payload
 
+    def get_text(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path)
+        response = conn.getresponse()
+        text = response.read().decode("utf-8")
+        conn.close()
+        return response.status, text
+
     def test_meta_list_map_detail_routes(self):
         status, meta = self.get("/api/arcades/meta")
         self.assertEqual(status, 200)
@@ -48,6 +56,12 @@ class ArcadeApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(detail["store"]["id"], store_id)
         self.assertEqual(detail["license"], "MPL-2.0")
+        status, manifest = self.get("/api/arcades/manifest")
+        self.assertEqual(status, 200)
+        self.assertEqual(manifest["counts"]["maimai"], 3531)
+        status, upstream = self.get("/api/arcades/source-manifest")
+        self.assertEqual(status, 200)
+        self.assertEqual(upstream["files"]["arcades.jsonl"]["rows"], 7543)
 
     def test_status_route_uses_proxy_payload(self):
         fake = {"ok": True, "available": True, "source": {"name": "isMaiDown by Chongxi"},
@@ -56,6 +70,14 @@ class ArcadeApiTest(unittest.TestCase):
             status, payload = self.get("/api/arcades/status")
         self.assertEqual(status, 200)
         self.assertEqual(payload["data"]["verdict_text"], "一切正常")
+
+    def test_license_and_source_routes(self):
+        status, text = self.get_text("/api/arcades/license")
+        self.assertEqual(status, 200)
+        self.assertIn("Mozilla Public License Version 2.0", text)
+        status, text = self.get_text("/api/arcades/source")
+        self.assertEqual(status, 200)
+        self.assertIn("Arcadegent", text)
 
 
 if __name__ == "__main__":

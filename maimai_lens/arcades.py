@@ -184,9 +184,10 @@ def meta() -> dict:
         "source": origin,
         "data": {
             "path": "data/arcades/arcades-cn.jsonl.gz",
-            "manifest": "data/arcades/manifest.json",
-            "license_file": "data/arcades/LICENSE",
-            "data_file": "data/arcades/arcades-cn.jsonl.gz",
+            "manifest": "/api/arcades/manifest",
+            "license_file": "/api/arcades/license",
+            "source_readme": "/api/arcades/source",
+            "source_manifest": "/api/arcades/source-manifest",
         },
         "counts": counts,
         "machines": machines,
@@ -264,6 +265,28 @@ def map_payload(*, q: str = "", province: str = "", city: str = "", machine: str
         "total": len(filtered), "map_eligible": sum(len(v) for v in buckets.values()),
         "note": "城市级聚合；点击城市再按城市加载 GCJ-02 门店点位。",
     }
+
+
+def manifest_text() -> str:
+    path = _data_dir() / "manifest.json"
+    return path.read_text(encoding="utf-8") if path.is_file() else "{}"
+
+
+def license_text() -> str:
+    path = _data_dir() / "LICENSE"
+    if not path.is_file():
+        raise ArcadeDataUnavailable("机厅数据许可证文件缺失")
+    return path.read_text(encoding="utf-8")
+
+
+def source_readme_text() -> str:
+    path = _data_dir() / "SOURCE_README.md"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def source_manifest() -> dict:
+    path = _data_dir() / "arcadegent-manifest.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
 def detail(store_id: int) -> dict | None:

@@ -453,8 +453,8 @@
         '</div>' +
         '<section class="arcade-detail-machines"><h3>机台（' + fmtNumber((store.arcades || []).length) + ' 种）</h3>' + machinesHtml(store) + '</section>' +
         '<p class="arcade-detail-source">来源链接：' + sourceLinks(store) +
-          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.manifest) || 'data/arcades/manifest.json') + '" target="_blank" rel="noopener">数据 manifest</a>' +
-          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.license_file) || 'data/arcades/LICENSE') + '" target="_blank" rel="noopener">MPL-2.0</a></p>';
+          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.manifest) || '/api/arcades/manifest') + '" target="_blank" rel="noopener">数据 manifest</a>' +
+          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.license_file) || '/api/arcades/license') + '" target="_blank" rel="noopener">MPL-2.0</a></p>';
       overlay.querySelector('[data-arcade-detail-close]').addEventListener('click', closeDetail);
       if (store.map_eligible && state.storeMarkers[String(store.id)]) {
         state.map.panTo([Number(store.latitude), Number(store.longitude)], { animate: true, duration: 0.25 });

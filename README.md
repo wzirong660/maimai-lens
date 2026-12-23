@@ -239,7 +239,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 默认（未填起点 / `min_level=0`）：有会话玩家仍用 B50 最低定数作能力带下沿（当前 117 13.2、106 13.1），默认不会从 9.1 起；不再把它解释成所有人的统一门槛。`probe` 预览能力带/建议回退结果；`min_level > 目标` 仍返回中文错误。
   - 返回新增 `ability_band`、`min_level_mode`（ability/suggested/locked）、`min_level_suggestion`、`suggestion_fallback`、`suggestion_honored`、`floor_used`、`comfort_count`、`challenge_count`、`lock_min_level` 等；锁定/建议/能力的语义在 API、UI、报告里一致。
   - 旧模型 `model=legacy` 仍是旧硬起点 5×10 链，保留作对比；旧简单分享图、技术树图、B50/能力/回顾/全成绩不回归。
-  - 全量 **142 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
+  - 全量 **143 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
 - 高级结果保留：多条原始难点段、逐首表（顺序、难度/定数、比上一首难多少、离目标差多少、匹配程度、练的是哪一段）、折叠的「高级数据」（NPS/2 秒峰值/目标段）、可复制的文本、`.md` 导出和「下载原始数据」JSON。技术树按实际难点段数量生成（raputa 5 分支，Re:MASTER 6 分支）。
 - 曲绘：目标头部在练法页为 128px（桌面）/ 96px（手机），目标详情页为 180px；默认步骤卡覆盖为 88px/72px；高级多链表、回退整谱表和焦点表为 44px。链条交互页的封面全部只读本地 `web/covers/`，本地缺失时直接显示首字渐变占位，不再为封面发外链请求。简单分享图与技术树图的每个节点都使用本地封面/首字占位；图片加载有 4 秒超时。默认 10 首的简单分享图按内容动态变高（raputa 1200×2642）。
 - 数据结果：默认 `/api/chains` 走 V2，`model=legacy` 保留旧模型；`test_chain_v2.py` 覆盖体力代价、画像、命中门槛、缩短低命中路线、拆课、手动体力、probe、窄高段和整谱回退；`test_chain_relax.py` 保留旧模型的保底/放宽回归。
@@ -247,7 +247,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 ### 机厅 / 工具与娱乐入口（2026-12-24）
 
 - 地图页 `#/arcades`：公开可打开（未绑定也保留“机厅”次级入口；个人功能仍要求绑定）。数据来源与许可见 `data/arcades/README.md` 和页面底部；快照 2026-11-29。
-- API：`/api/arcades/meta`、`/api/arcades`、`/api/arcades/map`、`/api/arcades/{id}`、`/api/arcades/status`；只读、无个人数据。`/api/arcades` 列表按需分页，`/api/arcades/map` 先城市聚合再城市门店。
+- API：`/api/arcades/meta`、`/api/arcades`、`/api/arcades/map`、`/api/arcades/{id}`、`/api/arcades/status`、`/api/arcades/manifest`、`/api/arcades/license`、`/api/arcades/source`；只读、无个人数据。许可证/manifest 经 API 提供，页面链接不再是根目录静态路径。`/api/arcades` 列表按需分页，`/api/arcades/map` 先城市聚合再城市门店。
 - 状态：`/api/arcades/status` 代理 [isMaiDown](https://mai.chongxi.us) `/api/bot`；服务端 30 秒缓存，失败不返回旧成功。`MAIMAI_LENS_ISMaiDOWN_URL` 可覆盖；未配置/失败显示“暂不可用”。
 - 地图：Leaflet 1.9.4（MIT，vendor）；高德栅格瓦片；GCJ-02 城市/门店；WGS-84 与无坐标不叠加。底图来源/版权与数据许可在页面标注。
 - 数据更新：`.venv311/bin/python scripts/update_arcades.py`（或 `--source`）；校验上游 manifest SHA-256；保留 LICENSE/manifest/来源。数据文件 759 KB gzip（源 12.83 MB，裁剪后 4.98 MB raw）。
@@ -259,7 +259,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 142 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 143 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -282,7 +282,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **142 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **143 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -292,7 +292,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 142 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 143 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 

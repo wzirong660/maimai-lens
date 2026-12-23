@@ -423,6 +423,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _text(self, code, text, content_type="text/plain; charset=utf-8"):
+        body = str(text or "").encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _client_ip(self) -> str:
         return _client_ip_from(
             (self.client_address or ("unknown", 0))[0],
@@ -618,6 +627,14 @@ class Handler(SimpleHTTPRequestHandler):
                 machine = (qs.get("machine") or ["all"])[0]
                 if raw == "/api/arcades/meta":
                     return self._json(200, arcades.meta())
+                if raw == "/api/arcades/manifest":
+                    return self._json(200, arcades.load_manifest())
+                if raw == "/api/arcades/source-manifest":
+                    return self._json(200, arcades.source_manifest())
+                if raw == "/api/arcades/license":
+                    return self._text(200, arcades.license_text())
+                if raw == "/api/arcades/source":
+                    return self._text(200, arcades.source_readme_text())
                 if raw == "/api/arcades/status":
                     return self._json(200, arcades.status())
                 if raw == "/api/arcades/map":

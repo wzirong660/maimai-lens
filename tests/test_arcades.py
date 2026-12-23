@@ -29,6 +29,9 @@ class ArcadeDataTest(unittest.TestCase):
         self.assertTrue((data_dir / "arcadegent-manifest.json").is_file())
         self.assertTrue((data_dir / "SOURCE_README.md").is_file())
         self.assertLess((data_dir / "arcades-cn.jsonl.gz").stat().st_size, 900_000)
+        self.assertIn("Mozilla Public License Version 2.0", arcades.license_text())
+        self.assertEqual(arcades.source_manifest().get("files", {}).get("arcades.jsonl", {}).get("rows"), 7543)
+        self.assertIn("Arcadegent", arcades.manifest_text())
 
     def test_list_filter_search_pagination_and_privacy(self):
         page = arcades.list_stores(machine="maimai", page_size=10)
