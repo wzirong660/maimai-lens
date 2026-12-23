@@ -249,7 +249,13 @@
     function dynamicPath(target, pool, steps, minGap, maxGap) {
       var k = steps - 1;
       if (k <= 0) return { path: [target], score: 1.0 };
-      var nodes = pool.slice().sort(compareLevelChartId);
+      var nodes = minGap <= 0
+        ? pool.slice().sort(function (a, b) {
+            if (a.level_num !== b.level_num) return a.level_num - b.level_num;
+            if (a._sim !== b._sim) return b._sim - a._sim;
+            return a.chart_id < b.chart_id ? -1 : (a.chart_id > b.chart_id ? 1 : 0);
+          })
+        : pool.slice().sort(compareLevelChartId);
       var m = nodes.length;
       if (m < k) return null;
 
@@ -293,9 +299,11 @@
             if (gap > maxGap) continue;
             if (gap < minGap) break;
             if (dpPrev[j] === NEG) continue;
-            if (bpms[i] < bpms[j] * 0.98) continue;
-            if (npss[i] < npss[j] * 0.98) continue;
-            if (peaks[i] < peaks[j] * 0.98) continue;
+            if (minGap > 0) {
+              if (bpms[i] < bpms[j] * 0.98) continue;
+              if (npss[i] < npss[j] * 0.98) continue;
+              if (peaks[i] < peaks[j] * 0.98) continue;
+            }
             var pen = preferredGapPenalty(gap);
             var score = dpPrev[j] + sims[i] - pen -
               intensityPenalty(nodes[j], nodes[i], target);
@@ -355,13 +363,29 @@
       var topIdx = target.topFineIdx.slice(0, algorithm.topTags);
       var tlevel = target.level_num;
       var floorLevel = Math.max(1.0, tlevel - 9.0, minLevel || 0.0);
+      var belowTargetCount = 0;
+      if (minLevel > 0) {
+        for (var bc = 0; bc < charts.length; bc++) {
+          var bchart = charts[bc];
+          if (bchart.chart_id === target.chart_id) continue;
+          if (bchart.level_num === null || bchart.level_num === undefined) continue;
+          if (bchart.level_num >= tlevel - 1e-9 || bchart.level_num < floorLevel) continue;
+          belowTargetCount++;
+        }
+      }
+      var allowTargetLevel = minLevel > 0 && belowTargetCount < steps - 1;
 
       var eligible = [];
       for (var c = 0; c < charts.length; c++) {
         var chart = charts[c];
         if (chart.chart_id === target.chart_id) continue;
         if (chart.level_num === null || chart.level_num === undefined) continue;
-        if (chart.level_num >= tlevel - 0.25 || chart.level_num < floorLevel) continue;
+        if (chart.level_num < floorLevel) continue;
+        if (allowTargetLevel) {
+          if (chart.level_num > tlevel + 1e-9) continue;
+        } else if (chart.level_num >= tlevel - 0.25) {
+          continue;
+        }
         var common = 0;
         for (var t = 0; t < topIdx.length; t++) {
           var ti = topIdx[t];
@@ -385,7 +409,8 @@
       var gapCombos = [
         [minGap, maxGap],
         [0.35, 1.30],
-        [0.30, 1.60]
+        [0.30, 1.60],
+        [0.0, Math.max(1.60, maxGap)]
       ];
 
       for (var tier = 0; tier < 4; tier++) {

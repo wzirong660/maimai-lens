@@ -608,7 +608,7 @@ class Handler(SimpleHTTPRequestHandler):
         if raw == "/api/chains":
             try:
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                return self._json(200, _api_chains(qs))
+                return self._json(200, _api_chains(qs, _uid_from_cookie(self)))
             except Exception as e:
                 from maimai_lens import multichain
                 if isinstance(e, regions.RegionUnavailable):
@@ -875,6 +875,47 @@ def _chain_parse_settings(qs):
     return _chain_settings(steps, min_level, min_gap, max_gap)
 
 
+def _chain_default_min_level(uid, target):
+    """High-level default floor for a session player's normal/recommended chain.
+
+    Only used when the caller did not provide an explicit positive floor.  A
+    target well below the player's B50 band is capped to target-0.5 so the
+    default never becomes a same-level-only chain.
+    """
+    if not uid:
+        return None
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return None
+    try:
+        b50 = player.build_b50(raw_player, _rows())
+    except Exception:
+        return None
+    levels = []
+    for sec in ("b35", "b15"):
+        for item in b50.get(sec) or []:
+            try:
+                value = float(item.get("level_value"))
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                levels.append(value)
+    if not levels:
+        return None
+    low = min(levels)
+    target_level = float(target.get("level_num") or 0.0)
+    cap = max(1.0, target_level - 0.5)
+    return round(max(1.0, min(low, cap)), 2)
+
+
+def _chain_min_level_explicit(qs):
+    raw = _qs(qs, "min_level", "")
+    try:
+        return raw not in (None, "") and float(raw) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _chain_actual(result, requested):
     """Describe what the returned chains actually contain."""
     chains = result.get("chains") or []
@@ -908,9 +949,6 @@ def _chain_relaxed(requested, actual):
     out = []
     if actual["steps"] < requested["steps"]:
         out.append({"field": "steps", "from": requested["steps"], "to": actual["steps"]})
-    if actual["min_level"] + 0.005 < requested["min_level"]:
-        out.append({"field": "min_level", "from": round(requested["min_level"], 2),
-                    "to": round(actual["min_level"], 2)})
     if actual["min_gap"] + 0.005 < requested["min_gap"]:
         out.append({"field": "min_gap", "from": round(requested["min_gap"], 2),
                     "to": round(actual["min_gap"], 2)})
@@ -926,13 +964,11 @@ def _chain_reason(requested, actual, relaxed, fallback=False):
     parts = []
     if "steps" in fields:
         parts.append("条件太严，只能排到 %d 首（含目标）" % actual["steps"])
-    if "min_level" in fields:
-        parts.append("%.1f 以上可选的歌太少，已从 %.1f 起排了 %d 首" % (
-            requested["min_level"], actual["min_level"], actual["steps"]))
+        if requested["min_level"] > 0:
+            parts.append("起点 %.1f 保持不变" % requested["min_level"])
     if "min_gap" in fields or "max_gap" in fields:
-        parts.append("相邻步长由 %.2f–%.2f 放宽到 %.2f–%.2f" % (
-            requested["min_gap"], requested["max_gap"],
-            actual["min_gap"], actual["max_gap"]))
+        parts.append("已允许同档/放宽相邻步长至 %.2f–%.2f" % (
+            float(actual["min_gap"]), float(actual["max_gap"])))
     if fallback:
         parts.append("多链条件无法满足，已退回整谱单链")
     if not parts:
@@ -940,26 +976,42 @@ def _chain_reason(requested, actual, relaxed, fallback=False):
     return "；".join(parts) + "。"
 
 
-def _chain_suggested(requested):
-    # Suggested relaxation keeps the requested length but lowers the entry
-    # floor and widens at least to the normal defaults.
+def _chain_suggested(requested, actual=None):
+    # Automatic suggestions preserve the effective floor.  A lower floor is a
+    # manual option exposed separately, not an automatic relaxation.
+    steps = int(requested["steps"])
+    if actual and actual.get("steps") and actual["steps"] < steps:
+        steps = int(actual["steps"])
     return {
-        "steps": int(requested["steps"]),
-        "min_level": 0.0,
-        "min_gap": round(min(float(requested["min_gap"]), 0.45), 2),
-        "max_gap": round(max(float(requested["max_gap"]), 1.10), 2),
+        "steps": steps,
+        "min_level": float(requested["min_level"]),
+        "min_gap": round(float(requested["min_gap"]), 2),
+        "max_gap": round(float(requested["max_gap"]), 2),
     }
+
+
+def _chain_manual_lower(requested, actual=None):
+    floor = float(requested["min_level"])
+    if floor <= 1.0:
+        return None
+    if actual and actual.get("steps") and actual["steps"] >= int(requested["steps"]):
+        return None
+    return round(max(1.0, floor - 0.5), 2)
 
 
 def _chain_decorate(result, requested, fallback=None):
     data = dict(result)
     actual = _chain_actual(data, requested)
+    if actual["min_level"] + 0.005 < requested["min_level"]:
+        raise ValueError("生成结果低于请求的起点定数，已拒绝返回")
     relaxed = _chain_relaxed(requested, actual)
     data["requested"] = dict(requested)
     data["actual"] = actual
     data["relaxed"] = relaxed
     data["reason"] = _chain_reason(requested, actual, relaxed, fallback=bool(fallback))
-    data["suggested"] = _chain_suggested(requested)
+    data["suggested"] = _chain_suggested(requested, actual)
+    data["manual_lower_floor"] = _chain_manual_lower(requested, actual)
+    data["floor_honored"] = True
     data["recommended"] = dict(CHAIN_RECOMMENDED)
     data["fallback"] = fallback or None
     return data
@@ -1061,61 +1113,64 @@ def _fallback_single_chain(rows, target, settings):
 
 
 def _relax_and_build(rows, target, index, base):
-    """Lower the floor, widen gaps, reduce the target-count, then fall back."""
-    attempts = []
-    lowered = dict(base)
-    lowered["min_level"] = 0.0
-    if base["min_level"] > 0:
-        attempts.append(lowered)
-    widened = dict(lowered)
-    widened["min_gap"] = round(min(float(base["min_gap"]), 0.45), 2)
-    widened["max_gap"] = round(max(float(base["max_gap"]), 1.10), 2)
-    if widened != lowered and widened not in attempts:
-        attempts.append(widened)
+    """Relax gaps/same-level first, then reduce steps; never lower min_level."""
+    floor = float(base["min_level"])
+    relaxed = dict(base)
+    relaxed["min_gap"] = 0.0
+    relaxed["max_gap"] = max(float(base["max_gap"]), 1.60)
 
-    best = None
-    best_steps = -1
-    for candidate in attempts:
-        result, _ = _try_multichain(rows, target, index, candidate)
-        if not result:
-            continue
+    result, _ = _try_multichain(rows, target, index, relaxed)
+    if result:
         actual = _chain_actual(result, base)
-        if actual["steps"] >= base["steps"]:
-            return result, candidate, None
-        if actual["steps"] > best_steps:
-            best = (result, candidate)
-            best_steps = actual["steps"]
-    if best:
-        return best[0], best[1], None
+        if actual["steps"] >= int(base["steps"]) or actual["min_level"] + 0.005 >= floor:
+            if actual["steps"] >= int(base["steps"]):
+                return result, relaxed, None
+            best_result = result
+        else:
+            best_result = None
+    else:
+        best_result = None
 
-    # Reduce the target count only after floor/gap relaxation did not produce
-    # any usable config chain.  The builder's own ±3 step ladder still runs
-    # inside each attempt.
-    for steps in range(base["steps"] - 1, 1, -1):
-        candidate = dict(widened)
+    if best_result is not None:
+        best = best_result
+        for steps in range(int(base["steps"]) - 1, 1, -1):
+            candidate = dict(relaxed)
+            candidate["steps"] = steps
+            attempt, _ = _try_multichain(rows, target, index, candidate)
+            if attempt:
+                actual = _chain_actual(attempt, base)
+                if actual["steps"] > _chain_actual(best, base)["steps"]:
+                    best = attempt
+                if actual["steps"] >= steps:
+                    return attempt, candidate, None
+        return best, relaxed, None
+
+    # No config chain: reduce the requested count while preserving the floor,
+    # still allowing same-level candidates.
+    for steps in range(int(base["steps"]) - 1, 1, -1):
+        candidate = dict(relaxed)
         candidate["steps"] = steps
-        result, _ = _try_multichain(rows, target, index, candidate)
-        if result:
-            return result, candidate, None
+        attempt, _ = _try_multichain(rows, target, index, candidate)
+        if attempt:
+            return attempt, candidate, None
 
-    fallback = _fallback_single_chain(rows, target, widened)
+    fallback = _fallback_single_chain(rows, target, relaxed)
     if fallback:
-        return fallback, widened, "whole_path"
+        return fallback, relaxed, "whole_path"
     return None, None, None
-
 
 def _probe_chains(rows, target, index, base):
     result, _ = _try_multichain(rows, target, index, base)
+    fallback = None
+    if not result:
+        # Preview the floor-preserving automatic relaxation that generation
+        # would use; probe never lowers min_level.
+        result, _, fallback = _relax_and_build(rows, target, index, base)
     if result:
         actual = _chain_actual(result, base)
         relaxed = _chain_relaxed(base, actual)
         feasible = True
-        if actual["steps"] < base["steps"]:
-            reason = "条件太严，当前最多只能排到 %d 首（含目标）。" % actual["steps"]
-        elif relaxed:
-            reason = _chain_reason(base, actual, relaxed)
-        else:
-            reason = "当前条件可行，可以排满 %d 首（含目标）。" % actual["steps"]
+        reason = _chain_reason(base, actual, relaxed, fallback=bool(fallback))
         return {
             "ok": True,
             "probe": True,
@@ -1125,11 +1180,13 @@ def _probe_chains(rows, target, index, base):
             "relaxed": relaxed,
             "reason": reason,
             "feasibility": {"feasible": True, "steps": actual["steps"], "reason": reason},
-            "suggested": _chain_suggested(base),
+            "fallback": fallback or None,
+            "suggested": _chain_suggested(base, actual),
+            "manual_lower_floor": _chain_manual_lower(base, actual),
             "recommended": dict(CHAIN_RECOMMENDED),
         }
     if base["min_level"] > 0:
-        reason = "当前条件排不出链；起点 %.1f 偏高，生成时会自动降低起点并放宽相邻步长。" % base["min_level"]
+        reason = "当前条件排不出链；生成时会先尝试同档/放宽相邻步长、减少首数，不会自动降低起点。"
     else:
         reason = "当前条件排不出链；生成时会自动放宽相邻步长、减少首数或退回整谱单链。"
     return {
@@ -1142,6 +1199,7 @@ def _probe_chains(rows, target, index, base):
         "reason": reason,
         "feasibility": {"feasible": False, "steps": 0, "reason": reason},
         "suggested": _chain_suggested(base),
+        "manual_lower_floor": _chain_manual_lower(base),
         "recommended": dict(CHAIN_RECOMMENDED),
     }
 
@@ -1159,9 +1217,18 @@ def _attach_chain_regions(data):
     return data
 
 
-def _api_chains(qs):
+def _api_chains(qs, uid=None):
     target, rows, mode = _api_scope(qs)
     settings = _chain_parse_settings(qs)
+    explicit_floor = _chain_min_level_explicit(qs)
+    floor_source = "explicit" if explicit_floor else "auto"
+    if not explicit_floor and uid:
+        default_floor = _chain_default_min_level(uid, target)
+        if default_floor is not None:
+            settings["min_level"] = default_floor
+            floor_source = "player_b50"
+    if float(settings["min_level"]) > float(target.get("level_num") or 0.0) + 0.001:
+        raise ValueError("起点定数不能高于目标定数")
     index = _segment_index()
     probe = str(_qs(qs, "probe", "") or "").lower() in ("1", "true", "yes")
     if probe:
@@ -1179,6 +1246,8 @@ def _api_chains(qs):
                 raise ValueError("多链和整谱单链都没排出来；" + region_hint +
                                  "可以切到日服/全部、降低起点、放宽相邻步长，或换一个目标。")
             out = _chain_decorate(relaxed_result, settings, fallback=fallback)
+    out["floor_source"] = floor_source
+    out["min_level_explicit"] = bool(explicit_floor)
     out = _attach_chain_regions(out)
     out["region"] = mode
     if mode != "all":
@@ -1191,7 +1260,6 @@ def _api_chains(qs):
                     label, label, out.get("reason") or "",
                 )
     return out
-
 
 def _api_breakdown(qs):
     from maimai_lens import segment

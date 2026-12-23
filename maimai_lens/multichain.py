@@ -265,7 +265,16 @@ def _best_segment_path(target: dict, pool: Sequence[dict], steps: int,
     k = int(steps) - 1
     if k <= 0:
         return [target]
-    nodes = sorted(pool, key=lambda row: (float(row.get("level_num") or 0.0), str(row.get("chart_id") or "")))
+    if min_gap <= 0.0:
+        # Same-level relaxation: within one level prefer the best configuration
+        # match, as requested by the high-floor chain fix.
+        nodes = sorted(pool, key=lambda row: (
+            float(row.get("level_num") or 0.0),
+            -float(row.get("_sim") or 0.0),
+            str(row.get("chart_id") or ""),
+        ))
+    else:
+        nodes = sorted(pool, key=lambda row: (float(row.get("level_num") or 0.0), str(row.get("chart_id") or "")))
     m = len(nodes)
     if m < k:
         return None
@@ -373,7 +382,8 @@ def _segment_brief(seg_idx: int, duration: float, nseg: int, nps, peak, vec=None
 
 def build_multichain(rows: Sequence[dict], target: dict, index: SegmentIndex,
                      steps: int = 10, min_level: float = 0.0,
-                     min_gap: float = 0.45, max_gap: float = 1.10) -> dict:
+                     min_gap: float = 0.45, max_gap: float = 1.10,
+                     allow_target_level: Optional[bool] = None) -> dict:
     """Build clusters + one practice chain per target configuration.
 
     Every returned chain ends at the target.  Chains are ordered by the
@@ -413,6 +423,24 @@ def build_multichain(rows: Sequence[dict], target: dict, index: SegmentIndex,
         raise SegmentsUnavailable("找不到目标谱面")
 
     floor = max(1.0, target_level - MAX_LEVEL_SPAN, float(min_level or 0.0))
+    if allow_target_level is None:
+        # If the strictly-lower high pool cannot supply the requested number of
+        # candidates, allow other charts at the target's own level too.  This
+        # is the same-tier relaxation and never lowers the requested floor.
+        below = 0
+        for row_i, row in enumerate(rows):
+            if row_i == target_pos:
+                continue
+            level = row.get("level_num")
+            if level is None or _is_utage(row):
+                continue
+            level = float(level)
+            if level < floor - 1e-9 or level >= target_level - 1e-9:
+                continue
+            if index.chart_pos.get(str(row.get("chart_id") or "")) is None:
+                continue
+            below += 1
+        allow_target_level = bool(float(min_level or 0.0) > 0.0 and below < max(0, int(steps) - 1))
     chains: List[dict] = []
     skipped: List[dict] = []
 
@@ -438,7 +466,9 @@ def build_multichain(rows: Sequence[dict], target: dict, index: SegmentIndex,
                 if level is None:
                     continue
                 level = float(level)
-                if level >= target_level - 1e-9 or level < floor - 1e-9:
+                if level > target_level + 1e-9 or level < floor - 1e-9:
+                    continue
+                if not allow_target_level and level >= target_level - 1e-9:
                     continue
                 if _is_utage(row):
                     continue
@@ -456,7 +486,12 @@ def build_multichain(rows: Sequence[dict], target: dict, index: SegmentIndex,
                 continue
             cand = _diversify_segment(pool, target, PER_BIN)
             for step_order in _step_orders(int(steps)):
-                for ming, maxg in ((float(min_gap), float(max_gap)), (0.35, 1.30), (0.30, 1.60)):
+                for ming, maxg in (
+                    (float(min_gap), float(max_gap)),
+                    (0.35, 1.30),
+                    (0.30, 1.60),
+                    (0.0, max(1.60, float(max_gap))),
+                ):
                     path = _best_segment_path(target, cand, step_order, ming, maxg)
                     if path:
                         found = (path, step_order, ming, maxg)

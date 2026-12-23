@@ -11,8 +11,8 @@
 - 首页 `#/`：只有品牌标题、价值说明、`B50 查分` 和隐私说明；搜索和其他功能通过绑定后的顶部导航进入。已绑定的浏览器会自动把主按钮改成「查看我的能力」。
 - 谱面库 `#/charts`：曲名 / song_id / chart_id / 别名子串搜索，难度筛选，**区域筛选（国服默认 / 日服 / 全部）**与分页；默认只显示 5653 张国服谱面，全部 7095 张。顶部导航「谱面」进入，详情页「返回列表」也回到这里。区域数据与统计见 [REGIONS.md](../REGIONS.md)。
 - 详情：首屏曲名、难度/定数、主按钮「这首歌难在哪 / 给我一条练法」、BPM、物量、时长和 note 构成；NPS、2 秒峰值、粗类、难点标签/强度条折叠在「高级数据」；原拆歌/焦点链折叠为「只看某一个难点」，默认不展开。
-- 练法页：默认自动给**一条**推荐练法：**默认 10 首（含目标，即 9 首练习 + 目标）**；结果页可用「短一点 / 长一点 / 恢复推荐设置」调整，默认不会静默缩短。首屏有目标、主要难点、一句话结论、路线一览、第一首和主按钮「生成练习分享图」；纵向步骤卡逐首显示「练什么 / 练的是哪一段 / 为什么选它」，最后回到目标。普通页面不使用配置、链路、焦点链、相似度、Δ、NPS、峰值、粗类等算法词。
-- 高级选项（默认折叠）：可改推荐练法的目标首数/起点/每首难度升幅；另有完整多链设置（默认 10 首、原参数），点「查看全部难点链 / 高级分析」后按 `/api/chains` 结果展示全部难点段，高级数据（NPS/峰值/目标段）、可复制/导出的练法、原始 JSON 下载都在里面；技术树按实际分支数生成。两组表单实时预检当前条件（如「最多只能排到 9 首」）。条件排不出时按起点→步长→首数→整谱单链自动放宽，并给出建议与一键恢复；连单链都没有时显示中文原因和放宽/换目标/推荐设置按钮。
+- 练法页：默认自动给**一条**推荐练法：**默认 10 首（含目标，即 9 首练习 + 目标）**；结果页可用「短一点 / 长一点 / 恢复推荐设置」调整。显式起点是硬底线；条件不足时只会先允许同档/放宽步长再减少首数，不会自动降起点。首屏有目标、主要难点、一句话结论、路线一览、第一首和主按钮「生成练习分享图」；纵向步骤卡逐首显示「练什么 / 练的是哪一段 / 为什么选它」，最后回到目标。普通页面不使用配置、链路、焦点链、相似度、Δ、NPS、峰值、粗类等算法词。
+- 高级选项（默认折叠）：可改推荐练法的目标首数/起点/每首难度升幅；另有完整多链设置（默认 10 首、原参数），点「查看全部难点链 / 高级分析」后按 `/api/chains` 结果展示全部难点段，高级数据（NPS/峰值/目标段）、可复制/导出的练法、原始 JSON 下载都在里面；技术树按实际分支数生成。两组表单实时预检当前条件（如「最多只能排到 3 首」）；自动顺序为同档/步长→首数→整谱单链，**显式起点不自动降低**，最后只提供手动「降低起点到 X」按钮。连单链都没有时显示中文原因和放宽/换目标/推荐设置按钮。
 - B50：通过同服务的 `/api/b50` 读取 Rating、B35/B15 两张表；支持粘贴 `SGWCMAID` 文本、机台/微信链接（`.../qrcode/req/MAID...` 自动转 `SGWCMAID`）、上传二维码图片或直接粘贴二维码截图（本地 jsQR 解析）；按单曲 rating 降序、点击行跳转对应谱面详情（表格含 PC 列）；支持生成 B50 专属分享图（玩家名 / Rating / B35+B15 全部曲目、封面、达成率、PC 与单曲 rating）和完整版玩家画像；生成后先预览再保存到本机。首次绑定不再自动捕获；B50 页点「启用自动更新」用第二张新码完成单独启用，日常更新走「同步成绩」/后台，不再传码。
 - 分析：顶部导航「分析」每次进入请求 `/api/analysis?level_min=...`；显示四象限统计、弱项/强项标签（avg + weight）和真卡点 Top 20；点行跳详情。
 - 全成绩 `#/scores`：读取 `/api/scores`，全部成绩 40 条分页；搜索曲名/别名/曲 ID、难度、评级、等级/定数区间、连击/同步筛选，按 Rating/达成率/等级/PC 排序；每行可去详情或链路。宴不参与单曲 Rating。
@@ -78,7 +78,7 @@ python3 web/api_server.py 8765
 - 分析页 `#/analysis`：`GET /api/analysis?level_min=14`；下拉可切换 13.0 / 13.5 / 14.0 / 14.4。展示四象限、弱项标签（avg + weight）、强项标签和真卡点 Top 20。点击卡点行按 `chart_id` 或 `song_id + 难度` 找到 `charts.json` 行号并跳到详情。
 - 详情页折叠区「只看某一个难点」里点「查看各段难点」：`GET /api/breakdown?query=<song_id>&difficulty=<difficulty_name>&segments=8`。表格展示时间、NPS、峰值和 Top 标签 chips；默认选中跨分段中强度最高的 3 个标签，chips 可点选/取消。
 - 「只练这些难点」：`GET /api/focus?chart_id=...&region=cn&focus_tags=...&floor=...&max_drop=...&min_focus=0.3&beta=0.3&max_steps=12`（默认区域 `cn`）。高档目标（≥14）的 floor 仍是 13.0/13.5/12.5；低档目标自动按目标定数调整（如 Basic 7.9 → 6.9/7.4/6.4），避免只剩目标自己。`chart_id` 路径可省略 query/difficulty。max_drop 可选 0.6/0.8/1.0。结果包括谱名、定数、similarity、你的 ach/PC（没有显示 —），行可点击。
-- 分段多链：`GET /api/chains?chart_id=<chart_id>&region=cn&steps=10&min_level=0&min_gap=0.45&max_gap=1.10`（默认区域 `cn`，候选池与 fallback 都只使用该区域谱面）。返回目标 8 段、按段相似度聚出的配置，以及每个配置一条从易到难并以目标收尾的链；每步包含候选谱中命中的那一段、时间和局部相似度。需要先运行 `scripts/build_segments.py` 生成 `data/segments.jsonl.gz`；没有索引时接口返回 503，页面退回整谱单链。
+- 分段多链：`GET /api/chains?chart_id=<chart_id>&region=cn&steps=10&min_level=0&min_gap=0.45&max_gap=1.10`（默认区域 `cn`，候选池与 fallback 都只使用该区域谱面）。`min_level` 填正数是硬底线；填 0/未填时，有会话玩家按 B50 最低定数给默认起点（目标-0.5 封顶）。返回目标 8 段、按段相似度聚出的配置，以及每个配置一条从易到难并以目标收尾的链；每步包含候选谱中命中的那一段、时间和局部相似度。需要先运行 `scripts/build_segments.py` 生成 `data/segments.jsonl.gz`；没有索引时接口返回 503，页面退回整谱单链。
 - 纯静态托管时上述接口 404，界面显示 **「需要本地服务」**，不影响静态的搜索、详情、整谱链路和 B50 降级页。
 
 ## 能力页
@@ -222,20 +222,20 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 旧版整谱单链仍实现于 `web/path.js`，核心逻辑：
 
-1. **相似度**  
-   `0.85 × weighted_cosine(vector, target.vector, weights) + 0.15 × Jaccard(active_tags)`。  
+1. **相似度**
+   `0.85 × weighted_cosine(vector, target.vector, weights) + 0.15 × Jaccard(active_tags)`。
    `持续时间` 的向量权重强制为 0（`SUPPRESS_TAGS`）。
-2. **候选池**  
-   - 排除目标自身、`level_num >= target.level_num - 0.25`、`level_num < max(1, target.level_num - 9, min_level)`。  
+2. **候选池**
+   - 排除目标自身与 `level_num < max(1, target.level_num - 9, min_level)`；通常还排除距目标 0.25 以内的候选。高起点且下层池不足时允许同档/目标同档候选，不降低 `min_level`。
    - 重复 chart_id 的目标也会被排除（与 path.py 的 `r["chart_id"] == target["chart_id"]` 一致）。
    - tier 0：同粗类（目标非「综合型」）或共享 ≥3 个目标 `top_fine_tags[:10]`（单项强度阈值 0.30）；tier 1：≥2；tier 2：≥1；tier 3：全部。
-3. **分箱**  
+3. **分箱**
    每 0.25 定数一个箱，按相似度降序（并列按 chart_id）保留前 12；同曲更简单的谱无条件追加。分箱函数复刻了 Python `round()` 的银行家舍入。
-4. **DP**  
+4. **DP**
    目标为终点；总步数（含目标）默认 10，允许 2–14。候选严格递增，相邻 gap 先限制在 `[min_gap, max_gap]`（默认 0.45–1.10）。硬约束：后一步 `bpm_max / notes_per_sec / peak_density_2s` 均不得低于前一步的 98%。强度惩罚：NPS 下降 >8%、2 秒峰值下降、BPM 峰值下降 >10% 扣分；NPS 跳升 >35% 扣分；目标 `bpm_changes ≥ 2` 时，含变速的相邻候选减 0.12。gap 在 0.5–1.0 之外有线性惩罚。
-5. **尝试顺序**  
+5. **尝试顺序**
    步数：`[steps, steps-1, steps+1, steps-2, steps+2, steps-3, steps+3]`（过滤 2–14）；gap：请求值、`(0.35, 1.30)`、`(0.30, 1.60)`；tier 从 0 逐级放宽。返回实际的步数、gap 与 tier 说明。
-6. **报告标签**  
+6. **报告标签**
    每步相对目标 Top 10 细标签给出 common / missing，隐藏 `持续时间`，并给出与目标的相似度、Δ定数。
 
 ### 关于 common / 缺失标签的阈值
@@ -248,7 +248,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 每个配置选 NPS 最高的段作代表；候选池是定数低于目标、且与代表段局部相似度 ≥ threshold 的谱面，取每张谱 8 段中的最高相似段。
 - 每配置用与旧链相同的定数 gap / 步数 DP，但**去掉**整谱 BPM / NPS / 峰值强度单调约束；分数由局部相似度决定。每条链都包含目标。
 - 候选池按 0.25 定数分箱保留 12 首；目标同曲的更简单难度会保留。链与链可以共享曲目；同一配置只输出一条链。
-- `/api/chains` 在请求条件不足时自动尝试放宽：起点 → 相邻步长 → 目标首数 → 整谱单链；返回 `requested` / `actual` / `relaxed` / `reason` / `suggested` / `recommended` / `fallback`。默认行为与链内容保持；`probe=1` 只预检当前条件，不自动放宽。`11662-5` 14 首 / 13.0 起点会排满 14 首；12 首 / 12.0 起点会返回 9 首并提示；12 首 / 0 起点返回 12 首。Re:MASTER `11778-6` 仍正常返回 6 条难点段链。
+- `/api/chains` 在请求条件不足时先允许同档/放宽相邻步长 → 减少首数 → 整谱单链；**从不自动降低 `min_level`**。返回 `requested` / `actual` / `relaxed` / `reason` / `suggested` / `manual_lower_floor` / `recommended` / `fallback` / `floor_honored` / `floor_source`。`probe=1` 预览同样的保底结果，不降起点。`11662-5` 14 首 / 13.0 起点会排满 14 首；12 首 / 12.0 现在可排满 12 首（同档放宽）；`min_level=14`、10 首全部 ≥14；`11663-6` 15.0 / 10 首只可返回 3 首并保持 15.0。`probe`、`manual_lower_floor`、单链/多链/回退均如此。`11778-6` 仍正常返回 6 条难点段链。
 - 目标段/候选段都是等时长切分，切点不保证是乐句边界；阈值与配置聚类是启发式。`raputa` 目标会拆出楼梯/纵扫、交互、跨手、变速、单双押等配置，楼梯链包含 Death Scythe Master。
 - 练法页主按钮「生成练习分享图」调用 `chaintree.js` 的 `renderSimple`，按练习数动态生成单链纵向图（默认 10 首含目标）；高级结果里的「技术树图」按钮调用原 `render`，按实际分支数生成训练树。两者都先站内预览，再点「保存到本机」；不请求第三方服务，曲绘只读本地 `web/covers/`，缺失时用首字渐变占位。技术树的节点大小 = 局部配置相似度 × 定数进度（越靠近目标、相似度越高越大）；目标为最大根节点；树从上到下是“目标 → 更难 → 更易”，练习方向从下往上。
 
@@ -259,7 +259,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - `python3 -m unittest tests.test_bind_concurrency`: 验证并发环境变量 0/负数/非整数回退 12、同 uid 绑定锁与刷新锁互斥、不同 uid 可并行、单次二维码解析缓存（sdgb_client 复用首次解析结果）。
 - `python3 -m unittest tests.test_background_logout`: 验证绑定不自动捕获、绑定日志/锁/槽位/安全登出、HTTP 409、旧 `auto_refresh_capture` 不再暴露、后台清理 marker，以及 15 槽位排队模拟（真实并发仍单独验收）。
 - `python3 -m unittest tests.test_re_master_targets`: 验证 `chart_id=11778-6`（Re:MASTER）的 chains/breakdown/focus 均可用、普通 Master 的 `11662-5` 结果不变、chart_id 无 query 也能解析，以及错误文案不再含内部英文。
-- `python3 -m unittest tests.test_chain_relax`: 验证严格条件自动放宽、有链但缩短的 metadata/建议、建议重试成功、推荐 10 首恢复、probe 当前条件、整谱单链回退、低级目标无单链时的中文错误。
+- `python3 -m unittest tests.test_chain_relax`: 验证保底自动放宽、硬起点、高段同档、高段不足的手动降起点、默认 B50 起点、建议重试、probe、整谱单链回退、低级目标无单链时的中文错误；`test_regions.py` 验证 CN 限制与起点高于目标的中文错误。
 - `python3 -m unittest tests.test_all_difficulties`: 验证 7095 个 features chart_id（区域全部）逐个通过 API 解析 helper、各难度分布、六种难度（宴使用 JP 区域）的 chains/breakdown/focus、chart_id 优先于错误 difficulty、query-only difficulty 过滤，以及 API/CLI 都走共享 resolver。
 - `python3 -m unittest tests.test_regions`: 验证区域统计/源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链/fallback/focus 节点、随机 20 条链抽检、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩和区域不足提示。
 - `python3 -m unittest tests.test_arcade_sync`: 验证第二张码启用成功后才保存凭据（600、不含二维码）、不同账号指纹拒绝且不改 raw/保留旧凭据、捕获失败/组件缺失/空成绩拒绝、额外新成绩同账号允许、刷新失败不改旧 raw 且写独立失败状态、刷新成功清除失败状态。
@@ -318,9 +318,9 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
-- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 114 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
+- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 120 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
 - 2026-12-23 区域过滤验收（Chromium CDP + WKWebView，生产 8765）：谱面库默认 CN 5653 张、切日服搜索 10560 回レ得到 4 条、全部 7095 张；`回レ！雪月花`、`コネクト[DX]` 及宴在 CN 模式被拦截/不进链；JP-only 目标切日服后可出链；同一首歌 `11007-5` CN Master 的 CN 链不含非 CN `11007-6` Re:MASTER；随机 20 条链所有节点均 CN；全量 5645 个 CN chart_id 目标解析通过；链/树/分享图/焦点表/B50/能力页区域标签显示，390px 无横向溢出；B50 自有成绩不筛选，能力页推荐与紫谱链按 CN 过滤。
-- 2026-12-23 默认 10 首 / 放宽验收（WKWebView，生产 8765）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
+- 2026-12-23 默认 10 首 / 放宽验收（历史；其中“12/12 → 9 首”旧行为已被 2026-12-24 硬起点/同档修复覆盖，保留记录）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。
 - 2026-12-23 链条封面验收（WKWebView，生产 8765）：目标头 180/96/128px、步骤卡 72/88px；默认 10 首的步骤封面中 Re:MASTER 有 3 张本地缺图显示首字占位；高级表 raputa 50/60 个封面中缺图的 2/4 个显示占位；分享图与技术树节点均有封面/占位；390px 文档无横向滚动。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库区域全部 7095 条 / 默认国服 5653 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与数据。
@@ -332,13 +332,21 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 静态 `http.server` 验证：分析页和详情页拆歌都显示「需要本地服务」，B50 仍显示自己的降级提示，不影响静态的搜索/详情/训练链路。
 - `python3 -m http.server` 下 `curl` 检查 `index.html / app.js / path.js / b50.js / data/charts.json / manifest / sw.js / icons` 均返回 200。
 
+### 高起点保底验收（2026-12-24）
+
+- `chart_id=11662-5, steps=10, min_level=14, min_gap=0.45, max_gap=1.1`：5 条链均为 10 首，5 条链全部 step ≥14.0；`relaxed` 仅 `min_gap 0.45→0`、`max_gap 1.1→1.6`，无 `min_level` 降低；`floor_honored=true`。
+- 默认（会话玩家 11753521，`min_level=0`）：`floor_source=player_b50`，默认起点 13.2，10 首，不再从 9.1 起；10667199 默认 13.1。
+- `11663-6, steps=10, min_level=15`：实际 3 首，全部 15.0；`relaxed.steps=10→3`；`suggested.steps=3`、`manual_lower_floor=14.5`；UI 显示“目标 10 首 · 当前最多 3 首（含目标）”并有“降低起点到 14.5 重试”。
+- 简单练法/本地 `path.js` 备用：`minLevel=14` 的 10 首全部 ≥14（`node web/test_path.js` 断言）；回退整谱单链同样不低于 14（`test_whole_path_fallback_respects_high_floor`）。
+- 匹配比较：高段 5 条链仍使用目标 5 种配置；前 3 条平均段相似度高于旧低段链，后 2 条因 CN 14+ 池缺少对应配置的高相似候选而低于旧低段链（0.7486/0.7286 vs 0.7811/0.7904）。没有把低段歌拉回来；需要决定是否接受这两条低命中高段配置、仅保留高命中配置，或为这两条手动允许更低起点。
+
 ## 已知限制
 
 - **向量精度**：按任务要求 `vector` 存入 JSON 时保留 3 位小数（原始特征约 6 位）。对参考目标与 75 组差分配置没有造成路径差异，但理论上极边缘的相似度并列可能不同；如需完全逐位一致，可把 `build.py` 中的 `round(float(v), 3)` 改回全精度后重建。
 - **fine_tags 截断**：只存 ≥0.01 的细标签；算法报告阈值为 0.25/0.30，因此不会影响候选过滤与 common/missing 判断；详情页 Top 15 也只显示正强度标签。
 - **数据字段**：为控制体积未打包 `bpm`、`coarse_class_confidence`、原始 `fine_raw_vector` 等字段；页面 BPM 使用 `bpm_max`，变速信息使用 `bpm_changes`。原始数据仍在 `data/features.jsonl`。
 - **重复 chart_id**：8 个重复 chart_id 的谱面全部保留；链接使用行序号而不是 chart_id。
-- **低定数目标**：默认目标 10 首在部分低等级目标上无法排满；接口会按起点→步长→首数自动放宽并返回实际首数与中文原因，页面给出一键放宽/就按实际首数/恢复推荐。连一条链都没有时显示中文空状态与换目标按钮。
+- **低定数目标**：默认目标 10 首在部分低等级目标上无法排满；接口会按同档/步长→首数自动放宽，**不自动降起点**，并返回实际首数与中文原因；页面给出一键放宽/就按实际首数/手动降低起点/恢复推荐。连一条链都没有时显示中文空状态与换目标按钮。
 - **B50 依赖本地服务**：`/api/b50` 不在纯静态包里，必须和 `api_server.py` 同源运行；纯静态托管只显示降级提示。前端按“标题 + 难度 + 定数”严格匹配，当前 B50 的 50 首全部可匹配；若未来谱面库缺歌或改名，会提示「不在谱面库」。
 - **B50 清除绑定**：后端目前没有删除/清空接口，因此没有清除按钮。请删除 `data/players/<uid>/`（含 `raw.json` 与 `arcade_credential.json`）或 `data/sessions.json` 中对应会话；前端不缓存 B50 响应，也不接触凭据文件。
 - **自动更新边界**：自动更新用的是只读 Arcade 简化成绩接口，不返回 PC / FC / FS；这些字段只有完整扫码（B50 页「完整扫码」）才更新。B50 / Rating 由本地按当前达成率重算；当前规则下与官方 B50 逐首核对一致，但 AP / FC 加成或未来规则变化仍以完整扫码为准。后台计划任务只在本地服务运行期间生效；如服务停了，重新启动后会按间隔补一次。

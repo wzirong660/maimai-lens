@@ -23,35 +23,78 @@ def _query(chart_id, steps, min_level=0.0, min_gap=0.45, max_gap=1.10, probe=Fal
 
 
 class ChainRelaxTest(unittest.TestCase):
-    def test_strict_request_auto_relaxes_and_reaches_requested_length(self):
+    def test_strict_request_auto_relaxes_gap_not_floor(self):
         data = api_server._api_chains(_query("11662-5", 14, 13.0, 0.6, 0.8))
         self.assertEqual(data["chain_count"], 5)
         self.assertEqual([chain["steps"] for chain in data["chains"]], [14] * 5)
         self.assertEqual(data["requested"]["steps"], 14)
         self.assertEqual(data["actual"]["steps"], 14)
-        self.assertTrue(any(item["field"] == "min_level" for item in data["relaxed"]))
+        self.assertFalse(any(item["field"] == "min_level" for item in data["relaxed"]))
+        self.assertTrue(any(item["field"] == "min_gap" for item in data["relaxed"]))
         self.assertNotIn("no feasible", data["reason"])
-        self.assertIn("13.0", data["reason"])
+        self.assertIn("同档", data["reason"])
         self.assertIsNone(data["fallback"])
-        self.assertEqual(data["suggested"]["min_level"], 0.0)
+        self.assertEqual(data["suggested"]["min_level"], 13.0)
+        self.assertTrue(data["floor_honored"])
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 13.0 - 1e-9 for step in chain["path"]))
 
-    def test_short_request_reports_shortfall_and_suggestion_retry_succeeds(self):
+    def test_same_level_relaxation_reaches_requested_length_under_floor(self):
         data = api_server._api_chains(_query("11662-5", 12, 12.0, 0.5, 1.0))
-        self.assertEqual([chain["steps"] for chain in data["chains"]], [9] * 5)
-        self.assertEqual(data["requested"]["steps"], 12)
-        self.assertEqual(data["actual"]["steps"], 9)
+        self.assertEqual([chain["steps"] for chain in data["chains"]], [12] * 5)
+        self.assertEqual(data["actual"]["steps"], 12)
+        self.assertFalse(any(item["field"] == "min_level" for item in data["relaxed"]))
+        self.assertTrue(any(item["field"] == "min_gap" for item in data["relaxed"]))
+        self.assertIn("同档", data["reason"])
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 12.0 - 1e-9 for step in chain["path"]))
+
+    def test_high_floor_shortfall_keeps_floor_and_offers_manual_lower(self):
+        # 15.0 has only three normal charts (one target + two peers).
+        data = api_server._api_chains(_query("11663-6", 10, 15.0))
+        self.assertEqual(data["actual"]["steps"], 3)
+        self.assertEqual(data["actual"]["min_level"], 15.0)
+        self.assertEqual(data["requested"]["min_level"], 15.0)
+        self.assertFalse(any(item["field"] == "min_level" for item in data["relaxed"]))
         self.assertTrue(any(item["field"] == "steps" for item in data["relaxed"]))
         self.assertIn("条件太严", data["reason"])
-        self.assertIn("9 首", data["reason"])
-        suggested = data["suggested"]
-        self.assertEqual(suggested["steps"], 12)
-        self.assertEqual(suggested["min_level"], 0.0)
-        retried = api_server._api_chains(_query(
-            "11662-5", suggested["steps"], suggested["min_level"],
-            suggested["min_gap"], suggested["max_gap"],
-        ))
-        self.assertEqual([chain["steps"] for chain in retried["chains"]], [12] * 5)
-        self.assertNotIn("条件太严", retried["reason"])
+        self.assertIn("起点 15.0 保持不变", data["reason"])
+        self.assertEqual(data["suggested"]["min_level"], 15.0)
+        self.assertEqual(data["suggested"]["steps"], 3)
+        self.assertEqual(data["manual_lower_floor"], 14.5)
+        self.assertNotIn("从", data["reason"])
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 15.0 - 1e-9 for step in chain["path"]))
+
+    def test_explicit_14_on_raputa_stays_in_high_pool(self):
+        data = api_server._api_chains(_query("11662-5", 10, 14.0))
+        self.assertEqual([chain["steps"] for chain in data["chains"]], [10] * 5)
+        self.assertEqual(data["requested"]["min_level"], 14.0)
+        self.assertEqual(data["actual"]["min_level"], 14.0)
+        self.assertFalse(any(item["field"] == "min_level" for item in data["relaxed"]))
+        self.assertEqual(data["suggested"]["min_level"], 14.0)
+        self.assertIsNone(data["manual_lower_floor"])
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 14.0 - 1e-9 for step in chain["path"]))
+
+    def test_default_floor_uses_player_b50_band(self):
+        with mock.patch.object(api_server, "_chain_default_min_level", return_value=13.2) as lookup:
+            data = api_server._api_chains(_query("11662-5", 10, 0.0), uid="777")
+        lookup.assert_called_once()
+        self.assertEqual(data["requested"]["min_level"], 13.2)
+        self.assertEqual(data["floor_source"], "player_b50")
+        self.assertFalse(data["min_level_explicit"])
+        self.assertGreaterEqual(data["actual"]["min_level"], 13.2)
+        for chain in data["chains"]:
+            self.assertTrue(all(step["level_num"] >= 13.2 - 1e-9 for step in chain["path"]))
+
+    def test_explicit_floor_beats_default_floor(self):
+        with mock.patch.object(api_server, "_chain_default_min_level", return_value=13.2) as lookup:
+            data = api_server._api_chains(_query("11662-5", 10, 14.0), uid="777")
+        lookup.assert_not_called()
+        self.assertEqual(data["requested"]["min_level"], 14.0)
+        self.assertEqual(data["floor_source"], "explicit")
+        self.assertTrue(data["min_level_explicit"])
 
     def test_recommended_settings_restore_ten_steps(self):
         recommended = api_server.CHAIN_RECOMMENDED
@@ -65,17 +108,19 @@ class ChainRelaxTest(unittest.TestCase):
         self.assertIn("排满 10 首", data["reason"])
 
     def test_probe_reports_current_feasibility_without_auto_relax(self):
-        infeasible = api_server._api_chains(
+        feasible = api_server._api_chains(
             _query("11662-5", 14, 13.0, 0.6, 0.8, probe=True))
-        self.assertTrue(infeasible["probe"])
-        self.assertFalse(infeasible["feasibility"]["feasible"])
-        self.assertEqual(infeasible["feasibility"]["steps"], 0)
-        self.assertIn("起点 13.0 偏高", infeasible["reason"])
+        self.assertTrue(feasible["probe"])
+        self.assertTrue(feasible["feasibility"]["feasible"])
+        self.assertEqual(feasible["feasibility"]["steps"], 14)
+        self.assertFalse(any(item["field"] == "min_level" for item in feasible["relaxed"]))
         short = api_server._api_chains(
-            _query("11662-5", 12, 12.0, 0.5, 1.0, probe=True))
+            _query("11663-6", 10, 15.0, probe=True))
         self.assertTrue(short["feasibility"]["feasible"])
-        self.assertEqual(short["feasibility"]["steps"], 9)
-        self.assertIn("最多只能排到 9 首", short["reason"])
+        self.assertEqual(short["feasibility"]["steps"], 3)
+        self.assertIn("只能排到 3 首", short["reason"])
+        self.assertIn("起点 15.0 保持不变", short["reason"])
+        self.assertEqual(short["manual_lower_floor"], 14.5)
 
     def test_parameter_matrix_has_generic_relaxation_metadata(self):
         for steps, min_level, (min_gap, max_gap) in itertools.product(
@@ -95,6 +140,8 @@ class ChainRelaxTest(unittest.TestCase):
                 self.assertNotIn("no matching", data["reason"])
                 self.assertNotIn("no feasible", data["reason"])
                 fields = {item["field"] for item in data["relaxed"]}
+                self.assertNotIn("min_level", fields)
+                self.assertGreaterEqual(data["actual"]["min_level"], min_level - 0.005)
                 if data["actual"]["steps"] < steps:
                     self.assertIn("steps", fields)
                     self.assertIn("条件太严", data["reason"])
@@ -102,6 +149,11 @@ class ChainRelaxTest(unittest.TestCase):
                     self.assertIn("整谱单链", data["reason"])
                 self.assertTrue(data["suggested"])
                 self.assertTrue(data["recommended"])
+
+    def test_min_level_above_target_is_rejected(self):
+        with self.assertRaises(ValueError) as raised:
+            api_server._api_chains(_query("11820-2", 10, 13.0))
+        self.assertIn("起点定数不能高于目标定数", str(raised.exception))
 
     def test_invalid_parameter_matrix_is_readable_chinese(self):
         cases = [
@@ -119,6 +171,18 @@ class ChainRelaxTest(unittest.TestCase):
                 self.assertNotIn("no feasible", message)
                 self.assertNotIn("no matching", message)
                 self.assertTrue(any("\u4e00" <= ch <= "\u9fff" for ch in message))
+
+    def test_whole_path_fallback_respects_high_floor(self):
+        with mock.patch.object(api_server, "_try_multichain",
+                               return_value=(None, ValueError("forced"))):
+            data = api_server._api_chains(_query("11662-5", 10, 14.0))
+        self.assertEqual(data["fallback"], "whole_path")
+        self.assertEqual(data["chain_count"], 1)
+        chain = data["chains"][0]
+        self.assertEqual(chain["steps"], 10)
+        self.assertTrue(all(step["level_num"] >= 14.0 - 1e-9 for step in chain["path"]))
+        self.assertFalse(any(item["field"] == "min_level" for item in data["relaxed"]))
+        self.assertEqual(data["requested"]["min_level"], 14.0)
 
     def test_whole_path_fallback_metadata_and_target(self):
         with mock.patch.object(api_server, "_try_multichain",

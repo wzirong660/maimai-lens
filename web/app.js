@@ -85,7 +85,7 @@
     var api = chainSettingsToApi(settings);
     return {
       steps: api.steps,
-      min_level: 0,
+      min_level: api.min_level,
       min_gap: Math.round(Math.min(api.min_gap, 0.45) * 100) / 100,
       max_gap: Math.round(Math.max(api.max_gap, 1.10) * 100) / 100
     };
@@ -118,6 +118,11 @@
       actions.push('<button type="button" class="ghost-btn compact" data-chain-action="relax">一键放宽到建议设置重试</button>');
       actions.push('<button type="button" class="ghost-btn compact" data-chain-action="accept">就按 ' + actualSteps + ' 首练</button>');
     }
+    if (shortfall && data && data.manual_lower_floor !== null && data.manual_lower_floor !== undefined) {
+      actions.push('<button type="button" class="ghost-btn compact" data-chain-action="lower-floor" ' +
+        'data-chain-min-level="' + esc(data.manual_lower_floor) + '">降低起点到 ' +
+        fmtFixed(data.manual_lower_floor, 1) + ' 重试</button>');
+    }
     actions.push('<button type="button" class="ghost-btn compact" data-chain-action="restore">恢复推荐设置</button>');
     if (data && data.region_limited && data.region && data.region !== 'all') {
       REGION_FILTER_MODES.forEach(function (code) {
@@ -132,10 +137,14 @@
     '</div>';
   }
 
-  function simpleLengthControlHtml(settings) {
+  function simpleLengthControlHtml(settings, actualSteps) {
     var steps = Number(settings.steps) || 0;
+    var actual = Number(actualSteps) || steps;
+    var label = actual < steps
+      ? '目标 ' + esc(steps) + ' 首 · 当前最多 ' + esc(actual) + ' 首（含目标）'
+      : '共 ' + esc(steps) + ' 首（含目标）';
     return '<div class="simple-length-controls" aria-label="练习首数控制">' +
-      '<span class="simple-length-label" id="simpleTargetCount">共 ' + esc(steps) + ' 首（含目标）</span>' +
+      '<span class="simple-length-label" id="simpleTargetCount">' + label + '</span>' +
       '<button type="button" class="mini-action" data-chain-action="shorter"' +
         (steps <= 2 ? ' disabled' : '') + '>短一点</button>' +
       '<button type="button" class="mini-action" data-chain-action="longer"' +
@@ -1062,10 +1071,10 @@
     var routeHead = practice.length
       ? '<div class="simple-route-head"><div><h2>先从这 ' + practice.length + ' 首开始</h2>' +
           '<p>从易到难，最后回到目标。</p></div>' +
-          simpleLengthControlHtml(settings || state.pathSimpleSettings) + '</div>'
+          simpleLengthControlHtml(settings || state.pathSimpleSettings, practice.length + 1) + '</div>'
       : '<div class="simple-route-head"><div><h2>直接回到目标</h2>' +
           '<p>先看目标，再决定从哪首开始。</p></div>' +
-          simpleLengthControlHtml(settings || state.pathSimpleSettings) + '</div>';
+          simpleLengthControlHtml(settings || state.pathSimpleSettings, practice.length + 1) + '</div>';
     var overview = '';
     if (practice.length) {
       var overviewItems = practice.map(function (step) {
@@ -1197,7 +1206,7 @@
             '<form class="advanced-form" id="simplePathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">换个练法</h3>' +
-                '<p class="form-hint">日常直接用上面的推荐；想自己定目标首数、从什么难度开始，在这里改。</p>' +
+                '<p class="form-hint">日常直接用上面的推荐；起点填 0 会按玩家 B50 难度带自动取值，填正数则是硬底线，条件不足时不会自动降低。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
@@ -1205,7 +1214,7 @@
                   '<input id="simplePathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sSimple.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">从什么难度开始</span>' +
+                  '<span class="field-label">从什么难度开始（0=自动）</span>' +
                   '<input id="simplePathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 12.5" value="' + esc(sSimple.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -1224,7 +1233,7 @@
             '<form class="advanced-form" id="fullPathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">完整多链</h3>' +
-                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；技术树图和原始数据也在这里。</p>' +
+                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；起点 0 按玩家 B50 自动，填正数则严格保底。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
@@ -1232,7 +1241,7 @@
                   '<input id="pathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sFull.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">从什么难度开始</span>' +
+                  '<span class="field-label">从什么难度开始（0=自动）</span>' +
                   '<input id="pathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 13.7" value="' + esc(sFull.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
@@ -1337,7 +1346,7 @@
       showToast('已按 ' + actual + ' 首练');
     }
 
-    function handleSimpleAction(action) {
+    function handleSimpleAction(action, event) {
       if (!action) return;
       if (action === 'shorter' || action === 'longer') {
         var current = Number(state.pathSimpleSettings.steps) || 10;
@@ -1356,16 +1365,32 @@
         generateSimple(false);
         return;
       }
+      if (action === 'lower-floor') {
+        var floor = chainFloorFromEvent(event);
+        if (floor === null) return;
+        state.pathSimpleSettings.minLevel = floor;
+        syncPathForm('simplePath', state.pathSimpleSettings);
+        generateSimple(false);
+        return;
+      }
       if (action === 'accept') acceptShortfall('simple');
     }
 
-    function handleFullAction(action) {
+    function handleFullAction(action, event) {
       if (!action) return;
       if (action === 'restore' || action === 'relax') {
         var api = action === 'restore'
           ? recommendedFor(lastFullData)
           : suggestedFor(lastFullData, 'full');
         applyFullApiSettings(api);
+        generateFull();
+        return;
+      }
+      if (action === 'lower-floor') {
+        var floor = chainFloorFromEvent(event);
+        if (floor === null) return;
+        state.pathSettings.minLevel = floor;
+        syncPathForm('path', state.pathSettings);
         generateFull();
         return;
       }
@@ -1435,6 +1460,14 @@
       var el = event.target && event.target.closest
         ? event.target.closest('[data-chain-action]') : null;
       return el ? el.getAttribute('data-chain-action') : null;
+    }
+
+    function chainFloorFromEvent(event) {
+      var el = event.target && event.target.closest
+        ? event.target.closest('[data-chain-min-level]') : null;
+      if (!el) return null;
+      var value = Number(el.getAttribute('data-chain-min-level'));
+      return Number.isFinite(value) ? value : null;
     }
 
     function localFallbackData(settings, actualSteps, message) {
@@ -1647,12 +1680,12 @@
 
     if (simpleResultEl) {
       simpleResultEl.addEventListener('click', function (event) {
-        handleSimpleAction(chainActionFromEvent(event));
+        handleSimpleAction(chainActionFromEvent(event), event);
       });
     }
     if (advancedResultEl) {
       advancedResultEl.addEventListener('click', function (event) {
-        handleFullAction(chainActionFromEvent(event));
+        handleFullAction(chainActionFromEvent(event), event);
       });
     }
     if (simpleForm) {
@@ -2387,7 +2420,7 @@
       '<div class="focus-controls">' +
         '<p class="focus-selected" id="focusSelected">' + esc(selectedText) + '</p>' +
         '<div class="focus-control-fields">' +
-          '<label class="field"><span class="field-label">从什么难度开始</span>' +
+          '<label class="field"><span class="field-label">从什么难度开始（0=自动）</span>' +
             '<select id="focusFloor">' + floorOptions + '</select></label>' +
           '<label class="field"><span class="field-label">每首最多难多少</span>' +
             '<select id="focusMaxDrop">' + maxDropOptions + '</select></label>' +

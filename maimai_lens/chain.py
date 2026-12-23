@@ -126,7 +126,8 @@ def resolve_target(rows: List[dict], query: Optional[str], difficulty: Optional[
     return search_target(rows, query, difficulty, None)
 
 
-def make_candidate_pool(target: dict, rows: List[dict], tier: int, min_level: float = 0.0) -> List[dict]:
+def make_candidate_pool(target: dict, rows: List[dict], tier: int, min_level: float = 0.0,
+                        allow_target_level: bool = False) -> List[dict]:
     """tier 0: same coarse class OR >=3 common top tags
        tier 1: >=2 common top tags
        tier 2: >=1 common top tag
@@ -141,7 +142,9 @@ def make_candidate_pool(target: dict, rows: List[dict], tier: int, min_level: fl
             continue
         if r.get("level_num") is None:
             continue
-        if r["level_num"] >= tlevel - 0.25 or r["level_num"] < min_level:
+        if r["level_num"] > tlevel + 1e-9 or r["level_num"] < min_level:
+            continue
+        if not allow_target_level and r["level_num"] >= tlevel - 0.25:
             continue
         common = sum(1 for t in top if r["fine_tags"].get(t, 0.0) >= COMMON_TAG_THRESHOLD)
         same_class = target["coarse_class"] != "综合型" and r["coarse_class"] == target["coarse_class"]
@@ -200,12 +203,16 @@ def _intensity_penalty(prev: dict, cur: dict, target: dict) -> float:
 
 
 def best_path(target: dict, pool: List[dict], steps: int,
-              min_gap: float, max_gap: float) -> Tuple[Optional[List[dict]], float]:
+              min_gap: float, max_gap: float,
+              enforce_intensity: bool = True) -> Tuple[Optional[List[dict]], float]:
     """DP for exactly `steps` nodes (steps-1 candidates + target)."""
     k = steps - 1
     if k <= 0:
         return [target], 1.0
-    nodes = sorted(pool, key=lambda r: (r["level_num"], r["chart_id"]))
+    if min_gap <= 0.0:
+        nodes = sorted(pool, key=lambda r: (r["level_num"], -float(r.get("_sim") or 0.0), r["chart_id"]))
+    else:
+        nodes = sorted(pool, key=lambda r: (r["level_num"], r["chart_id"]))
     m = len(nodes)
     if m < k:
         return None, 0.0
@@ -227,12 +234,13 @@ def best_path(target: dict, pool: List[dict], steps: int,
                 if dp[l - 1][j] == NEG:
                     continue
                 # hard intensity guards (avoid a ladder that gets slower or sparser)
-                if (nodes[i].get("bpm_max") or 0) < (nodes[j].get("bpm_max") or 0) * 0.98:
-                    continue
-                if (nodes[i].get("notes_per_sec") or 0) < (nodes[j].get("notes_per_sec") or 0) * 0.98:
-                    continue
-                if (nodes[i].get("peak_density_2s") or 0) < (nodes[j].get("peak_density_2s") or 0) * 0.98:
-                    continue
+                if enforce_intensity:
+                    if (nodes[i].get("bpm_max") or 0) < (nodes[j].get("bpm_max") or 0) * 0.98:
+                        continue
+                    if (nodes[i].get("notes_per_sec") or 0) < (nodes[j].get("notes_per_sec") or 0) * 0.98:
+                        continue
+                    if (nodes[i].get("peak_density_2s") or 0) < (nodes[j].get("peak_density_2s") or 0) * 0.98:
+                        continue
                 # penalise gaps outside the preferred 0.5..1.0 band
                 pen = 0.0
                 if gap < 0.5:
@@ -278,13 +286,24 @@ def best_path(target: dict, pool: List[dict], steps: int,
     return seq, best
 
 
-def find_path(target: dict, rows: List[dict], steps: int, min_level: float = 0.0, min_gap: float = MIN_LEVEL_GAP, max_gap: float = MAX_LEVEL_GAP) -> Tuple[List[dict], str, float]:
+def find_path(target: dict, rows: List[dict], steps: int, min_level: float = 0.0,
+              min_gap: float = MIN_LEVEL_GAP, max_gap: float = MAX_LEVEL_GAP,
+              allow_target_level: Optional[bool] = None) -> Tuple[List[dict], str, float]:
     # score all eligible candidates once per tier to keep the script simple
     weights = [0.0 if name in SUPPRESS_TAGS else VECTOR_WEIGHTS[name] for name in VECTOR_NAMES]
     tv = target["vector"]
+    if allow_target_level is None:
+        tlevel = float(target["level_num"])
+        below = sum(
+            1 for r in rows
+            if r["chart_id"] != target["chart_id"]
+            and r.get("level_num") is not None
+            and (min_level or 0.0) - 1e-9 <= float(r["level_num"]) < tlevel - 1e-9
+        )
+        allow_target_level = bool(float(min_level or 0.0) > 0.0 and below < max(0, int(steps) - 1))
     tier_used = "same_class_or_top3"
     for tier in range(4):
-        pool = make_candidate_pool(target, rows, tier, min_level)
+        pool = make_candidate_pool(target, rows, tier, min_level, allow_target_level)
         if not pool:
             continue
         for r in pool:
@@ -299,9 +318,11 @@ def find_path(target: dict, rows: List[dict], steps: int, min_level: float = 0.0
         for n in orders:
             if n < 2 or n > 14:
                 continue
-            for ming, maxg in ((min_gap, max_gap), (0.35, 1.30), (0.30, 1.60)):
+            for ming, maxg in ((min_gap, max_gap), (0.35, 1.30), (0.30, 1.60),
+                               (0.0, max(1.60, max_gap))):
                 cand = diversify(pool, target)
-                path, _ = best_path(target, cand, n, ming, maxg)
+                path, _ = best_path(target, cand, n, ming, maxg,
+                                    enforce_intensity=ming > 0.0)
                 if path:
                     label = {
                         0: "同粗类或共享≥3个目标Top10细标签",

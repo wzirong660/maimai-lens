@@ -89,3 +89,15 @@ result.path.forEach(function (chart, i) {
 });
 
 console.log('PASS: 12-step levels/titles match analysis/path_raputa.md');
+
+const highFloor = engine.findPath(target, charts, {
+  steps: 10,
+  minLevel: 14,
+  minGap: 0.45,
+  maxGap: 1.10
+});
+if (highFloor.path.length !== 10) fail('high-floor path expected 10 steps, got ' + highFloor.path.length);
+if (highFloor.path.some(function (c) { return c.level_num < 14 - 1e-9; })) {
+  fail('high-floor path contains a level below 14');
+}
+console.log('PASS: high-floor client fallback keeps every step >= 14');
