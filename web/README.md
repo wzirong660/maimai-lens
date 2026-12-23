@@ -21,9 +21,10 @@
 
 ## 视觉与背景
 
-- 整个前端是浅色毛玻璃主题：`index.html` 里的 `.ambient` 是固定背景层，包含 3 个缓慢漂移的径向渐变色块和一个低对比度 `feTurbulence` 噪点层，模拟动态雾面。
+- 整个前端是浅色毛玻璃主题：`index.html` 里的 `.ambient` 是固定背景层，包含 3 个缓慢漂移的径向渐变色块、2 条低饱和柔光带（粉/淡紫、蓝/暖金，38s / 46s 漂移+轻微呼吸）和一层 82s 的缓慢顶部光泽，低对比度 `feTurbulence` 噪点层保留。所有动画只改变 transform / opacity，不动态改 blur/filter / background-position。
 - `.topbar`、`.toolbar`、`.panel`、`.chart-card`、`.b50-state-card`、`.ability-chain-card` 等通过 `--glass*`、`--blur`、`--shadow-inset` 等 CSS 变量共用毛玻璃样式；顶部栏使用较高不透明度，保证滚动时导航文字不被下方内容干扰。
-- 背景动画在 `prefers-reduced-motion: reduce` 下自动停止；屏幕宽度 ≤600px 时自动降低模糊半径和色块不透明度，减少移动端 GPU 压力。
+- 背景光斑分 3 个 depth 包装层；桌面端用 `(hover: hover) and (pointer: fine)` 判定，鼠标视差仅 `translate3d` 位移，最大约 9px / 7px（实测 8.85px / 6.86px），由 820ms transform 过渡平滑跟随，移动端不绑定。屏幕宽度 ≤600px 时降低模糊半径和光带不透明度。
+- `prefers-reduced-motion: reduce` 下三个动画组全部 `animation: none`，depth 层强制无 transform/transition，JS 也跳过视差并清空位移；实测前后帧零像素差。页面主体不参与背景动画，卡片/正文位置不动。
 - 主题相关资源都是纯 CSS/HTML，不加载第三方字体、图片或 CDN；改完 `index.html` / `style.css` / `manifest.webmanifest` 后照常重跑 `build.py` 更新 service worker 版本。
 
 ## 首页与谱面库
@@ -303,6 +304,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
 - 2026-12-23 默认 10 首 / 放宽验收（WKWebView，生产 8765）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
+- 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。
 - 2026-12-23 链条封面验收（WKWebView，生产 8765）：目标头 180/96/128px、步骤卡 72/88px；默认 10 首的步骤封面中 Re:MASTER 有 3 张本地缺图显示首字占位；高级表 raputa 50/60 个封面中缺图的 2/4 个显示占位；分享图与技术树节点均有封面/占位；390px 文档无横向滚动。
 - 用 headless Chromium + CDP 做了端到端冒烟：谱面库 7095 条、搜索 `raputa` 得到 4 条、进入详情、默认 10 步链路、改成 12 步后路径与参考一致、非法步数提示、service worker 激活并缓存、离线重载仍能加载首页与 7095 条数据。
 - 在 `http://127.0.0.1:8765/#/b50` 的 headless 验证：GET 200；Rating/B35/B15 与账号当前值一致；B35=35 行、B15=15 行且按 `dx_rating` 降序；点击首行跳到对应谱面详情；人为把行改坏后点击提示「不在谱面库」。

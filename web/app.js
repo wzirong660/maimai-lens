@@ -3527,6 +3527,59 @@
     });
   }
 
+  function setupAmbientParallax() {
+    var ambient = document.querySelector('.ambient');
+    if (!ambient || typeof window.matchMedia !== 'function') return;
+    var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+    if (!finePointer.matches) return;
+    var layers = Array.prototype.slice.call(ambient.querySelectorAll('.ambient-depth'));
+    if (!layers.length) return;
+    var targetX = 0;
+    var targetY = 0;
+    var frame = 0;
+    function reset() {
+      targetX = 0;
+      targetY = 0;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      layers.forEach(function (layer) {
+        layer.style.transform = 'translate3d(0, 0, 0)';
+      });
+    }
+    function apply() {
+      frame = 0;
+      layers.forEach(function (layer) {
+        var depth = Number(layer.getAttribute('data-depth')) || 1;
+        layer.style.transform = 'translate3d(' +
+          (targetX * depth).toFixed(2) + 'px, ' +
+          (targetY * depth).toFixed(2) + 'px, 0)';
+      });
+    }
+    function onPointerMove(event) {
+      if (reduceMotion.matches) {
+        reset();
+        return;
+      }
+      if (event.pointerType === 'touch') return;
+      var nx = (event.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+      var ny = (event.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+      targetX = Math.max(-10, Math.min(10, nx * 9));
+      targetY = Math.max(-8, Math.min(8, ny * 7));
+      if (!frame) frame = requestAnimationFrame(apply);
+    }
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.addEventListener('mouseleave', reset);
+    window.addEventListener('blur', reset);
+    if (typeof reduceMotion.addEventListener === 'function') {
+      reduceMotion.addEventListener('change', function () {
+        if (reduceMotion.matches) reset();
+      });
+    }
+  }
+
   function showFatal(message) {
     appEl.innerHTML =
       '<div class="fatal-card">' +
@@ -3544,6 +3597,7 @@
       return;
     }
     engine = window.MaimaiPath.createEngine(window.MAIMAI_TAXONOMY);
+    setupAmbientParallax();
 
     fetch('./data/charts.json').then(function (response) {
       if (!response.ok) throw new Error('HTTP ' + response.status);
