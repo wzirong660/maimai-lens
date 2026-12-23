@@ -21,6 +21,7 @@ import urllib.parse
 from collections import deque
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +64,8 @@ RATE_LIMITS = {
     ("GET", "/api/breakdown"): (120, 60),
     ("GET", "/api/focus"): (120, 60),
     ("GET", "/api/analysis"): (60, 60),
+    ("GET", "/api/scores"): (120, 60),
+    ("GET", "/api/review"): (120, 60),
     ("GET", "/api/ability"): (60, 60),
     ("GET", "/api/b50"): (120, 60),
     ("POST", "/api/b50"): (30, 600),
@@ -177,6 +180,15 @@ def _stamp() -> str:
 def _log_bind(fmt, *args) -> None:
     sys.stderr.write("[bind] " + (fmt % args) + "\n")
     sys.stderr.flush()
+
+
+def _log_api(fmt, *args) -> None:
+    sys.stderr.write("[api] " + (fmt % args) + "\n")
+    sys.stderr.flush()
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def _log_startup_pending_logouts() -> None:
@@ -555,6 +567,24 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
             profile = player.build_profile(raw_player, _rows())
             return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
+
+        if raw in ("/api/scores", "/api/review"):
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            try:
+                out = _api_scores(uid) if raw == "/api/scores" else _api_review(uid)
+                if not out.get("ok"):
+                    return self._json(404, out)
+                return self._json(200, out)
+            except Exception:
+                # Don't expose internal exception names/tracebacks in the page.
+                _log_api("review/scores failed path=%s uid=%s", raw, uid)
+                return self._json(400, {
+                    "ok": False,
+                    "error": "成绩数据读取失败，请稍后重试" if raw == "/api/scores"
+                    else "回顾数据读取失败，请稍后重试",
+                })
 
         if raw == "/api/b50":
             uid = _uid_from_cookie(self)
@@ -1253,6 +1283,45 @@ def _api_ability(qs, uid=None):
     out["user"] = player.build_profile(raw_player, rows)["user"]
     out["meta"] = _data_meta(uid, raw_player)
     out["national_top_percent"] = _national_top_percent(uid)
+    return out
+
+
+def _api_scores(uid):
+    from maimai_lens import scores
+
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+    rows = _rows()
+    entries = scores.build_scores(raw_player, rows)
+    totals = scores.totals(entries)
+    user = (((raw_player.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {})
+    return {
+        "ok": True,
+        "user_id": str(uid),
+        "user_name": user.get("userName"),
+        "rating": user.get("playerRating"),
+        "highest_rating": user.get("highestRating"),
+        "course_rank": user.get("courseRank"),
+        "score_count": totals["score_count"],
+        "total_pc": totals["total_pc"],
+        "utage_count": totals["utage_count"],
+        "rated_count": totals["rated_count"],
+        "scores": entries,
+        "generated_at": _iso_now(),
+        "meta": _data_meta(uid, raw_player),
+    }
+
+
+def _api_review(uid):
+    from maimai_lens import review
+
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+    out = review.build_review(raw_player, _rows(), uid=uid, data_dir=DATA_DIR)
+    out["generated_at"] = _iso_now()
+    out["meta"] = _data_meta(uid, raw_player)
     return out
 
 

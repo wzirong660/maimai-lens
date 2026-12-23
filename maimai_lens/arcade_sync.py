@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import ability, concurrency, player
+from . import ability, concurrency, history, player
 from .paths import DATA_DIR
 
 CREDENTIAL_FILE = "arcade_credential.json"
@@ -624,6 +624,11 @@ def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
         "pc_unknown": pc_unknown,
     })
     _write_raw(uid, raw, data_dir)
+    try:
+        history.record_snapshot(uid, raw, data_dir)
+    except Exception:
+        # The score update already succeeded; history is best-effort.
+        pass
     return {
         "ok": True,
         "user_id": str(uid),

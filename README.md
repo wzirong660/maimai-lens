@@ -27,6 +27,7 @@
   - 一键生成能力海报 PNG、B50 专属分享图、B50 完整版玩家画像和分链训练树图（浏览器 Canvas 绘制，不依赖外部服务或 CDN；生成后可预览并保存到本机）
 - **Web 版（PWA）**：首页只保留 B50 查分入口（绑定后才显示能力 / 谱面 / 分析导航）、谱面库（搜索含别名）、谱面详情、默认简单练法与高级全部难点链/树图、B50 页与 B50 专属 / 完整版玩家画像 PNG、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页「只看某一个难点」、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
 - **轻量自动更新（先绑定，再单独扫码启用）**：首次绑定只做登录/全量抓取，不自动捕获凭据；绑定后在 B50 页点「启用自动更新」用一张全新的第二张二维码启用（只调 Aime 只读凭据接口 + 账号成绩指纹校验，不标题登录、不等 62 秒）。之后每 30 分钟和「同步成绩」都不再传二维码，只拉取达成率 / DX 分并重算 B50。见下方「自动更新」。
+- **PC 回顾 / 全成绩（2026-12-24 第一批）**：新增「全成绩」`#/scores` 和「回顾」`#/review` 两个导航入口。全成绩页列出当前绑定账号全部成绩，支持曲名/别名、难度、评级、等级/定数区间、FC/FS/AP 状态筛选与 Rating/达成率/等级/PC 排序、40 条分页；谱面详情页显示「我的成绩」。回顾页聚合当前/最高 Rating、B35/B15、段位/Class、总 PC、全成绩数、首次/最近游玩、总 Sync/DX、按难度可折叠的总达成率、最近活动、32 条课程记录、PC/难度/等级/评级/FC-FS-AP 分布、常玩曲、收藏、官方推荐和本地历史快照。数据全部来自当前账号 `raw.json` 与 `history.jsonl`；不展示虚构排名。详见下方「PC 回顾与全成绩」。
 - **浅色毛玻璃界面**：网页使用浅色主题与 `backdrop-filter` 毛玻璃面板；固定背景层有缓慢漂移的雾面渐变色块、两条缓慢呼吸/漂移的低饱和柔光带、82 秒顶部光泽和细颗粒纹理。桌面端有不超过约 9px 的鼠标视差，移动端关闭；只动画 transform/opacity，遵循 `prefers-reduced-motion`（全部静止），不需要外部图片或字体。
 
 ## 安装
@@ -74,11 +75,26 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 - **旧用户**：有会话 Cookie 但无凭据的已绑定用户，同样走 B50「启用自动更新」；不需要完整重扫。
 - **锁与并发**：启用入口使用现有 `_bind_lock` 和同 uid 玩家锁，不改变 62 秒安全登出、绑定槽位或不同 uid 并发；绑定进行中手动启用返回 409。
 - **安全**：二维码不写 raw、凭据、状态文件或日志；后端日志只记 `auto-refresh-enable` 状态。旧 raw 中历史 `auto_refresh_capture` 字段不再暴露到 API/页面。
-- **API 限流**：`/api/chains` 60 次/分钟，`POST /api/b50` 30 次/10 分钟，`POST /api/refresh` 20 次/分钟，`POST /api/auto-refresh/enable` 20 次/10 分钟，其他 API 默认 300 次/分钟（`/api/health` 豁免）；错误邀请码同一 IP 10 次/10 分钟后 429。返回 `code=rate_limited` / `invite_rate_limited` 与 `Retry-After`。可用 `MAIMAI_LENS_RATE_LIMIT=0` 关闭；固定 8 位邀请码应在公开分享前换成 ≥16 位随机码。
+- **API 限流**：`/api/chains` 60 次/分钟，`/api/scores`、`/api/review` 120 次/分钟，`POST /api/b50` 30 次/10 分钟，`POST /api/refresh` 20 次/分钟，`POST /api/auto-refresh/enable` 20 次/10 分钟，其他 API 默认 300 次/分钟（`/api/health` 豁免）；错误邀请码同一 IP 10 次/10 分钟后 429。返回 `code=rate_limited` / `invite_rate_limited` 与 `Retry-After`。可用 `MAIMAI_LENS_RATE_LIMIT=0` 关闭；固定 8 位邀请码应在公开分享前换成 ≥16 位随机码。
 - **扫码并发与安全登出**：`MAIMAI_LENS_BIND_CONCURRENCY` 默认 `12`（0/负数/非整数也回退到 12），当前测试服配置为 `12`；最多同时处理 N 个不同玩家的“绑定/后台安全登出”。POST 在数据抓取、raw 保存、profile 构建后返回，随后后台继续原始 62 秒等待、退出请求和 `isLogin=false` 确认；返回后玩家锁和槽位仍保留到登出确认（或清理失败）后才释放，因此第 N+1 个请求会等待约 60–70 秒。同一玩家在后台登出完成前再次绑定会返回 409，手动 `/api/refresh` 也会立即返回 409。服务日志会区分“data-visible / 返回”“background safe logout confirmed / failed”“slot-released”“auto-refresh-enable”；另有 `GET /api/health` 显示并发配置和未完成的登出 marker 数。
 - **依赖**：`pip install -e '.[arcade]'`；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」，也不会显示启用按钮。
 - **官方没有公开的长期成绩 API**；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；规则变化或 AP 加成仍以完整扫码为准。
 - **真机验证状态**：2026-12-24 03:03 首次“一码捕获”尝试失败（绑定 200/5.4s，捕获 `AimeServerError`，无凭据）；用户选择方案 A。2026-12-24 03:17 第二张新码走 `POST /api/auto-refresh/enable` **真机成功**：uid 11753521，HTTP 200，1.53s；捕获只调 Aime、无标题登录/无 62 秒等待；账号指纹 1613/1613/1613（overlap 1.0、not_lower 1.0）；`arcade_credential.json` 600 已保存，`auto_refresh_enabled=true`。随后不扫码 `POST /api/refresh` 200（0.42s，03:17:41），merge 0/0/1613，Rating 15289，`source=arcade_auto`、`pc_stale=true`，PC/FC/FS 仍标“来自 03:03 完整扫码”。我另在 03:18:36 复核一次无码刷新（200/0.384s）。错误/过期码和不同账号码仍未真机验收；成功路径已通过。
+
+### PC 回顾与全成绩（2026-12-24 第一批）
+
+- **导航与数据源**：顶部导航新增「全成绩」`#/scores` 与「回顾」`#/review`。两个页面只读当前浏览器会话对应的玩家，不提供 `?uid=` 参数；数据来自 `data/players/<uid>/raw.json`（`GetUserDataApi` / `GetUserActivityApi` / `GetUserCourseApi` / `GetUserMusicApi` / `GetUserFavoriteItemApi` / `GetUserRecommendRateMusicApi`）和新增的 `history.jsonl`，不另开重复成绩源。
+- **回顾页总览**：当前/最高 Rating、B35/B15、courseRank 段位、classRank、总 PC（6929）、全成绩 1613、首次/最近游玩、总 Sync 1006、总 DX 2,781,524、总达成率 96.32%（不含宴的 1594 个有 rating 成绩；按难度用 `<details>` 折叠）；不展示排名/百分位。
+- **最近游玩**：`GetUserActivityApi.userActivity.playList` 最多 15 条，过滤 login/活动类非游玩事件（当前账号 15→11 条），按时间倒序；显示时间、曲名、封面、难度、定数、当前最佳达成率/PC，并明确标注“最近 15 条活动，不是每一局成绩；已过滤非游玩事件”。
+- **段位/课程**：32 条记录显示日期、bestAchievement、isLastClear、playCount、lastPlayDate。只将可确认的 `courseId` 末三位 `004..010` 映射为四段..十段（当前 11/32 条）；其余显示「课程记录 #ID」，不猜段位名。
+- **PC 与成绩分布**：总 PC；按难度/按定数整数段（16 段）/评级分布；FC/FC+/AP/AP+ 与 FS/FS+/FDX/FDX+/SYNC 计数；PC 最高常玩曲 Top 10。宴计入 PC/成绩数，但不计入总达成率/rating。
+- **收藏/官方推荐**：7 首收藏与 50 首官方推荐（第二屏轻量展示；推荐默认折叠）。另有 3 个非曲目收藏项只显示数量。
+- **历史快照**：`data/players/<uid>/history.jsonl`（600）在每次完整绑定和每次自动/手动刷新时追加紧凑记录：时间、rating、b35/b15、total_pc、course_rank、score_count、highest_rating、source。当前 11753521 通过两次真实手动刷新生成了 2 条（03:36:13 / 03:36:15，Rating 与 PC 变化均为 0）；**不能回填过去，未编造历史**。页面在 ≥2 条后显示 Rating/PC 变化和记录列表；10667199 尚无快照。
+- **全成绩页**：全部 1613 条（`GetUserMusicApi` 全量）按 40 条分页；支持曲名/别名/曲 ID 子串搜索、难度、评级、等级/定数区间、FC/FS/AP 状态筛选，按 Rating/达成率/等级/PC 排序；提供详情/链路入口。当前账号默认 Rating 排序、Master 864 首、AP 或以上 61 首、别名“乐意效劳”搜索 2 条均已核对。
+- **单曲“我的成绩”**：曲库详情页新增面板，显示达成率、单曲 Rating、DX 分、PC、评级、FC/FS/AP；未打过的谱显示“未游玩”；未绑定显示明确空态。11835-6（Re:MASTER）显示 100.8282% / 297 / PC 4 / FC / FS+。
+- **宴与缺失谱面**：全成绩页把 19 条宴成绩用 features 的「宴」行展示；宴不参与 Rating。当前国服 12025《魔法仕掛けのファンタジア》仍不在 `features.jsonl/regions.json`，标题通过已知曲库补丁显示，谱面详情、定数和单曲 Rating 仍明确缺省（不伪造）；10667199 有 2 条同类记录。
+- **验收数据**：11753521 = 1613 首 / 总 PC 6929 / Rating 15289 / 十段；10667199 = 2277 首 / 总 PC 11008 / Rating 15249 / 十段。两账号的 B50/能力 API 计数与评分未因新功能改变。Chromium CDP 390px 下新页面与旧 B50/能力均无横向溢出、无 JS 异常；公网 443/8443 的 `/api/scores`、`/api/review` 均为 200。
+- **边界**：QR 只给当前最佳成绩、最近 15 条活动、32 条课程记录；没有过去每一局成绩/当时 Rating/B50，历史快照从现在开始；PC / FC / FS 仍来自最近一次完整扫码，自动更新只刷新达成率/DX/B50。课程映射缺失、宴、12025 谱面档案缺失已在页面和报告中标明；第 5 类娱乐/社交功能未开启；牌子进度、高级搜索、完整段位表映射留待下一批。
 
 小范围分享（测试服）时，建议加一个共享邀请码（**至少 16 位随机码**；API 已加滑动窗口限流，但限流不是鉴权），并只通过 HTTPS 隧道对外：
 
@@ -209,7 +225,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 107 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 测试 114 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -232,7 +248,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **107 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **114 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -242,7 +258,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 107 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 114 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 

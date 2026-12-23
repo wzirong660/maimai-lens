@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import concurrency, pending_logout
+from . import concurrency, history, pending_logout
 from .paths import DATA_DIR
 
 USER_ENDPOINTS = [
@@ -452,6 +452,12 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
     except OSError:
         pass
     os.replace(tmp, raw_path)
+    try:
+        # Feature history starts with this release; earlier binds are never
+        # reconstructed.  A snapshot failure must not undo a successful bind.
+        history.record_snapshot(result["user_id"], result, root)
+    except Exception:
+        pass
 
     portraits: list[Path] = []
     portrait = result["api"].get("GetUserPortraitApi") or {}

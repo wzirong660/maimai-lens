@@ -46,7 +46,8 @@
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     analysis: { level: '14' },
-    ability: { floor: '' }
+    ability: { floor: '' },
+    scores: { query: '', difficulty: '', rank: '', combo: '', sync: '', sort: 'rating', levelMin: '', levelMax: '', page: 1 }
   };
 
 
@@ -556,6 +557,8 @@
     var parts = raw.split('/');
     if (parts[0] === 'charts') return { name: 'charts' };
     if (parts[0] === 'b50') return { name: 'b50' };
+    if (parts[0] === 'scores') return { name: 'scores' };
+    if (parts[0] === 'review') return { name: 'review' };
     if (parts[0] === 'analysis') return { name: 'analysis' };
     if (parts[0] === 'ability') return { name: 'ability' };
     if ((parts[0] === 'chart' || parts[0] === 'path') && /^\d+$/.test(parts[1] || '')) {
@@ -826,6 +829,11 @@
         '<div class="actions detail-primary-action">' +
           '<a class="primary-btn wide" href="#/path/' + chart.index + '">这首歌难在哪 / 给我一条练法</a>' +
         '</div>' +
+        '<section class="panel my-score-panel" id="myScorePanel">' +
+          '<div class="review-section-head"><h2>我的成绩</h2>' +
+            '<span class="review-section-meta">当前绑定账号</span></div>' +
+          '<div id="myScoreBody" class="my-score-body"><div class="loading-inline"><span class="spinner"></span>正在读取我的成绩…</div></div>' +
+        '</section>' +
         '<div class="stat-grid">' +
           '<div class="stat"><span class="stat-label">BPM</span>' +
             '<b class="stat-value">' + fmtBpm(chart.bpm_max) + '</b>' +
@@ -881,6 +889,7 @@
     if (breakdownButton) {
       breakdownButton.addEventListener('click', function () { loadBreakdown(chart); });
     }
+    loadMyScore(chart);
   }
 
   // ---------------------------------------------------------------- path
@@ -3158,6 +3167,679 @@
     loadAbility(page);
   }
 
+  // -------------------------------------------------------- review / scores
+
+  var SCORE_RANKS = ['SSS+', 'SSS', 'SS+', 'SS', 'S+', 'S', 'AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'C', 'D'];
+  var SCORE_PAGE_SIZE = 40;
+  var scoresSearchTimer = null;
+  var detailScoreRequestSeq = 0;
+
+  function fmtInt(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? String(Math.round(n)) : '—';
+  }
+
+  function fmtAchievement(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? n.toFixed(4) + '%' : '—';
+  }
+
+  function scoreChart(score) {
+    if (!score) return null;
+    return chartFromApiRef({
+      chart_id: score.chart_id,
+      song_id: score.song_id,
+      difficulty: score.difficulty
+    });
+  }
+
+  function scoreLevelText(score) {
+    if (score && score.level !== null && score.level !== undefined && score.level !== '') {
+      return String(score.level);
+    }
+    if (!score || score.level_num === null || score.level_num === undefined || score.level_num === '') return '—';
+    var n = Number(score.level_num);
+    return Number.isFinite(n) ? n.toFixed(1) : '—';
+  }
+
+  function scoreTitleHtml(score) {
+    var title = esc(score.title || '未收录曲目');
+    var chart = scoreChart(score);
+    return chart ? '<a href="' + chartLink(chart.index) + '">' + title + '</a>' : title;
+  }
+
+  function scoreChartActionsHtml(score, includePath) {
+    var chart = scoreChart(score);
+    if (!chart) return '<span class="score-unlinked">本地谱面库未收录</span>';
+    return '<a class="ghost-btn compact" href="' + chartLink(chart.index) + '">详情</a>' +
+      (includePath ? '<a class="ghost-btn compact" href="#/path/' + chart.index + '">链路</a>' : '');
+  }
+
+  function fmtDateTimeSeconds(value) {
+    if (!value) return '—';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+  }
+
+  function reviewStatCardHtml(label, value, sub) {
+    return '<div class="review-stat-card">' +
+      '<span class="review-stat-label">' + esc(label) + '</span>' +
+      '<b class="review-stat-value">' + esc(value) + '</b>' +
+      '<span class="review-stat-sub">' + esc(sub) + '</span>' +
+    '</div>';
+  }
+
+  function reviewBarListHtml(rows, labelKey, countKey, subFn) {
+    rows = rows || [];
+    var max = 0;
+    rows.forEach(function (row) {
+      var n = Number(row && row[countKey]);
+      if (Number.isFinite(n) && n > max) max = n;
+    });
+    if (max <= 0) max = 1;
+    return '<div class="tag-bars review-bars">' + rows.map(function (row) {
+      var label = String((row && row[labelKey]) || '—');
+      var count = Number(row && row[countKey]);
+      var width = Number.isFinite(count) && count > 0 ? Math.max(2, (count / max) * 100) : 0;
+      var sub = subFn ? subFn(row) : '';
+      return '<div class="review-bar-row">' +
+        '<div class="tag-bar-head"><span>' + esc(label) + '</span>' +
+          '<span class="tag-value">' + esc(fmtInt(count)) + '</span></div>' +
+        '<div class="bar-track"><span style="width:' + width.toFixed(1) + '%"></span></div>' +
+        (sub ? '<div class="review-bar-sub">' + sub + '</div>' : '') +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function reviewDifficultyBarsHtml(data) {
+    return reviewBarListHtml(data.difficulty_distribution || [], 'difficulty', 'count', function (row) {
+      var parts = ['PC ' + fmtInt(row.pc)];
+      if (row.average_achievement !== null && row.average_achievement !== undefined) {
+        parts.push('均 ' + fmtFixed(row.average_achievement, 2) + '%');
+      }
+      if (row.excluded_from_rating) parts.push('不计入总达成率/rating');
+      return esc(parts.join(' · '));
+    });
+  }
+
+  function reviewRateDetailsHtml(data) {
+    var s = data.summary || {};
+    var rate = s.total_achievement_average;
+    var rows = (data.difficulty_distribution || []).filter(function (row) {
+      return row.average_achievement !== null && row.average_achievement !== undefined;
+    });
+    var bars = rows.map(function (row) {
+      var avg = Number(row.average_achievement);
+      var width = Math.max(0, Math.min(100, avg));
+      return '<div class="review-bar-row">' +
+        '<div class="tag-bar-head"><span>' + esc(row.difficulty) + '</span>' +
+          '<span class="tag-value">' + fmtFixed(avg, 2) + '% · ' + esc(fmtInt(row.count)) + ' 首</span></div>' +
+        '<div class="bar-track"><span style="width:' + width.toFixed(1) + '%"></span></div>' +
+      '</div>';
+    }).join('');
+    return '<details class="review-details review-rate-details">' +
+      '<summary><span>总达成率 <b>' + (rate === null || rate === undefined ? '—' : fmtFixed(rate, 2) + '%') + '</b></span>' +
+        '<span>不含宴 · ' + esc(fmtInt(s.rated_count)) + ' 首 · 按难度展开</span></summary>' +
+      '<div class="tag-bars review-bars">' + bars + '</div>' +
+      '<p class="review-note">总达成率取 GetUserDataApi 当前汇总；平均值不含宴。PC / FC / FS 来自最近完整扫码。</p>' +
+    '</details>';
+  }
+
+  function reviewActivityTitleHtml(activity) {
+    var chart = activity.chart_id ? chartFromApiRef({
+      chart_id: activity.chart_id,
+      song_id: activity.song_id,
+      difficulty: activity.difficulty
+    }) : null;
+    var title = esc(activity.title || '未收录曲目');
+    return chart ? '<a href="' + chartLink(chart.index) + '">' + title + '</a>' : title;
+  }
+
+  function reviewActivityListHtml(data) {
+    var activities = data.activities || [];
+    var meta = data.activity_meta || {};
+    var note = meta.note || '最近 15 条活动，不是每一局成绩；已过滤非游玩事件。';
+    if (!activities.length) {
+      return '<p class="review-note">' + esc(note) + '</p><p class="muted">当前没有可显示的游玩活动。</p>';
+    }
+    var rows = activities.map(function (item) {
+      var current = item.current;
+      var currentHtml = current
+        ? '<b>' + fmtAchievement(current.achievement) + '</b>' +
+          '<span>当前最佳 · PC ' + esc(fmtInt(current.play_count)) +
+            (current.rating !== null && current.rating !== undefined ? ' · 单曲 Rating ' + esc(fmtInt(current.rating)) : '') +
+          '</span>'
+        : '<span>当前全成绩中未找到这张谱</span>';
+      return '<div class="review-activity-row">' +
+        '<div class="review-activity-cover">' + coverHtml(item.song_id, item.title, 'cover-sm') + '</div>' +
+        '<div class="review-activity-main">' +
+          '<div class="review-activity-title">' + reviewActivityTitleHtml(item) +
+            ' <span class="badge diff-' + diffClass(item.difficulty) + '">' + esc(item.difficulty) + '</span>' +
+            (item.level_text ? ' <span class="score-level">' + esc(item.level_text) + '</span>' : '') +
+          '</div>' +
+          '<div class="review-activity-meta">' + esc(item.time_text || '时间未知') +
+            (item.is_utage ? ' · 宴不计入 rating' : '') + '</div>' +
+        '</div>' +
+        '<div class="review-activity-score">' + currentHtml + '</div>' +
+      '</div>';
+    }).join('');
+    return '<p class="review-note">' + esc(note) +
+      (meta.filtered_count ? ' 已过滤 ' + esc(meta.filtered_count) + ' 条非游玩活动。' : '') + '</p>' +
+      '<div class="review-activity-list">' + rows + '</div>';
+  }
+
+  function reviewCourseListHtml(data) {
+    var courses = data.courses || [];
+    var meta = data.course_meta || {};
+    if (!courses.length) return '<p class="muted">暂无课程记录。</p>';
+    var rows = courses.map(function (item) {
+      var dates = [];
+      if (item.best_achievement_date) dates.push('最佳 ' + item.best_achievement_date);
+      if (item.last_play_date) dates.push('最近 ' + item.last_play_date);
+      return '<div class="review-course-row">' +
+        '<div class="review-course-main">' +
+          '<div class="review-course-title"><b>' + esc(item.course_name) + '</b>' +
+            (item.mapped ? ' <span class="review-id">#' + esc(item.course_id) + '</span>' : '') + '</div>' +
+          '<div class="review-course-meta">最佳 ' + fmtAchievement(item.best_achievement) +
+            ' · PC ' + esc(fmtInt(item.play_count)) +
+            ' · 最近通过 ' + (item.is_last_clear ? '是' : '否') + '</div>' +
+        '</div>' +
+        '<div class="review-course-date">' + esc(dates.join(' / ') || '日期未知') + '</div>' +
+      '</div>';
+    }).join('');
+    return '<p class="review-note">' + esc(meta.note || '') + '</p>' +
+      '<div class="review-course-list">' + rows + '</div>';
+  }
+
+  function reviewTopPlayedHtml(data) {
+    var rows = data.top_played || [];
+    if (!rows.length) return '<p class="muted">暂无 PC 记录。</p>';
+    return '<div class="review-top-list">' + rows.map(function (item, i) {
+      var chart = scoreChart(item);
+      var title = chart ? '<a href="' + chartLink(chart.index) + '">' + esc(item.title) + '</a>' : esc(item.title);
+      return '<div class="review-top-row">' +
+        '<span class="review-top-rank">' + (i + 1) + '</span>' +
+        '<div class="review-top-main">' +
+          '<div class="review-top-title">' + title +
+            ' <span class="badge diff-' + diffClass(item.difficulty) + '">' + esc(item.difficulty) + '</span>' +
+            (item.level ? ' <span class="score-level">' + esc(item.level) + '</span>' : '') + '</div>' +
+          '<div class="review-top-meta">达成 ' + fmtAchievement(item.achievement) +
+            (item.rating !== null && item.rating !== undefined ? ' · 单曲 Rating ' + esc(fmtInt(item.rating)) : '') + '</div>' +
+        '</div>' +
+        '<b class="review-top-pc">PC ' + esc(fmtInt(item.play_count)) + '</b>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function reviewStatusPillsHtml(data) {
+    function pills(rows) {
+      return (rows || []).filter(function (row) { return Number(row.count) > 0; }).map(function (row) {
+        return '<span class="review-pill"><b>' + esc(row.label) + '</b> ' + esc(fmtInt(row.count)) + '</span>';
+      }).join('');
+    }
+    return '<div class="review-pill-group"><span class="review-pill-label">连击</span>' +
+        (pills(data.combo_distribution) || '<span class="muted">暂无</span>') + '</div>' +
+      '<div class="review-pill-group"><span class="review-pill-label">同步</span>' +
+        (pills(data.sync_distribution) || '<span class="muted">暂无</span>') + '</div>';
+  }
+
+  function reviewDistributionHtml(data) {
+    var s = data.summary || {};
+    var levelBars = reviewBarListHtml(data.level_distribution || [], 'level', 'count', function (row) {
+      return esc('PC ' + fmtInt(row.pc));
+    });
+    return '<section class="panel review-panel">' +
+      '<div class="review-section-head"><h2>PC 与成绩分布</h2>' +
+        '<span class="review-section-meta">总 PC ' + esc(fmtInt(s.total_pc)) + '</span></div>' +
+      '<div class="review-two-col">' +
+        '<div><h3 class="review-subhead">按难度</h3>' + reviewDifficultyBarsHtml(data) + '</div>' +
+        '<div><h3 class="review-subhead">评级分布</h3>' +
+          reviewBarListHtml(data.rank_distribution || [], 'rank', 'count', null) + '</div>' +
+      '</div>' +
+      '<details class="review-details"><summary><span>按等级（定数段）</span><span>展开分布</span></summary>' +
+        levelBars + '<p class="review-note">按定数整数分段；未收录谱面单列。“宴”不计入总达成率。</p></details>' +
+      '<h3 class="review-subhead">PC 最高的常玩曲</h3>' + reviewTopPlayedHtml(data) +
+      '<h3 class="review-subhead">FC / FS / AP</h3>' + reviewStatusPillsHtml(data) +
+    '</section>';
+  }
+
+  function historyDelta(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return (n >= 0 ? '+' : '') + Math.round(n);
+  }
+
+  function reviewHistoryHtml(data) {
+    var count = Number(data.history_count) || 0;
+    var entries = data.history || [];
+    var note = '<p class="review-note">历史快照从现在开始，每次完整绑定或自动/手动刷新追加一条；无法回填过去的 Rating/B50。</p>';
+    if (!count) {
+      return '<section class="panel review-panel"><div class="review-section-head"><h2>历史快照</h2>' +
+        '<span class="review-section-meta">0 条</span></div>' +
+        '<p class="muted">当前还没有历史快照。下一次完整绑定或成绩刷新后开始记录。</p>' + note + '</section>';
+    }
+    var latest = entries[entries.length - 1];
+    var previous = entries.length >= 2 ? entries[entries.length - 2] : null;
+    var delta = '';
+    if (previous) {
+      delta = '<div class="review-history-delta">' +
+        '<span>Rating ' + historyDelta(Number(latest.rating) - Number(previous.rating)) + '</span>' +
+        '<span>PC ' + historyDelta(Number(latest.total_pc) - Number(previous.total_pc)) + '</span>' +
+        '<span>最近 ' + esc(fmtDateTimeSeconds(latest.at)) + '</span></div>';
+    } else {
+      delta = '<p class="review-note">已有 1 条快照；至少 2 条后显示 Rating / PC 变化。</p>';
+    }
+    var rows = entries.slice().reverse().map(function (item) {
+      return '<div class="review-history-row">' +
+        '<span>' + esc(fmtDateTimeSeconds(item.at)) + '</span>' +
+        '<span>Rating ' + esc(fmtInt(item.rating)) + '</span>' +
+        '<span>PC ' + esc(fmtInt(item.total_pc)) + '</span>' +
+        '<span>段位 ' + esc(fmtInt(item.course_rank)) + '</span>' +
+      '</div>';
+    }).join('');
+    return '<section class="panel review-panel"><div class="review-section-head"><h2>历史快照</h2>' +
+      '<span class="review-section-meta">' + esc(fmtInt(count)) + ' 条</span></div>' + delta +
+      '<div class="review-history-list">' + rows + '</div>' + note + '</section>';
+  }
+
+  function reviewFavoriteCardsHtml(data) {
+    var favorites = data.favorites || [];
+    if (!favorites.length) return '<p class="muted">暂无收藏曲目。</p>';
+    return '<div class="review-favorite-grid">' + favorites.map(function (item) {
+      var chart = chartFromApiRef({ chart_id: item.chart_id, song_id: item.song_id });
+      var content = coverHtml(item.song_id, item.title, 'cover-sm') +
+        '<span class="review-favorite-title">' + esc(item.title) + '</span>';
+      return chart ? '<a class="review-favorite-card" href="' + chartLink(chart.index) + '">' + content + '</a>'
+        : '<div class="review-favorite-card">' + content + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function reviewRecommendationsHtml(data) {
+    var recs = data.recommendations || [];
+    if (!recs.length) return '<p class="muted">暂无官方推荐。</p>';
+    var rows = recs.map(function (item) {
+      var chart = chartFromApiRef({ chart_id: item.chart_id, song_id: item.music_id, difficulty: item.difficulty });
+      var title = chart ? '<a href="' + chartLink(chart.index) + '">' + esc(item.title) + '</a>' : esc(item.title);
+      return '<div class="review-rec-row">' +
+        '<span class="review-rec-title">' + title + '</span>' +
+        '<span class="badge diff-' + diffClass(item.difficulty) + '">' + esc(item.difficulty) + '</span>' +
+        (item.level_text ? '<span class="score-level">' + esc(item.level_text) + '</span>' : '') +
+        (item.average_achievement !== null && item.average_achievement !== undefined
+          ? '<span class="review-rec-avg">均 ' + fmtAchievement(item.average_achievement) + '</span>' : '') +
+      '</div>';
+    }).join('');
+    return '<details class="review-details"><summary><span>官方推荐 ' + esc(fmtInt(recs.length)) + ' 首</span>' +
+      '<span>展开查看</span></summary><div class="review-rec-list">' + rows + '</div></details>';
+  }
+
+  function reviewFavoritesHtml(data) {
+    var favoriteMeta = data.favorite_meta || {};
+    var recMeta = data.recommendation_meta || {};
+    return '<section class="panel review-panel"><div class="review-section-head"><h2>收藏 / 官方推荐</h2>' +
+      '<span class="review-section-meta">轻量展示</span></div>' +
+      '<h3 class="review-subhead">收藏 · ' + esc(fmtInt(favoriteMeta.song_count || 0)) + ' 首</h3>' +
+      reviewFavoriteCardsHtml(data) +
+      (favoriteMeta.item_count ? '<p class="review-note">另有 ' + esc(fmtInt(favoriteMeta.item_count)) + ' 个非曲目收藏项，本页未展开。</p>' : '') +
+      reviewRecommendationsHtml(data) + '</section>';
+  }
+
+  function reviewBoundariesHtml(data) {
+    var items = data.boundaries || [];
+    if (!items.length) return '';
+    return '<section class="panel review-boundaries"><h2>数据边界</h2><ul>' +
+      items.map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') +
+    '</ul></section>';
+  }
+
+  function reviewMetaText(meta) {
+    if (!meta) return '';
+    var parts = [];
+    if (meta.pc_stale) {
+      if (meta.full_scan_at) parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 完整扫码');
+      if (meta.last_updated_at) parts.push('自动更新 ' + fmtDateTime(meta.last_updated_at));
+    } else if (meta.last_updated_at) {
+      parts.push('完整同步于 ' + fmtDateTime(meta.last_updated_at));
+    }
+    if (meta.auto_refresh_available === false) parts.push('自动更新组件未安装');
+    else if (meta.auto_refresh_last_error) parts.push('自动更新失效，请重新启用');
+    else if (meta.auto_refresh_enabled === true) parts.push('自动更新已启用');
+    else if (meta.auto_refresh_enabled === false) parts.push('自动更新暂未启用');
+    return parts.join(' · ');
+  }
+
+  function reviewHtml(data) {
+    var s = data.summary || {};
+    var metaText = reviewMetaText(data.meta);
+    var dateLine = '首次游玩 ' + esc(s.first_play_date || '—') + ' · 最近游玩 ' + esc(s.last_play_date || '—') +
+      (s.last_region_name ? ' · ' + esc(s.last_region_name) : '');
+    return '<header class="review-head">' +
+        '<p class="eyebrow">PC REVIEW</p>' +
+        '<div class="review-head-row"><div>' +
+          '<h1>回顾</h1>' +
+          '<p class="review-sub">当前绑定账号' + (data.user_name ? ' · ' + esc(data.user_name) : '') +
+            ' · ' + esc(s.course_rank_name || '—') + '</p>' +
+          (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
+        '</div><a class="ghost-btn compact" href="#/scores">全成绩 →</a></div>' +
+      '</header>' +
+      '<div class="review-summary-grid">' +
+        reviewStatCardHtml('Rating', fmtRating(s.rating),
+          '最高 ' + fmtRating(s.highest_rating) + ' · B35 ' + fmtRating(s.b35) + ' + B15 ' + fmtRating(s.b15)) +
+        reviewStatCardHtml('段位 / Class', (s.course_rank_name || '—') + ' / ' + (s.class_rank_name || '—'),
+          'courseRank ' + fmtInt(s.course_rank) + ' · classRank ' + fmtInt(s.class_rank)) +
+        reviewStatCardHtml('总 PC', fmtInt(s.total_pc),
+          '全成绩 ' + fmtInt(s.score_count) + ' 首 · 宴 ' + fmtInt(s.utage_count) + ' 首') +
+        reviewStatCardHtml('总 Sync / 总 DX', fmtInt(s.total_sync) + ' / ' + fmtInt(s.total_dx),
+          '总 Sync · 总 DX 分') +
+      '</div>' +
+      '<p class="review-date-line">' + dateLine + '</p>' +
+      reviewRateDetailsHtml(data) +
+      '<section class="panel review-panel">' +
+        '<div class="review-section-head"><h2>最近游玩</h2>' +
+          '<span class="review-section-meta">' + esc(fmtInt(data.activity_meta && data.activity_meta.source_count)) + ' 条活动源</span></div>' +
+        reviewActivityListHtml(data) +
+      '</section>' +
+      '<section class="panel review-panel">' +
+        '<div class="review-section-head"><h2>段位 / 课程回顾</h2>' +
+          '<span class="review-section-meta">' + esc(fmtInt(data.course_meta && data.course_meta.count)) + ' 条课程记录</span></div>' +
+        reviewCourseListHtml(data) +
+      '</section>' +
+      reviewDistributionHtml(data) +
+      reviewHistoryHtml(data) +
+      reviewFavoritesHtml(data) +
+      reviewBoundariesHtml(data);
+  }
+
+  function reviewErrorHtml(message) {
+    return '<header class="review-head"><p class="eyebrow">PC REVIEW</p><h1>回顾</h1></header>' +
+      '<div class="b50-state-card"><h2>回顾暂不可用</h2><p class="b50-notice">' + esc(message) + '</p>' +
+      '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+  }
+
+  function renderReview() {
+    setTitle('回顾');
+    appEl.innerHTML = '<section class="review-page" id="reviewPage"><div class="b50-state-card">' +
+      '<div class="loading-inline"><span class="spinner"></span>正在整理回顾…</div></div></section>';
+    var page = document.getElementById('reviewPage');
+    fetchJsonApi('/api/review').then(function (result) {
+      if (!pageAlive(page)) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true) {
+        page.innerHTML = reviewHtml(data);
+        return;
+      }
+      page.innerHTML = reviewErrorHtml((data && data.error) || '回顾数据读取失败，请稍后重试');
+    }).catch(function () {
+      if (pageAlive(page)) page.innerHTML = reviewErrorHtml('回顾数据读取失败，请稍后重试');
+    });
+  }
+
+  function filteredScoreRows(rows, filters) {
+    var q = String(filters.query || '').trim().toLowerCase();
+    var minRaw = String(filters.levelMin === null || filters.levelMin === undefined ? '' : filters.levelMin).trim();
+    var maxRaw = String(filters.levelMax === null || filters.levelMax === undefined ? '' : filters.levelMax).trim();
+    var minLevel = minRaw === '' ? null : Number(minRaw);
+    var maxLevel = maxRaw === '' ? null : Number(maxRaw);
+    if (minLevel !== null && !Number.isFinite(minLevel)) minLevel = null;
+    if (maxLevel !== null && !Number.isFinite(maxLevel)) maxLevel = null;
+    var out = (rows || []).filter(function (row) {
+      if (filters.difficulty && row.difficulty !== filters.difficulty) return false;
+      if (filters.rank && row.rate !== filters.rank) return false;
+      if (filters.combo === 'fc' && !(Number(row.combo_status) >= 1)) return false;
+      if (filters.combo === 'ap' && !(Number(row.combo_status) >= 3)) return false;
+      if (filters.sync === 'fs' && !(Number(row.sync_status) >= 1)) return false;
+      if (filters.sync === 'fdx' && !(Number(row.sync_status) >= 3)) return false;
+      if (filters.sync === 'sync' && Number(row.sync_status) !== 5) return false;
+      if (minLevel !== null || maxLevel !== null) {
+        var lv = Number(row.level_num);
+        if (row.level_num === null || row.level_num === undefined || !Number.isFinite(lv)) return false;
+        if (minLevel !== null && lv < minLevel) return false;
+        if (maxLevel !== null && lv > maxLevel) return false;
+      }
+      if (q) {
+        var als = aliases[String(row.song_id)] || [];
+        var hay = [row.title, row.song_id, row.chart_id, als.join(' ')].join('\n').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    return out.sort(function (a, b) {
+      if (filters.sort === 'achievement') return Number(b.achievement || 0) - Number(a.achievement || 0);
+      if (filters.sort === 'level') {
+        var al = a.level_num === null || a.level_num === undefined ? -1 : Number(a.level_num);
+        var bl = b.level_num === null || b.level_num === undefined ? -1 : Number(b.level_num);
+        return bl - al || Number(b.achievement || 0) - Number(a.achievement || 0);
+      }
+      if (filters.sort === 'pc') return Number(b.play_count || 0) - Number(a.play_count || 0);
+      var ar = a.rating === null || a.rating === undefined ? -1 : Number(a.rating);
+      var br = b.rating === null || b.rating === undefined ? -1 : Number(b.rating);
+      return br - ar || Number(b.achievement || 0) - Number(a.achievement || 0);
+    });
+  }
+
+  function scoreCardHtml(score) {
+    var rating = score.rating === null || score.rating === undefined ? '不参与' : fmtInt(score.rating);
+    return '<article class="score-card">' +
+      '<div class="score-card-main">' +
+        '<div class="score-card-cover">' + coverHtml(score.song_id, score.title, 'cover-sm') + '</div>' +
+        '<div class="score-card-title-wrap">' +
+          '<div class="score-card-title">' + scoreTitleHtml(score) +
+            ' <span class="badge diff-' + diffClass(score.difficulty) + '">' + esc(score.difficulty) + '</span>' +
+            ' <span class="score-level">' + esc(scoreLevelText(score)) + '</span></div>' +
+          '<div class="score-card-meta">' +
+            '评级 ' + esc(score.rate || '—') +
+            ' · 定数 ' + esc(scoreLevelText(score)) +
+            ' · ' + (score.is_utage ? '宴不参与 Rating' : (score.featured ? '本地谱面库' : '本地谱面库未收录')) +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="score-card-stats">' +
+        '<div><span>达成率</span><b>' + fmtAchievement(score.achievement) + '</b></div>' +
+        '<div><span>单曲 Rating</span><b>' + esc(rating) + '</b></div>' +
+        '<div><span>DX 分</span><b>' + esc(dashValue(score.dx_score)) + '</b></div>' +
+        '<div><span>PC</span><b>' + esc(fmtInt(score.play_count)) + '</b></div>' +
+        '<div><span>连击</span><b>' + esc(score.fc || '—') + '</b></div>' +
+        '<div><span>同步</span><b>' + esc(score.fs || '—') + '</b></div>' +
+      '</div>' +
+      '<div class="score-card-actions">' + scoreChartActionsHtml(score, true) + '</div>' +
+    '</article>';
+  }
+
+  function scorePagerHtml(total, page) {
+    var pages = Math.max(1, Math.ceil(total / SCORE_PAGE_SIZE));
+    return '<div class="scores-pager">' +
+      '<button type="button" class="pager-btn" id="scoresPrev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<span class="pager-status">第 ' + page + ' / ' + pages + ' 页 · 共 ' + fmtInt(total) + ' 首</span>' +
+      '<button type="button" class="pager-btn" id="scoresNext"' + (page >= pages ? ' disabled' : '') + '>下一页</button>' +
+    '</div>';
+  }
+
+  function renderScoresResults(page, rows) {
+    var results = page.querySelector('#scoresResults');
+    var pager = page.querySelector('#scoresPagerStatus');
+    if (!results || !pager) return;
+    var filtered = filteredScoreRows(rows, state.scores);
+    var pages = Math.max(1, Math.ceil(filtered.length / SCORE_PAGE_SIZE));
+    if (state.scores.page > pages) state.scores.page = pages;
+    if (state.scores.page < 1) state.scores.page = 1;
+    var start = (state.scores.page - 1) * SCORE_PAGE_SIZE;
+    var slice = filtered.slice(start, start + SCORE_PAGE_SIZE);
+    results.innerHTML = slice.length
+      ? '<div class="score-card-list">' + slice.map(scoreCardHtml).join('') + '</div>'
+      : '<div class="empty-state"><div class="empty-icon">∅</div><p>没有符合当前条件的成绩。</p></div>';
+    pager.innerHTML = scorePagerHtml(filtered.length, state.scores.page);
+    var prev = page.querySelector('#scoresPrev');
+    var next = page.querySelector('#scoresNext');
+    if (prev) prev.addEventListener('click', function () {
+      if (state.scores.page > 1) { state.scores.page -= 1; renderScoresResults(page, rows); }
+    });
+    if (next) next.addEventListener('click', function () {
+      var totalPages = Math.max(1, Math.ceil(filtered.length / SCORE_PAGE_SIZE));
+      if (state.scores.page < totalPages) { state.scores.page += 1; renderScoresResults(page, rows); }
+    });
+  }
+
+  function scoresPageHtml(data) {
+    var s = state.scores;
+    var rankOptions = '<option value="">全部评级</option>' + SCORE_RANKS.map(function (rank) {
+      return '<option value="' + esc(rank) + '"' + (s.rank === rank ? ' selected' : '') + '>' + esc(rank) + '</option>';
+    }).join('');
+    var diffOptions = '<option value="">全部难度</option>' + DIFF_NAMES.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (s.difficulty === name ? ' selected' : '') + '>' + esc(name) + '</option>';
+    }).join('');
+    var sortOptions = [
+      ['rating', 'Rating 高 → 低'], ['achievement', '达成率高 → 低'],
+      ['level', '等级高 → 低'], ['pc', 'PC 高 → 低']
+    ].map(function (item) {
+      return '<option value="' + item[0] + '"' + (s.sort === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
+    }).join('');
+    return '<header class="scores-head"><p class="eyebrow">ALL SCORES</p>' +
+        '<div class="scores-head-row"><div><h1>全成绩</h1>' +
+        '<p class="scores-sub">当前绑定账号 · ' + esc(fmtInt(data.score_count)) + ' 首 · 总 PC ' +
+          esc(fmtInt(data.total_pc)) + ' · Rating ' + fmtRating(data.rating) + '</p>' +
+        '<p class="data-meta">来自当前 raw 成绩；未打过的谱不在本页。宴不参与单曲 Rating。</p></div>' +
+        '<a class="ghost-btn compact" href="#/review">回顾 →</a></div></header>' +
+      '<section class="panel scores-filters">' +
+        '<div class="scores-filter-grid">' +
+          '<label class="field score-search"><span class="field-label">搜索曲名 / 别名 / 曲 ID</span>' +
+            '<input id="scoreQuery" type="search" autocomplete="off" placeholder="例如：Love You、11835" value="' + esc(s.query) + '"></label>' +
+          '<label class="field"><span class="field-label">难度</span><select id="scoreDifficulty">' + diffOptions + '</select></label>' +
+          '<label class="field"><span class="field-label">评级</span><select id="scoreRank">' + rankOptions + '</select></label>' +
+        '</div>' +
+        '<div class="scores-filter-grid scores-filter-grid-2">' +
+          '<label class="field"><span class="field-label">等级/定数 ≥</span><input id="scoreLevelMin" type="number" step="0.1" inputmode="decimal" placeholder="例如 13.0" value="' + esc(s.levelMin) + '"></label>' +
+          '<label class="field"><span class="field-label">等级/定数 ≤</span><input id="scoreLevelMax" type="number" step="0.1" inputmode="decimal" placeholder="例如 14.5" value="' + esc(s.levelMax) + '"></label>' +
+          '<label class="field"><span class="field-label">连击状态</span><select id="scoreCombo">' +
+            '<option value=""' + (s.combo === '' ? ' selected' : '') + '>全部</option>' +
+            '<option value="fc"' + (s.combo === 'fc' ? ' selected' : '') + '>FC 或以上</option>' +
+            '<option value="ap"' + (s.combo === 'ap' ? ' selected' : '') + '>AP 或以上</option>' +
+          '</select></label>' +
+          '<label class="field"><span class="field-label">同步状态</span><select id="scoreSync">' +
+            '<option value=""' + (s.sync === '' ? ' selected' : '') + '>全部</option>' +
+            '<option value="fs"' + (s.sync === 'fs' ? ' selected' : '') + '>FS 或以上</option>' +
+            '<option value="fdx"' + (s.sync === 'fdx' ? ' selected' : '') + '>FDX 或以上</option>' +
+            '<option value="sync"' + (s.sync === 'sync' ? ' selected' : '') + '>SYNC</option>' +
+          '</select></label>' +
+          '<label class="field"><span class="field-label">排序</span><select id="scoreSort">' + sortOptions + '</select></label>' +
+        '</div>' +
+        '<div class="scores-filter-foot"><span class="muted">本页只读当前绑定账号；筛选在浏览器本地完成。</span>' +
+          '<button type="button" class="ghost-btn compact" id="scoreReset">清空筛选</button></div>' +
+      '</section>' +
+      '<section class="scores-results-wrap" id="scoresResults"></section>' +
+      '<div id="scoresPagerStatus"></div>';
+  }
+
+  function renderScores() {
+    setTitle('全成绩');
+    appEl.innerHTML = '<section class="scores-page" id="scoresPage"><div class="b50-state-card">' +
+      '<div class="loading-inline"><span class="spinner"></span>正在读取全成绩…</div></div></section>';
+    var page = document.getElementById('scoresPage');
+    fetchJsonApi('/api/scores').then(function (result) {
+      if (!pageAlive(page)) return;
+      var data = result.data;
+      if (!result.response.ok || !data || data.ok !== true) {
+        page.innerHTML = '<header class="scores-head"><p class="eyebrow">ALL SCORES</p><h1>全成绩</h1></header>' +
+          '<div class="b50-state-card"><h2>全成绩暂不可用</h2><p class="b50-notice">' +
+          esc((data && data.error) || '全成绩读取失败，请稍后重试') + '</p>' +
+          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+        return;
+      }
+      if (!data.scores || !data.scores.length) {
+        page.innerHTML = scoresPageHtml(data) + '';
+        page.querySelector('#scoresResults').innerHTML = '<div class="empty-state"><div class="empty-icon">∅</div><p>当前账号暂无成绩。</p></div>';
+        return;
+      }
+      page.innerHTML = scoresPageHtml(data);
+      var rows = data.scores;
+      renderScoresResults(page, rows);
+      function rerender() { state.scores.page = 1; renderScoresResults(page, rows); }
+      var query = page.querySelector('#scoreQuery');
+      if (query) query.addEventListener('input', function () {
+        clearTimeout(scoresSearchTimer);
+        scoresSearchTimer = setTimeout(function () {
+          if (!pageAlive(page)) return;
+          state.scores.query = query.value;
+          rerender();
+        }, 140);
+      });
+      ['scoreDifficulty', 'scoreRank', 'scoreCombo', 'scoreSync', 'scoreSort'].forEach(function (id) {
+        var el = page.querySelector('#' + id);
+        if (!el) return;
+        el.addEventListener('change', function () {
+          if (id === 'scoreDifficulty') state.scores.difficulty = el.value;
+          else if (id === 'scoreRank') state.scores.rank = el.value;
+          else if (id === 'scoreCombo') state.scores.combo = el.value;
+          else if (id === 'scoreSync') state.scores.sync = el.value;
+          else if (id === 'scoreSort') state.scores.sort = el.value;
+          rerender();
+        });
+      });
+      ['scoreLevelMin', 'scoreLevelMax'].forEach(function (id) {
+        var el = page.querySelector('#' + id);
+        if (!el) return;
+        el.addEventListener('input', function () {
+          clearTimeout(scoresSearchTimer);
+          scoresSearchTimer = setTimeout(function () {
+            if (!pageAlive(page)) return;
+            if (id === 'scoreLevelMin') state.scores.levelMin = el.value;
+            else state.scores.levelMax = el.value;
+            rerender();
+          }, 140);
+        });
+      });
+      var reset = page.querySelector('#scoreReset');
+      if (reset) reset.addEventListener('click', function () {
+        state.scores = { query: '', difficulty: '', rank: '', combo: '', sync: '', sort: 'rating', levelMin: '', levelMax: '', page: 1 };
+        renderScores();
+      });
+    }).catch(function () {
+      if (pageAlive(page)) {
+        page.innerHTML = '<header class="scores-head"><p class="eyebrow">ALL SCORES</p><h1>全成绩</h1></header>' +
+          '<div class="b50-state-card"><h2>全成绩暂不可用</h2><p class="b50-notice">全成绩读取失败，请稍后重试。</p>' +
+          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+      }
+    });
+  }
+
+  function loadMyScore(chart) {
+    var body = document.getElementById('myScoreBody');
+    if (!body) return;
+    var seq = ++detailScoreRequestSeq;
+    fetchJsonApi('/api/scores').then(function (result) {
+      if (seq !== detailScoreRequestSeq || !pageAlive(body)) return;
+      var data = result.data;
+      if (!result.response.ok || !data || data.ok !== true) {
+        body.innerHTML = '<p class="b50-notice">' + esc((data && data.error) || '尚未绑定当前账号；绑定后即可查看我的成绩。') + '</p>';
+        return;
+      }
+      var score = null;
+      for (var i = 0; i < (data.scores || []).length; i++) {
+        if (String(data.scores[i].chart_id) === String(chart.chart_id)) { score = data.scores[i]; break; }
+      }
+      if (!score) {
+        body.innerHTML = '<p class="my-score-empty">未游玩</p><p class="review-note">当前绑定账号没有这张谱面的成绩。</p>';
+        return;
+      }
+      var rating = score.rating === null || score.rating === undefined ? '不参与' : fmtInt(score.rating);
+      body.innerHTML = '<div class="my-score-grid">' +
+        '<div><span>达成率</span><b>' + fmtAchievement(score.achievement) + '</b></div>' +
+        '<div><span>单曲 Rating</span><b>' + esc(rating) + '</b></div>' +
+        '<div><span>DX 分</span><b>' + esc(dashValue(score.dx_score)) + '</b></div>' +
+        '<div><span>PC</span><b>' + esc(fmtInt(score.play_count)) + '</b></div>' +
+        '<div><span>评级</span><b>' + esc(score.rate || '—') + '</b></div>' +
+        '<div><span>FC / FS / AP</span><b>' + esc((score.fc || '—') + ' / ' + (score.fs || '—')) + '</b></div>' +
+      '</div>' +
+      '<p class="review-note">与当前绑定账号的全成绩数据一致。' +
+        (score.is_utage ? ' 宴不参与 Rating。' : '') + '</p>';
+    }).catch(function () {
+      if (seq === detailScoreRequestSeq && pageAlive(body)) {
+        body.innerHTML = '<p class="b50-notice">我的成绩读取失败，请稍后重试。</p>';
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- B50
 
   function pageAlive(page) {
@@ -3924,9 +4606,11 @@
   function updateNav(route) {
     var items = document.querySelectorAll('.topnav a[data-nav]');
     var activeName = route.name === 'b50' ? 'b50' :
-      (route.name === 'ability' ? 'ability' :
-        (route.name === 'analysis' ? 'analysis' :
-          ((route.name === 'charts' || route.name === 'chart' || route.name === 'path') ? 'charts' : '')));
+      (route.name === 'scores' ? 'scores' :
+        (route.name === 'review' ? 'review' :
+          (route.name === 'ability' ? 'ability' :
+            (route.name === 'analysis' ? 'analysis' :
+              ((route.name === 'charts' || route.name === 'chart' || route.name === 'path') ? 'charts' : '')))));
     for (var i = 0; i < items.length; i++) {
       var active = items[i].getAttribute('data-nav') === activeName;
       items[i].classList.toggle('active', active);
@@ -3952,6 +4636,10 @@
       renderCharts();
     } else if (next.name === 'b50') {
       renderB50();
+    } else if (next.name === 'scores') {
+      renderScores();
+    } else if (next.name === 'review') {
+      renderReview();
     } else if (next.name === 'analysis') {
       renderAnalysis();
     } else if (next.name === 'ability') {

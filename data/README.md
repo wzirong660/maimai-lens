@@ -12,6 +12,7 @@
 | `chart_stats.json` | 可选：水鱼 `chart_stats`（`{"charts": {...}}`） |
 | `players/<uid>/arcade_credential.json` | 自动更新用的长期只读加密 userId（只有在 B50 页用第二张新码「启用自动更新」并完成成绩指纹校验后保存；chmod 600；不要提交） |
 | `players/<uid>/auto_refresh_state.json` | 最近一次自动更新失败状态；成功后删除；不修改 raw；不要提交 |
+| `players/<uid>/history.jsonl` | 回顾页历史快照（追加式；完整绑定/自动或手动刷新各写一条；600；从 2026-12-24 上线后开始；不回填过去） |
 | `backups/` | 手动备份归档（600，未加密）；由 `scripts/backup_data.py` 生成；不要提交/外传 |
 | `national_ranks.json` | 可选：B50/能力页与完整画像显示的手工维护“全国前 X%”；格式例如 `{"11753521":{"top_percent":15.2}}`，不是官方实时排名源 |
 | `segments.jsonl.gz` | 分段多链索引（每张谱 8 段的 fine-tag 向量）；由 `scripts/build_segments.py` 从谱面文件生成，不含玩家数据 |

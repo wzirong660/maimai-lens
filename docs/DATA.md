@@ -15,6 +15,7 @@
 | 二维码字符串、登录 token、cookie | ❌ | 只在内存里用；抓取脚本不保存 token |
 | 长期自动更新凭据（加密 userId） | ❌ | `data/players/<uid>/arcade_credential.json`；chmod 600；只能在 B50 页用第二张新码「启用自动更新」并完成成绩指纹校验后保存；之后读取简化成绩无需二维码 |
 | 自动更新失败状态 | ❌ | `data/players/<uid>/auto_refresh_state.json`；chmod 600；只记录最近一次失败，不修改旧成绩；刷新成功后删除 |
+| 回顾历史快照 | ❌ | `data/players/<uid>/history.jsonl`；chmod 600；完整绑定/自动或手动刷新追加；只从 2026-12-24 上线后开始，不能回填过去 |
 | 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
 | `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
 | 账号密码、PAT、SSH key | ❌ | 从不写入仓库 |
@@ -33,6 +34,7 @@ data/                     # 全部被 .gitignore 忽略
     raw.json              # 二维码全量抓取（原始响应；勿分享）
     arcade_credential.json # 长期只读加密 userId（自动更新用；勿分享）
     auto_refresh_state.json # 最近一次自动更新失败状态；成功后删除
+    history.jsonl         # 回顾历史快照（追加式；600；上线后开始）
     portrait.jpg          # 官方玩家头像
     profile.json          # 归一化后的玩家档案（后续生成）
     snapshots/            # 每周成绩快照（后续生成）
@@ -45,6 +47,13 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 ```
 
 `MAIMAI_LENS_DATA`、`MAIMAI_LENS_CHARTS` 可以指向仓库外的目录；网页版 `build.py` 生成的 `web/data` 和 `web/covers` 也被忽略。
+
+## 回顾与全成绩
+
+- `/api/scores` 和 `/api/review` 只读当前会话玩家；不接受 `uid` 查询参数。数据由当前 `raw.json` 在本地匹配 `features.jsonl` 生成，不另存一份成绩；`12025` 只在显示层补已知标题，谱面档案仍缺失，不伪造定数/单曲 Rating。
+- 回顾历史 `/api/review` 读取 `players/<uid>/history.jsonl`；每次完整绑定（`save_raw`）和每次自动/手动刷新成功后追加紧凑快照（时间、rating、b35/b15、总 PC、courseRank、scoreCount、highestRating、source）。失败刷新不写；enable 第二张码不写（不改变成绩）。**这个文件从本功能上线后开始，不补过去**。
+- 最近活动只来自 `GetUserActivityApi.userActivity.playList`（最多 15 条），过滤 login/活动类非游玩事件；展示的是活动，不是每一局成绩。课程记录只来自 `GetUserCourseApi.userCourseList`；当前只映射可确认的 `004..010` 标准段位，其它保留 #ID。
+- PC / FC / FS / 活动封面等来自最近完整扫码；自动更新只刷新达成率/DX/B50，因此回顾页 PC/FC/FS 可能陈旧，页面已标注。回顾不展示排名/百分位；总达成率取 `GetUserDataApi` 汇总（不含宴）。（实现见 `maimai_lens/review.py`、`scores.py`、`history.py`。）
 
 ## 分段索引
 
