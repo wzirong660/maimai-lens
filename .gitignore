@@ -16,6 +16,8 @@ __pycache__/
 .DS_Store
 !data/README.md
 !data/.gitkeep
+!data/arcades/
+!data/arcades/**
 
 # personal / runtime data added later
 .env

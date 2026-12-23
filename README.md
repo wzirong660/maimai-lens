@@ -25,7 +25,7 @@
   - 吃分推荐（只看下一档，按 rating 增量排序）
   - 紫谱推荐 + 练习顺序（以吃分推荐中的 Master 谱为目标，从练习起点向上生成贪心链；旧算法不变）
   - 一键生成能力海报 PNG、B50 专属分享图、B50 完整版玩家画像和分链训练树图（浏览器 Canvas 绘制，不依赖外部服务或 CDN；生成后可预览并保存到本机）
-- **Web 版（PWA）**：首页只保留 B50 查分入口（绑定后才显示能力 / 谱面 / 分析导航）、谱面库（搜索含别名）、谱面详情、默认简单练法与高级全部难点链/树图、B50 页与 B50 专属 / 完整版玩家画像 PNG、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页「只看某一个难点」、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
+- **Web 版（PWA）**：首页只保留 B50 查分入口；绑定后才显示能力 / 谱面 / 分析导航，未绑定时仍保留次级“机厅”入口。谱面库（搜索含别名）、谱面详情、默认简单练法与高级全部难点链/树图、B50 页与 B50 专属 / 完整版玩家画像 PNG、分析页（四象限 / 弱项 / 真卡点）、能力页、详情页「只看某一个难点」、曲绘。`web/` 下是完整的纯静态应用，分析类功能由本地 API 提供。
 - **轻量自动更新（先绑定，再单独扫码启用）**：首次绑定只做登录/全量抓取，不自动捕获凭据；绑定后在 B50 页点「启用自动更新」用一张全新的第二张二维码启用（只调 Aime 只读凭据接口 + 账号成绩指纹校验，不标题登录、不等 62 秒）。之后每 30 分钟和「同步成绩」都不再传二维码，只拉取达成率 / DX 分并重算 B50。见下方「自动更新」。
 - **PC 回顾 / 全成绩（2026-12-24 第一批）**：新增「全成绩」`#/scores` 和「回顾」`#/review` 两个导航入口。全成绩页列出当前绑定账号全部成绩，支持曲名/别名、难度、评级、等级/定数区间、FC/FS/AP 状态筛选与 Rating/达成率/等级/PC 排序、40 条分页；谱面详情页显示「我的成绩」。回顾页聚合当前/最高 Rating、B35/B15、段位/Class、总 PC、全成绩数、首次/最近游玩、总 Sync/DX、按难度可折叠的总达成率、最近活动、32 条课程记录、PC/难度/等级/评级/FC-FS-AP 分布、常玩曲、收藏、官方推荐和本地历史快照。数据全部来自当前账号 `raw.json` 与 `history.jsonl`；不展示虚构排名。详见下方「PC 回顾与全成绩」。
 - **浅色毛玻璃界面**：网页使用浅色主题与 `backdrop-filter` 毛玻璃面板；固定背景层有缓慢漂移的雾面渐变色块、两条缓慢呼吸/漂移的低饱和柔光带、82 秒顶部光泽和细颗粒纹理。桌面端有不超过约 9px 的鼠标视差，移动端关闭；只动画 transform/opacity，遵循 `prefers-reduced-motion`（全部静止），不需要外部图片或字体。
@@ -75,7 +75,7 @@ MAIMAI_LENS_DATA="$PWD/data" .venv311/bin/python web/api_server.py 8765
 - **旧用户**：有会话 Cookie 但无凭据的已绑定用户，同样走 B50「启用自动更新」；不需要完整重扫。
 - **锁与并发**：启用入口使用现有 `_bind_lock` 和同 uid 玩家锁，不改变 62 秒安全登出、绑定槽位或不同 uid 并发；绑定进行中手动启用返回 409。
 - **安全**：二维码不写 raw、凭据、状态文件或日志；后端日志只记 `auto-refresh-enable` 状态。旧 raw 中历史 `auto_refresh_capture` 字段不再暴露到 API/页面。
-- **API 限流**：`/api/chains` 60 次/分钟，`/api/scores`、`/api/review` 120 次/分钟，`POST /api/b50` 30 次/10 分钟，`POST /api/refresh` 20 次/分钟，`POST /api/auto-refresh/enable` 20 次/10 分钟，其他 API 默认 300 次/分钟（`/api/health` 豁免）；错误邀请码同一 IP 10 次/10 分钟后 429。返回 `code=rate_limited` / `invite_rate_limited` 与 `Retry-After`。可用 `MAIMAI_LENS_RATE_LIMIT=0` 关闭；固定 8 位邀请码应在公开分享前换成 ≥16 位随机码。
+- **API 限流**：`/api/chains` 60 次/分钟，`/api/scores`、`/api/review` 120 次/分钟，`/api/arcades`/`/api/arcades/map` 240 次/分钟，`/api/arcades/meta` 120 次/分钟，`/api/arcades/status` 60 次/分钟，`POST /api/b50` 30 次/10 分钟，`POST /api/refresh` 20 次/分钟，`POST /api/auto-refresh/enable` 20 次/10 分钟，其他 API 默认 300 次/分钟（`/api/health` 豁免）；错误邀请码同一 IP 10 次/10 分钟后 429。返回 `code=rate_limited` / `invite_rate_limited` 与 `Retry-After`。可用 `MAIMAI_LENS_RATE_LIMIT=0` 关闭；固定 8 位邀请码应在公开分享前换成 ≥16 位随机码。
 - **扫码并发与安全登出**：`MAIMAI_LENS_BIND_CONCURRENCY` 默认 `12`（0/负数/非整数也回退到 12），当前测试服配置为 `12`；最多同时处理 N 个不同玩家的“绑定/后台安全登出”。POST 在数据抓取、raw 保存、profile 构建后返回，随后后台继续原始 62 秒等待、退出请求和 `isLogin=false` 确认；返回后玩家锁和槽位仍保留到登出确认（或清理失败）后才释放，因此第 N+1 个请求会等待约 60–70 秒。同一玩家在后台登出完成前再次绑定会返回 409，手动 `/api/refresh` 也会立即返回 409。服务日志会区分“data-visible / 返回”“background safe logout confirmed / failed”“slot-released”“auto-refresh-enable”；另有 `GET /api/health` 显示并发配置和未完成的登出 marker 数。
 - **依赖**：`pip install -e '.[arcade]'`；未安装时网页仍可正常绑定 / 查分，只是「自动更新组件未安装」，也不会显示启用按钮。
 - **官方没有公开的长期成绩 API**；这是社区接口的只读用法，不保存二维码或登录密码。自动更新接口不提供 FC / FS / PC，B50 由本地按达成率重算；规则变化或 AP 加成仍以完整扫码为准。
@@ -127,7 +127,7 @@ MAIMAI_LENS_INVITE="一串随机字符" .venv311/bin/python web/api_server.py 87
 | `data/pc_records.json` | （旧数据）CLI 分析用；网页版现在直接使用 `data/players/<uid>/raw.json` |
 | `data/chart_stats.json` | 水鱼 `chart_stats`（可选，用来看全服平均 / 拟合定数） |
 
-> 不自己准备也行：Release 的共享数据包包含以上文件与曲绘（不含玩家数据）。
+> 不自己准备也行：Release 的共享数据包包含以上文件与曲绘（不含玩家数据）。机厅地图的 Arcadegent 中国子集是公开、脱敏、MPL-2.0 数据，已随仓库携带在 `data/arcades/`，不属于玩家数据。
 
 二维码的全量抓取见 `scripts/extract_player_qr.py`（需要 `nonebot-plugin-rikka-extra` 的 Python 环境），结果保存在 `data/players/<uid>/raw.json`。数据与隐私的处理方式见 [docs/DATA.md](docs/DATA.md)。
 
@@ -219,6 +219,19 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 建议/锁定：`min_level` 默认是建议。117 建议 14 时前 3 条配置优先 14.0，但动态分配下首链为 6/4、其它条可能是 5/5、7/3；两条低命中配置回退能力带 13.2–14.0 并写明；`locked14` 才所有 step ≥14（两条低命中路线缩为 5/3 首）。建议 15 / 目标 15 高段不足时回退到能力带 13.2–14.0，不会掉到 9；锁定 15 才只保留 3 首 15.0。旧模型 `model=legacy` 仍是 5×10 的旧保底链，保留作对比。
   - 旧链保留：`GET /api/chains?...&model=legacy` 仍返回旧模型（5×10 首），`model=v2`/默认是 V2。UI 走 V2；旧链结果、旧 `test_chain_relax` 回归都保留。
   - 权重不是静默决定：离线实验比较 sim-first/balanced/stamina-first 三组，最终采用 balanced（0.45/0.15/0.20/0.20）；结果和替代方案在 `链条模型V2_能力带建议与锁定_20261224.md` 中透明列出。
+- **全国音游地图 / 机厅工具（#/arcades，2026-12-24）**：
+  - 数据：Arcadegent 合并机厅数据集（MPL-2.0，2026-11-29 快照）中国子集 **4,152** 家；默认舞萌 **3,531** 家，地图可叠加 GCJ-02 **3,410** 家；台湾/海外 WGS-84 与无坐标门店只在列表/详情显示，不硬叠到高德瓦片。
+  - 页面：Leaflet + 高德 GCJ-02 栅格瓦片（无项目自备 key；版权标注）；城市级聚合 319 个城市，点击城市再加载该市门店；支持省/市、店名/地址/拼音、机台类型、全部机种筛选；列表 40 条分页；地图与列表联动；详情含地址/交通/营业时间/机台数量/版本/价格/来源/数据日期；手机 390px 地图可全屏。
+  - 性能：不把 4,152 家塞进页面；构建后 gzip 数据 759 KB，页面按需请求 meta≈27 KB、城市聚合≈43 KB、列表≈19 KB，初始只读地图/列表所需数据；静态文件在 `data/arcades/`。
+  - 归属：保留 MPL-2.0 `LICENSE`、`manifest.json`、`arcadegent-manifest.json`、`SOURCE_README.md` 与页面来源署名；更新脚本 `scripts/update_arcades.py`（校验上游 SHA-256 后重建中国子集）。
+  - 服务器状态：同页显示 [isMaiDown](https://mai.chongxi.us) 公开 `/api/bot`，服务端 30 秒缓存/失败降级；当前状态显示“服务器维护中”。来源标注，不伪造状态。
+  - 排卡：当前开放数据没有排队数据，页面明确待确认（站内约卡/外链/QQ 群），不伪造；好友对比需双方授权/分享码（下一批）；谱面预览需 simai/渲染（下一批）；试听无授权音频源，详情明确标“试听暂不可用”。
+  - 工具：单曲 Rating 计算器（当前 rating、目标反推、容错），公式与 `maimai_lens/player.py` 一致，不写入 B50。
+- **娱乐入口（不单独占一级导航，2026-12-24）**：
+  - 曲库顶部“随机抽一首 / 今天练什么”、练法页“随机选目标”：只从当前绑定账号的 B50 中抽；未绑定显示中文空态。
+  - 今日运势：B50 与回顾页的“今日签”小卡片，按日期+玩家确定性生成，注明仅供娱乐。
+  - 猜歌/开字母：嵌在曲库的小游戏入口，无音频、按谱面线索，失败不影响主流程；未登录也可当曲库小游戏使用。
+  - 试听：曲库详情暂无音频源，明确显示“试听暂不可用”，不编造/不接盗版外链。
 - **起点是能力带 + 建议/锁定**（2026-12-24 更正，替代此前“min_level 全局硬底线”的表述）：
   - 能力带：下沿 = B50 最低定数（无数据时目标-2.0，并封顶目标-0.5）；上沿 = `min(目标-0.9 向下取 0.5, 稳定 100.5 级 + 1, 目标-0.5)`，稳定级 = 最高且有 ≥3 首 100.5%+ 的等级。11753521 目标 14.9：B50 下沿 13.2、稳定级 13.7 → 舒适带 13.2–14.0；10667199：13.1–14.0。10 首里约 6 首在舒适带、4 首在挑战带（含目标），目标固定最后。
   - `min_level` 是建议/软约束：默认先按建议起点并用动态舒适/挑战分配尝试；高段不足时回退到能力带并在 `relaxed` 写 `min_level`、`reason` 解释，不会掉到 7.8/9。只有 `lock_min_level=1`（UI「锁定最低难度」）才硬卡；锁定后不足则少首数，手动按钮只降到能力带下沿。
@@ -226,17 +239,27 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 默认（未填起点 / `min_level=0`）：有会话玩家仍用 B50 最低定数作能力带下沿（当前 117 13.2、106 13.1），默认不会从 9.1 起；不再把它解释成所有人的统一门槛。`probe` 预览能力带/建议回退结果；`min_level > 目标` 仍返回中文错误。
   - 返回新增 `ability_band`、`min_level_mode`（ability/suggested/locked）、`min_level_suggestion`、`suggestion_fallback`、`suggestion_honored`、`floor_used`、`comfort_count`、`challenge_count`、`lock_min_level` 等；锁定/建议/能力的语义在 API、UI、报告里一致。
   - 旧模型 `model=legacy` 仍是旧硬起点 5×10 链，保留作对比；旧简单分享图、技术树图、B50/能力/回顾/全成绩不回归。
-  - 全量 **136 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
+  - 全量 **142 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
 - 高级结果保留：多条原始难点段、逐首表（顺序、难度/定数、比上一首难多少、离目标差多少、匹配程度、练的是哪一段）、折叠的「高级数据」（NPS/2 秒峰值/目标段）、可复制的文本、`.md` 导出和「下载原始数据」JSON。技术树按实际难点段数量生成（raputa 5 分支，Re:MASTER 6 分支）。
 - 曲绘：目标头部在练法页为 128px（桌面）/ 96px（手机），目标详情页为 180px；默认步骤卡覆盖为 88px/72px；高级多链表、回退整谱表和焦点表为 44px。链条交互页的封面全部只读本地 `web/covers/`，本地缺失时直接显示首字渐变占位，不再为封面发外链请求。简单分享图与技术树图的每个节点都使用本地封面/首字占位；图片加载有 4 秒超时。默认 10 首的简单分享图按内容动态变高（raputa 1200×2642）。
 - 数据结果：默认 `/api/chains` 走 V2，`model=legacy` 保留旧模型；`test_chain_v2.py` 覆盖体力代价、画像、命中门槛、缩短低命中路线、拆课、手动体力、probe、窄高段和整谱回退；`test_chain_relax.py` 保留旧模型的保底/放宽回归。
+
+### 机厅 / 工具与娱乐入口（2026-12-24）
+
+- 地图页 `#/arcades`：公开可打开（未绑定也保留“机厅”次级入口；个人功能仍要求绑定）。数据来源与许可见 `data/arcades/README.md` 和页面底部；快照 2026-11-29。
+- API：`/api/arcades/meta`、`/api/arcades`、`/api/arcades/map`、`/api/arcades/{id}`、`/api/arcades/status`；只读、无个人数据。`/api/arcades` 列表按需分页，`/api/arcades/map` 先城市聚合再城市门店。
+- 状态：`/api/arcades/status` 代理 [isMaiDown](https://mai.chongxi.us) `/api/bot`；服务端 30 秒缓存，失败不返回旧成功。`MAIMAI_LENS_ISMaiDOWN_URL` 可覆盖；未配置/失败显示“暂不可用”。
+- 地图：Leaflet 1.9.4（MIT，vendor）；高德栅格瓦片；GCJ-02 城市/门店；WGS-84 与无坐标不叠加。底图来源/版权与数据许可在页面标注。
+- 数据更新：`.venv311/bin/python scripts/update_arcades.py`（或 `--source`）；校验上游 manifest SHA-256；保留 LICENSE/manifest/来源。数据文件 759 KB gzip（源 12.83 MB，裁剪后 4.98 MB raw）。
+- 工具/占位：Rating 计算器可用；排卡/好友对比/谱面预览明确待确认或下一批；试听明确无音频源。B50/回顾的日签与曲库随机/猜歌不占一级导航。
+- 测试：`tests/test_arcades.py`（数据计数/筛选/地图坐标/隐私/状态缓存）、`tests/test_arcades_api.py`（HTTP 路由）、`web/test_arcadetools.js`；浏览器 CDP 390px 验证地图/筛选/详情/全屏/状态/计算器/随机/日签/猜歌/试听空态。
 
 ### Re:MASTER 目标回归（2026-12-23）
 
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 136 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 142 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -259,7 +282,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **136 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **142 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -269,7 +292,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 136 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 142 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 
@@ -298,4 +321,6 @@ B50 页同时保留原有 **B50 图片**入口，并把 **完整版画像**作�
 
 ## License
 
-MIT（仅代码）。数据与素材不在本仓库内。
+- 代码：MIT。
+- 机厅地图数据：Arcadegent 中国子集，**MPL-2.0**，版权/来源见 `data/arcades/`；再分发数据文件时须保留许可证与署名。
+- 谱面、曲绘、音乐等游戏数据不在本仓库内，版权归 SEGA / 原作者所有。

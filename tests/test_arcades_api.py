@@ -1,0 +1,62 @@
+# -*- coding: utf-8 -*-
+import http.client
+import json
+import threading
+import unittest
+from unittest import mock
+
+from web import api_server
+
+
+class ArcadeApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = api_server.LensHTTPServer(("127.0.0.1", 0), api_server.Handler)
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(3)
+
+    def get(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path, headers={"Accept": "application/json"})
+        response = conn.getresponse()
+        payload = json.loads(response.read().decode("utf-8"))
+        conn.close()
+        return response.status, payload
+
+    def test_meta_list_map_detail_routes(self):
+        status, meta = self.get("/api/arcades/meta")
+        self.assertEqual(status, 200)
+        self.assertEqual(meta["counts"]["stores"], 4152)
+        self.assertEqual(meta["counts"]["maimai"], 3531)
+        status, listing = self.get("/api/arcades?machine=maimai&page_size=2")
+        self.assertEqual(status, 200)
+        self.assertEqual(listing["total"], 3531)
+        self.assertEqual(len(listing["items"]), 2)
+        self.assertTrue(listing["items"][0]["maimai"])
+        status, clusters = self.get("/api/arcades/map?machine=maimai")
+        self.assertEqual(status, 200)
+        self.assertEqual(clusters["map_eligible"], 3410)
+        store_id = listing["items"][0]["id"]
+        status, detail = self.get("/api/arcades/%s" % store_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["store"]["id"], store_id)
+        self.assertEqual(detail["license"], "MPL-2.0")
+
+    def test_status_route_uses_proxy_payload(self):
+        fake = {"ok": True, "available": True, "source": {"name": "isMaiDown by Chongxi"},
+                "fetched_at": "now", "data": {"verdict_text": "一切正常"}, "cached": False}
+        with mock.patch.object(api_server.arcades, "status", return_value=fake):
+            status, payload = self.get("/api/arcades/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["data"]["verdict_text"], "一切正常")
+
+
+if __name__ == "__main__":
+    unittest.main()

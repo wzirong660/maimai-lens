@@ -14,6 +14,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./icons/favicon-32.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -42,6 +43,7 @@
       <a href="#/review" data-nav="review">回顾</a>
       <a href="#/ability" data-nav="ability">能力</a>
       <a href="#/analysis" data-nav="analysis">分析</a>
+      <a href="#/arcades" data-nav="arcades" class="nav-aux" aria-label="机厅与工具">机厅</a>
     </nav>
     <span class="offline-badge" id="offlineBadge">纯本地</span>
   </header>
@@ -72,6 +74,9 @@
   <script src="./poster.js"></script>
   <script src="./chaintree.js"></script>
   <script src="./vendor/jsqr.js"></script>
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./arcadetools.js"></script>
+  <script src="./arcades.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

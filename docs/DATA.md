@@ -18,9 +18,10 @@
 | 回顾历史快照 | ❌ | `data/players/<uid>/history.jsonl`；chmod 600；完整绑定/自动或手动刷新追加；只从 2026-12-24 上线后开始，不能回填过去 |
 | 谱面 simai / 曲绘 / 歌曲数据库 | ❌ | 由使用者用自己合法拥有的来源生成（如 Maichart-Converts） |
 | `features.jsonl`、`normalization.json`、`chart_stats.json`、`aliases.json` | ❌ | 本地构建或从社区来源导入 |
+| `data/arcades/` 中国机厅子集 | ✅ | Arcadegent 公开数据集衍生，MPL-2.0；4,152 家、字段裁剪、无个人数据；保留 LICENSE/manifest/来源 |
 | 账号密码、PAT、SSH key | ❌ | 从不写入仓库 |
 
-`.gitignore` 会忽略 `data/*`、`web/data/`、`web/covers/`、`*.jsonl`、证书和 `.env`。提交前可以跑：
+`.gitignore` 会忽略 `data/*`、`web/data/`、`web/covers/`、`*.jsonl`、证书和 `.env`；`data/arcades/` 是例外（公开、脱敏、MPL-2.0，随包携带）。提交前可以跑：
 
 ```bash
 python3 scripts/check_no_private_data.py   # 检查 tracked 文件里有没有玩家数据 / 二维码
@@ -29,7 +30,7 @@ python3 scripts/check_no_private_data.py   # 检查 tracked 文件里有没有�
 ## 本地目录
 
 ```
-data/                     # 全部被 .gitignore 忽略
+data/                     # 玩家/本地游戏数据被 .gitignore 忽略；data/arcades/ 为公开机厅数据例外
   players/<uid>/
     raw.json              # 二维码全量抓取（原始响应；勿分享）
     arcade_credential.json # 长期只读加密 userId（自动更新用；勿分享）
@@ -54,6 +55,10 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 - 回顾历史 `/api/review` 读取 `players/<uid>/history.jsonl`；每次完整绑定（`save_raw`）和每次自动/手动刷新成功后追加紧凑快照（时间、rating、b35/b15、总 PC、courseRank、scoreCount、highestRating、source）。失败刷新不写；enable 第二张码不写（不改变成绩）。**这个文件从本功能上线后开始，不补过去**。
 - 最近活动只来自 `GetUserActivityApi.userActivity.playList`（最多 15 条），过滤 login/活动类非游玩事件；展示的是活动，不是每一局成绩。课程记录只来自 `GetUserCourseApi.userCourseList`；当前只映射可确认的 `004..010` 标准段位，其它保留 #ID。
 - PC / FC / FS / 活动封面等来自最近完整扫码；自动更新只刷新达成率/DX/B50，因此回顾页 PC/FC/FS 可能陈旧，页面已标注。回顾不展示排名/百分位；总达成率取 `GetUserDataApi` 汇总（不含宴）。（实现见 `maimai_lens/review.py`、`scores.py`、`history.py`。）
+
+## 机厅地图数据
+
+`data/arcades/` 是 Arcadegent 合并机厅数据集（`datasets/arcades`，2026-11-29 快照）的中国子集，4,152 家；默认舞萌 3,531 家，其中 GCJ-02 3,410 家可叠加到高德地图。数据为 MPL-2.0，来源 BEMANICN 全国音游地图 / nearcade / Zenius -I- vanisher.com，随目录保留 `LICENSE`、`manifest.json`、`arcadegent-manifest.json`、`SOURCE_README.md`。字段已裁剪：去掉门店/机台评论、原始载荷、图片、认领者/所有者、收藏与内部标记；仅保留公开机厅信息和机台数量/版本/价格。更新用 `scripts/update_arcades.py`。服务器状态来自 isMaiDown 公开 `/api/bot`，30 秒缓存；不写玩家数据。
 
 ## 分段索引
 

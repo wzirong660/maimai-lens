@@ -5233,3 +5233,839 @@ body.image-preview-open {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+/* ---------------------------------------------------- arcade map / tools */
+body.access-gated .topnav {
+  display: flex;
+}
+body.access-gated .topnav a:not(.nav-aux) {
+  display: none;
+}
+.topnav a.nav-aux {
+  color: var(--blue);
+}
+.arcades-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.arcades-head {
+  padding: 10px 2px 2px;
+}
+.arcades-title {
+  margin: 2px 0 4px;
+  font-size: clamp(28px, 4vw, 40px);
+  letter-spacing: -0.04em;
+}
+.arcades-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.arcade-filters {
+  padding: 14px;
+  min-width: 0;
+}
+.arcade-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.7fr) repeat(3, minmax(120px, 0.75fr)) auto;
+  gap: 10px;
+  align-items: end;
+}
+.arcade-filter-grid .field {
+  margin: 0;
+  min-width: 0;
+}
+.arcade-filter-grid input,
+.arcade-filter-grid select {
+  width: 100%;
+  min-width: 0;
+}
+.arcade-reset {
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.arcade-map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+.arcade-map-panel,
+.arcade-list-panel {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.arcade-map-head,
+.arcade-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+}
+.arcade-map-head h2,
+.arcade-list-head h2,
+.arcade-tools-head h2,
+.arcade-status-head h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.arcade-map-head .eyebrow,
+.arcade-list-head .eyebrow,
+.arcade-tools-head .eyebrow,
+.arcade-status-head .eyebrow {
+  margin: 0 0 2px;
+}
+.arcade-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.arcade-map-count,
+.arcade-list-count {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.arcade-map {
+  height: 520px;
+  width: 100%;
+  background: #e9edf4;
+  z-index: 0;
+}
+.arcade-map .leaflet-control-attribution {
+  font-size: 10px;
+  line-height: 1.35;
+  max-width: 78%;
+  white-space: normal;
+}
+.arcade-map-note {
+  margin: 0;
+  padding: 9px 16px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.arcade-list {
+  max-height: 590px;
+  overflow: auto;
+  padding: 0 10px 10px;
+  scrollbar-width: thin;
+}
+.arcade-row {
+  display: flex;
+  width: 100%;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 7px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.arcade-row:hover {
+  background: rgba(225, 58, 120, 0.045);
+}
+.arcade-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.arcade-row-main strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.arcade-row-sub,
+.arcade-row-address {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.arcade-row-address {
+  color: var(--faint);
+}
+.arcade-row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.arcade-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.arcade-row-side b {
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1;
+}
+.map-yes { color: var(--green); }
+.map-no { color: var(--amber); }
+.mini-tag {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.mini-tag.hot {
+  border-color: rgba(225, 58, 120, 0.32);
+  color: var(--pink);
+  background: rgba(225, 58, 120, 0.07);
+}
+.arcade-loading,
+.arcade-empty {
+  padding: 22px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.arcade-empty strong {
+  display: block;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.arcade-map-panel.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  border: 0;
+  background: #fff;
+  padding: 0;
+}
+.arcade-map-panel.fullscreen .arcade-map {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+.arcade-map-panel.fullscreen .arcade-map-note {
+  flex: 0 0 auto;
+}
+.arcade-status-panel {
+  padding: 14px 16px;
+  min-width: 0;
+}
+.arcade-status-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.arcade-status-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.arcade-status-main p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.status-pill {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(73, 60, 108, 0.08);
+}
+.status-pill.ok { color: var(--green); background: rgba(34, 146, 105, 0.12); }
+.status-pill.warn { color: var(--amber); background: rgba(217, 138, 31, 0.14); }
+.status-pill.bad { color: #c12855; background: rgba(225, 58, 120, 0.12); }
+.status-pill.recovering { color: var(--blue); background: rgba(31, 134, 199, 0.12); }
+.arcade-status-services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.arcade-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.arcade-status-row span:first-child {
+  color: var(--text);
+  font-weight: 700;
+}
+.arcade-status-row small {
+  color: var(--faint);
+}
+.status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 4px;
+  background: var(--faint);
+}
+.status-dot.ok { background: var(--green); }
+.status-dot.warn { background: var(--amber); }
+.status-dot.bad { background: var(--pink); }
+.status-dot.recovering { background: var(--blue); }
+.arcade-status-broadcast,
+.arcade-status-meta,
+.arcade-status-error p,
+.arcade-status-error strong {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.arcade-status-error strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.arcade-tools {
+  padding: 14px 16px;
+  min-width: 0;
+}
+.arcade-tools-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.arcade-tools-head .muted {
+  font-size: 12px;
+}
+.arcade-tool-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.arcade-tool-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.45);
+  padding: 12px;
+  min-width: 0;
+}
+.arcade-tool-card h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+}
+.arcade-tool-card p {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.pending-tag {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 4px;
+  background: rgba(217, 138, 31, 0.12);
+  color: var(--amber);
+  font-size: 10px;
+}
+.arcade-calc-card {
+  grid-row: span 2;
+}
+.arcade-calc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 8px 0;
+}
+.arcade-calc-grid .field {
+  margin: 0;
+  min-width: 0;
+}
+.arcade-calc-grid input {
+  width: 100%;
+  min-width: 0;
+}
+.arcade-calc-result {
+  min-height: 46px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(225, 58, 120, 0.055);
+  border: 1px solid rgba(225, 58, 120, 0.12);
+  font-size: 12px;
+}
+.calc-primary {
+  margin: 0 0 4px !important;
+  color: var(--text) !important;
+  font-size: 13px !important;
+}
+.calc-primary b {
+  font-size: 18px;
+  color: var(--pink);
+}
+.calc-note {
+  margin: 3px 0 !important;
+  color: var(--muted) !important;
+  font-size: 11px !important;
+}
+.arcade-attribution {
+  padding: 2px 4px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.arcade-attribution p {
+  margin: 0;
+}
+.arcade-attribution a,
+.arcade-status-meta a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-color: rgba(31, 134, 199, 0.25);
+}
+.arcade-detail-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(24, 18, 44, 0.48);
+  backdrop-filter: blur(4px);
+}
+.arcade-detail {
+  width: min(720px, 100%);
+  max-height: min(88vh, 820px);
+  overflow: auto;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(24, 18, 44, 0.3);
+  padding: 16px;
+}
+.arcade-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.arcade-detail-head h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+}
+.arcade-detail-sub {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.arcade-detail-address {
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: rgba(73, 60, 108, 0.045);
+}
+.arcade-detail-address strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.arcade-detail-address p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.arcade-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 9px 0;
+}
+.arcade-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0;
+}
+.arcade-detail h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.arcade-hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.arcade-hours div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px dashed var(--line);
+  padding: 3px 0;
+}
+.arcade-hours b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.arcade-detail-price {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 800;
+}
+.arcade-machines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.arcade-machine {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.5);
+  min-width: 0;
+}
+.arcade-machine > div:first-child {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.arcade-machine span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.arcade-machine-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+.arcade-machine-side b {
+  color: var(--pink);
+  font-size: 17px;
+  line-height: 1;
+}
+.arcade-detail-source {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.arcade-detail-source a {
+  color: var(--blue);
+  text-decoration: underline;
+}
+body.arcade-detail-open {
+  overflow: hidden;
+}
+body.access-gated .topnav .nav-aux {
+  display: inline-flex;
+}
+body.access-gated .topnav {
+  justify-content: flex-start;
+}
+
+/* ------------------------------------------------- fortune / games / extras */
+.fortune-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(225, 58, 120, 0.16);
+  background: linear-gradient(120deg, rgba(225, 58, 120, 0.08), rgba(31, 134, 199, 0.06));
+  font-size: 12px;
+}
+.fortune-card .fortune-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  min-width: 38px;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--pink);
+  font-weight: 900;
+  font-size: 16px;
+}
+.fortune-card .fortune-copy {
+  min-width: 0;
+}
+.fortune-card .fortune-copy strong {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+}
+.fortune-card .fortune-copy span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.fortune-card .fortune-copy small {
+  color: var(--faint);
+  font-size: 10px;
+}
+.library-random-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0 0;
+}
+.library-random-row .muted {
+  font-size: 12px;
+}
+.guess-entry-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0 0;
+}
+.guess-entry-row p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.guess-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.guess-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guess-panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.guess-tabs {
+  display: flex;
+  gap: 5px;
+}
+.guess-tabs button.active {
+  background: rgba(225, 58, 120, 0.12);
+  border-color: rgba(225, 58, 120, 0.3);
+  color: var(--pink);
+}
+.guess-clues {
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.guess-mask {
+  letter-spacing: 0.16em;
+  font-size: 22px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+  margin: 6px 0 9px;
+}
+.guess-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 9px 0;
+}
+.guess-option {
+  text-align: left;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.guess-option:hover { border-color: rgba(225, 58, 120, 0.35); }
+.guess-option.correct { border-color: var(--green); background: rgba(34, 146, 105, 0.09); }
+.guess-option.wrong { border-color: var(--pink); background: rgba(225, 58, 120, 0.07); }
+.guess-input-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0;
+}
+.guess-input-row input {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.guess-feedback {
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.guess-feedback.ok { color: var(--green); }
+.guess-feedback.bad { color: var(--pink); }
+.arcade-tool-card .ghost-btn,
+.arcade-calc-card .ghost-btn {
+  margin-top: 4px;
+}
+.arcade-tool-card.pending {
+  opacity: 0.82;
+}
+.simple-listen-unavailable {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+@media (max-width: 980px) {
+  .arcade-map-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-list {
+    max-height: none;
+  }
+  .arcade-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .arcade-search-field {
+    grid-column: 1 / -1;
+  }
+  .arcade-reset {
+    justify-self: start;
+  }
+  .arcade-tool-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .arcade-calc-card {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+@media (max-width: 620px) {
+  .arcades-head {
+    padding-top: 0;
+  }
+  .arcade-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-search-field {
+    grid-column: auto;
+  }
+  .arcade-map {
+    height: 330px;
+  }
+  .arcade-map-head,
+  .arcade-list-head {
+    padding: 12px 12px 8px;
+    align-items: flex-start;
+  }
+  .arcade-map-actions {
+    gap: 5px;
+  }
+  .arcade-map-panel {
+    border-radius: 16px;
+  }
+  .arcade-map-panel.fullscreen {
+    border-radius: 0;
+  }
+  .arcade-list {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .arcade-row {
+    padding: 10px 6px;
+  }
+  .arcade-tool-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-detail-grid,
+  .arcade-machines {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-detail-overlay {
+    padding: 8px;
+    align-items: flex-end;
+  }
+  .arcade-detail {
+    max-height: 92vh;
+    border-radius: 18px 18px 12px 12px;
+    padding: 13px;
+  }
+  .arcade-hours {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-calc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guess-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fortune-card {
+    align-items: flex-start;
+  }
+  .body.access-gated .topnav .nav-aux {
+    display: inline-flex;
+  }
+}
+
+.path-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.path-top-actions .back-link {
+  margin: 0;
+}
+.detail-primary-action {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.detail-primary-action .ghost-btn[disabled] {
+  cursor: not-allowed;
+}
+.arcade-tool-card .ghost-btn[disabled] {
+  opacity: 0.55;
+}

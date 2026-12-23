@@ -1,0 +1,13 @@
+'use strict';
+var assert = require('assert');
+var tools = require('./arcadetools.js');
+assert.strictEqual(tools.singleRating(100.5, 14.0), 315);
+assert.strictEqual(tools.singleRating(99.5, 13.0), 272);
+assert.strictEqual(tools.singleRating(100.5061, 14.0), 315);
+assert.strictEqual(tools.rankLabel(100.5), 'SSS+');
+assert.strictEqual(tools.minAchievementForRating(315, 14.0), 100.5);
+assert.strictEqual(tools.minAchievementForRating(316, 14.0), null);
+var min = tools.minAchievementForRating(300, 14.0);
+assert(min !== null && tools.singleRating(min, 14.0) >= 300);
+assert(tools.singleRating(min - 0.001, 14.0) < 300);
+console.log('PASS: arcade rating calculator');

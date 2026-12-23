@@ -49,7 +49,8 @@
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     analysis: { level: '14' },
     ability: { floor: '' },
-    scores: { query: '', difficulty: '', rank: '', combo: '', sync: '', sort: 'rating', levelMin: '', levelMax: '', page: 1 }
+    scores: { query: '', difficulty: '', rank: '', combo: '', sync: '', sort: 'rating', levelMin: '', levelMax: '', page: 1 },
+    guess: null
   };
 
 
@@ -600,6 +601,7 @@
     if (parts[0] === 'review') return { name: 'review' };
     if (parts[0] === 'analysis') return { name: 'analysis' };
     if (parts[0] === 'ability') return { name: 'ability' };
+    if (parts[0] === 'arcades') return { name: 'arcades' };
     if ((parts[0] === 'chart' || parts[0] === 'path') && /^\d+$/.test(parts[1] || '')) {
       return { name: parts[0], index: Number(parts[1]) };
     }
@@ -722,6 +724,295 @@
     }).catch(function () {});
   }
 
+
+  // ------------------------------------------------ entertainment / helpers
+
+  function dayKey() {
+    var d = new Date();
+    function pad(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function hashText(text) {
+    var h = 2166136261;
+    var s = String(text || '');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h);
+  }
+
+  var FORTUNES = [
+    { name: '大吉', tone: '适合冲分', line: '手感在线，先热身再挑一首目标曲。' },
+    { name: '中吉', tone: '适合稳练', line: '把舒适带练顺，比硬冲高段更划算。' },
+    { name: '小吉', tone: '适合补短板', line: '挑两首弱项配置，慢一点也能涨。' },
+    { name: '吉', tone: '适合轻练', line: '今天不必贪多，把节奏和准度找回来。' },
+    { name: '平', tone: '适合休息', line: '听歌、看谱面也可以，明天再上强度。' }
+  ];
+
+  function fortuneFor(seed) {
+    var h = hashText(dayKey() + '|' + (seed || 'guest'));
+    var item = FORTUNES[h % FORTUNES.length];
+    var colors = ['粉', '蓝', '绿', '紫', '橙'];
+    return {
+      name: item.name,
+      tone: item.tone,
+      line: item.line,
+      lucky: colors[Math.floor(h / 7) % colors.length],
+      note: '仅供娱乐，不代表官方或真实概率。'
+    };
+  }
+
+  function fortuneCardHtml(seed, name) {
+    var f = fortuneFor(seed);
+    return '<div class="fortune-card" title="今日签 · 仅供娱乐">' +
+      '<span class="fortune-mark">' + esc(f.name) + '</span>' +
+      '<span class="fortune-copy"><strong>' + esc(name || '今日签') + ' · ' + esc(f.tone) + '</strong>' +
+        '<span>' + esc(f.line) + ' · 幸运色 ' + esc(f.lucky) + '</span><br>' +
+        '<small>今日签 · ' + esc(f.note) + '</small></span>' +
+    '</div>';
+  }
+
+  function uniqueTitles(pool) {
+    var seen = {};
+    var out = [];
+    (pool || []).forEach(function (chart) {
+      var key = String(chart.title || '');
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      out.push(chart);
+    });
+    return out;
+  }
+
+  function shuffleList(list) {
+    var out = list.slice();
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+    }
+    return out;
+  }
+
+  function guessNormalize(text) {
+    return String(text || '').toLowerCase().replace(/[\s\u3000·・:：()（）\[\]【】'"“”‘’!！?？.,，、-]/g, '');
+  }
+
+  function guessPickChart() {
+    var pool = regionFilteredCharts();
+    if (!pool.length) return null;
+    var current = state.guess && state.guess.target ? String(state.guess.target.chart_id) : '';
+    var candidates = pool.filter(function (chart) { return String(chart.chart_id) !== current; });
+    if (!candidates.length) candidates = pool;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  function newGuess(mode) {
+    var target = guessPickChart();
+    if (!target) {
+      state.guess = null;
+      return false;
+    }
+    var titlePool = uniqueTitles(regionFilteredCharts()).filter(function (chart) {
+      return chart.title !== target.title;
+    });
+    var wrong = shuffleList(titlePool).slice(0, 3);
+    var options = shuffleList([target.title].concat(wrong.map(function (c) { return c.title; })));
+    var chars = Array.from(String(target.title || ''));
+    var visible = {};
+    var candidates = [];
+    chars.forEach(function (ch, idx) {
+      if (/\s/.test(ch)) visible[idx] = true;
+      else candidates.push(idx);
+    });
+    var initial = Math.max(1, Math.floor(candidates.length * 0.28));
+    shuffleList(candidates).slice(0, initial).forEach(function (idx) { visible[idx] = true; });
+    state.guess = {
+      mode: mode || 'choice', target: target, options: options, wrongOptions: {},
+      visible: visible, revealed: initial, answered: false, feedback: '', feedbackKind: ''
+    };
+    return true;
+  }
+
+  function guessClueText(chart) {
+    var tags = (chart.top_fine_tags || []).slice(0, 3).join('、') || '无细标签';
+    return '难度 ' + chart.difficulty_name + ' · 定数 ' + fmtFixed(chart.level_num, 1) +
+      ' · BPM ' + fmtBpm(chart.bpm_max) + ' · 主要难点：' + tags;
+  }
+
+  function guessMask(chart) {
+    var chars = Array.from(String(chart.title || ''));
+    return chars.map(function (ch, idx) {
+      if (/\s/.test(ch)) return ' ';
+      if (idx !== undefined && state.guess && state.guess.visible[idx]) return ch;
+      return '＿';
+    }).join('');
+  }
+
+  function guessReveal() {
+    if (!state.guess || state.guess.answered) return;
+    var chars = Array.from(String(state.guess.target.title || ''));
+    var hidden = [];
+    chars.forEach(function (ch, idx) {
+      if (!/\s/.test(ch) && !state.guess.visible[idx]) hidden.push(idx);
+    });
+    if (!hidden.length) {
+      state.guess.feedback = '已经全部开出，可以直接输入完整曲名。';
+      state.guess.feedbackKind = 'bad';
+      return;
+    }
+    state.guess.visible[hidden[Math.floor(Math.random() * hidden.length)]] = true;
+    state.guess.revealed += 1;
+    state.guess.feedback = '又开出一个字。';
+    state.guess.feedbackKind = '';
+  }
+
+  function guessBodyHtml() {
+    var g = state.guess;
+    if (!g) return '<div class="arcade-empty"><strong>曲库没有可猜的曲目</strong><p>切换区域或稍后再试。</p></div>';
+    var header = '<div class="guess-panel-head"><div><h2>猜歌 / 开字母</h2>' +
+      '<p class="muted" style="margin:2px 0 0;font-size:11px">无音频，按谱面线索玩；不计入 B50。</p></div>' +
+      '<div class="guess-tabs"><button type="button" class="ghost-btn compact' + (g.mode === 'choice' ? ' active' : '') + '" data-guess-mode="choice">猜歌</button>' +
+      '<button type="button" class="ghost-btn compact' + (g.mode === 'letters' ? ' active' : '') + '" data-guess-mode="letters">开字母</button>' +
+      '<button type="button" class="ghost-btn compact" data-guess-close>收起</button></div></div>';
+    var feedback = g.feedback ? '<p class="guess-feedback ' + esc(g.feedbackKind || '') + '">' + esc(g.feedback) + '</p>' : '<p class="guess-feedback"></p>';
+    var next = g.answered ? '<button type="button" class="primary-btn compact" data-guess-next>下一局</button>' : '';
+    if (g.mode === 'choice') {
+      var options = g.options.map(function (title, idx) {
+        var cls = 'guess-option';
+        if (g.answered && title === g.target.title) cls += ' correct';
+        if (g.wrongOptions[idx]) cls += ' wrong';
+        return '<button type="button" class="' + cls + '" data-guess-option="' + idx + '"' +
+          (g.answered ? ' disabled' : '') + '>' + esc(title) + '</button>';
+      }).join('');
+      return header + '<div class="guess-clues"><b>线索：</b>' + esc(guessClueText(g.target)) + '</div>' +
+        '<div class="guess-options">' + options + '</div>' + feedback + next;
+    }
+    return header + '<div class="guess-clues"><b>线索：</b>' + esc(guessClueText(g.target)) + '</div>' +
+      '<div class="guess-mask" aria-label="被遮住的曲名">' + esc(guessMask(g.target)) + '</div>' +
+      '<form class="guess-input-row" id="guessForm"><input id="guessInput" type="text" autocomplete="off" placeholder="输入完整曲名"' +
+        (g.answered ? ' disabled' : '') + '><button type="submit" class="primary-btn compact"' + (g.answered ? ' disabled' : '') + '>猜</button>' +
+        '<button type="button" class="ghost-btn compact" data-guess-reveal' + (g.answered ? ' disabled' : '') + '>再开一个字</button></form>' +
+      feedback + (g.answered ? '<p class="guess-feedback ok">答案：' + esc(g.target.title) + '</p>' : '') + next;
+  }
+
+  function renderGuessPanel() {
+    var panel = document.getElementById('guessPanel');
+    if (!panel) return;
+    panel.innerHTML = guessBodyHtml();
+  }
+
+  function openGuessPanel() {
+    var panel = document.getElementById('guessPanel');
+    if (!panel) return;
+    if (!state.guess) newGuess('choice');
+    panel.hidden = false;
+    renderGuessPanel();
+    var btn = document.getElementById('guessOpen');
+    if (btn) btn.textContent = '收起小游戏';
+  }
+
+  function closeGuessPanel() {
+    var panel = document.getElementById('guessPanel');
+    if (panel) panel.hidden = true;
+    var btn = document.getElementById('guessOpen');
+    if (btn) btn.textContent = '猜歌 / 开字母';
+  }
+
+  function bindGuessEvents() {
+    var open = document.getElementById('guessOpen');
+    var panel = document.getElementById('guessPanel');
+    if (!open || !panel) return;
+    open.addEventListener('click', function () {
+      if (panel.hidden) openGuessPanel(); else closeGuessPanel();
+    });
+    panel.addEventListener('click', function (event) {
+      var modeBtn = event.target.closest ? event.target.closest('[data-guess-mode]') : null;
+      if (modeBtn) {
+        var mode = modeBtn.getAttribute('data-guess-mode');
+        if (state.guess && state.guess.mode === mode) return;
+        newGuess(mode);
+        renderGuessPanel();
+        return;
+      }
+      if (event.target.closest && event.target.closest('[data-guess-close]')) {
+        closeGuessPanel();
+        return;
+      }
+      if (event.target.closest && event.target.closest('[data-guess-next]')) {
+        newGuess(state.guess ? state.guess.mode : 'choice');
+        renderGuessPanel();
+        return;
+      }
+      if (event.target.closest && event.target.closest('[data-guess-reveal]')) {
+        guessReveal();
+        renderGuessPanel();
+        return;
+      }
+      var option = event.target.closest ? event.target.closest('[data-guess-option]') : null;
+      if (option && state.guess && !state.guess.answered) {
+        var idx = Number(option.getAttribute('data-guess-option'));
+        if (state.guess.options[idx] === state.guess.target.title) {
+          state.guess.answered = true;
+          state.guess.feedback = '答对了！';
+          state.guess.feedbackKind = 'ok';
+        } else {
+          state.guess.wrongOptions[idx] = true;
+          state.guess.feedback = '不是这首，再看一眼线索。';
+          state.guess.feedbackKind = 'bad';
+        }
+        renderGuessPanel();
+      }
+    });
+    panel.addEventListener('submit', function (event) {
+      if (event.target && event.target.id === 'guessForm') {
+        event.preventDefault();
+        var input = document.getElementById('guessInput');
+        if (!state.guess || !input || state.guess.answered) return;
+        if (guessNormalize(input.value) === guessNormalize(state.guess.target.title)) {
+          state.guess.answered = true;
+          state.guess.feedback = '答对了！';
+          state.guess.feedbackKind = 'ok';
+        } else {
+          state.guess.feedback = '还不对，继续开字或修改答案。';
+          state.guess.feedbackKind = 'bad';
+        }
+        renderGuessPanel();
+      }
+    });
+  }
+
+  function boundB50Charts() {
+    return fetchJsonApi('/api/b50').then(function (result) {
+      var data = result.data;
+      if (!result.response.ok || !data || data.ok !== true) {
+        throw new Error((data && data.error) || '请先在 B50 页绑定账号');
+      }
+      var seen = {};
+      var pool = [];
+      (data.b35 || []).concat(data.b15 || []).forEach(function (entry) {
+        var key = String(entry.chart_id || '');
+        if (!key || seen[key]) return;
+        var chart = chartFromApiRef({ chart_id: entry.chart_id, song_id: entry.id, difficulty_name: entry.level_index });
+        if (!chart || !regionChartAvailable(chart, regionMode())) return;
+        seen[key] = true;
+        pool.push(chart);
+      });
+      if (!pool.length) throw new Error('B50 里没有当前区域可用的谱面');
+      return pool;
+    });
+  }
+
+  function randomBoundTarget(kind) {
+    boundB50Charts().then(function (pool) {
+      var chart = pool[Math.floor(Math.random() * pool.length)];
+      location.hash = kind === 'detail' ? chartLink(chart.index) : ('#/path/' + chart.index);
+    }).catch(function (err) {
+      showToast((err && err.message) || '绑定 B50 后才能随机推曲');
+    });
+  }
+
   function renderCharts() {
     setTitle('谱面库');
     var options = '<option value="">全部难度</option>';
@@ -738,6 +1029,11 @@
         '<p class="eyebrow">CHART LIBRARY</p>' +
         '<h1 class="library-title">谱面库</h1>' +
         '<p class="library-sub" id="libraryRegionSub">' + esc(regionSub) + '</p>' +
+        '<div class="library-random-row">' +
+          '<button type="button" class="ghost-btn compact" id="libraryRandom">随机抽一首</button>' +
+          '<button type="button" class="ghost-btn compact" id="libraryToday">今天练什么</button>' +
+          '<span class="muted">绑定 B50 后，从你的 B50 里随机推一首。</span>' +
+        '</div>' +
       '</header>' +
       '<section class="toolbar" id="toolbar">' +
         '<label class="field search-field">' +
@@ -755,6 +1051,11 @@
           '<select id="regionSelect">' + regionSelectHtml(regionMode()) + '</select>' +
         '</label>' +
       '</section>' +
+      '<div class="guess-entry-row">' +
+        '<p>小游戏：猜歌 / 开字母。无音频，按谱面线索玩，不影响主流程。</p>' +
+        '<button type="button" class="ghost-btn compact" id="guessOpen">猜歌 / 开字母</button>' +
+      '</div>' +
+      '<section id="guessPanel" class="guess-panel" hidden aria-label="猜歌小游戏"></section>' +
       '<div class="results-head">' +
         '<span id="resultCount" class="result-count"></span>' +
         '<span class="result-hint">纯静态 · 离线可用</span>' +
@@ -791,6 +1092,11 @@
       });
     }
 
+    var randomBtn = document.getElementById('libraryRandom');
+    if (randomBtn) randomBtn.addEventListener('click', function () { randomBoundTarget('detail'); });
+    var todayBtn = document.getElementById('libraryToday');
+    if (todayBtn) todayBtn.addEventListener('click', function () { randomBoundTarget('target'); });
+    bindGuessEvents();
     pagerEl.addEventListener('click', function (event) {
       var btn = event.target.closest('button[data-page]');
       if (!btn || btn.disabled) return;
@@ -867,7 +1173,9 @@
         '</header>' +
         '<div class="actions detail-primary-action">' +
           '<a class="primary-btn wide" href="#/path/' + chart.index + '">这首歌难在哪 / 给我一条练法</a>' +
+          '<button type="button" class="ghost-btn compact" disabled title="当前没有授权音频源">试听暂不可用</button>' +
         '</div>' +
+        '<p class="simple-listen-unavailable">试听暂不可用：当前没有授权音频源，不编造、不接盗版外链。</p>' +
         '<section class="panel my-score-panel" id="myScorePanel">' +
           '<div class="review-section-head"><h2>我的成绩</h2>' +
             '<span class="review-section-meta">当前绑定账号</span></div>' +
@@ -1252,7 +1560,8 @@
     if (!regionChartAvailable(chart, regionNow)) {
       appEl.innerHTML =
         '<section class="path-page path-simple-page">' +
-          '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+          '<div class="path-top-actions"><a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+          '<button type="button" class="ghost-btn compact" id="randomTargetBtn">随机选目标</button></div>' +
           regionWarningHtml(chart, regionNow) +
           '<div class="simple-hero region-blocked-hero">' +
             '<div class="simple-hero-cover">' + coverHtml(chart.song_id, chart.title, 'cover-path-target', true) + '</div>' +
@@ -1283,7 +1592,8 @@
       '</div>';
     appEl.innerHTML =
       '<section class="path-page path-simple-page">' +
-        '<a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+        '<div class="path-top-actions"><a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
+          '<button type="button" class="ghost-btn compact" id="randomTargetBtn">随机选目标</button></div>' +
         '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
           regionSwitchHtml(regionNow) + '</div>' +
         '<div class="region-bar stamina-bar"><span class="region-filter-label">今天体力</span>' +
@@ -1751,6 +2061,8 @@
       });
     }
 
+    var randomTargetBtn = document.getElementById('randomTargetBtn');
+    if (randomTargetBtn) randomTargetBtn.addEventListener('click', function () { randomBoundTarget('target'); });
     if (simpleForm) {
       simpleForm.addEventListener('submit', function (event) {
         event.preventDefault();
@@ -3661,6 +3973,7 @@
           (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
         '</div><a class="ghost-btn compact" href="#/scores">全成绩 →</a></div>' +
       '</header>' +
+      fortuneCardHtml((data.user_name || '') + '|' + (s.rating || ''), data.user_name || '今日签') +
       '<div class="review-summary-grid">' +
         reviewStatCardHtml('Rating', fmtRating(s.rating),
           '最高 ' + fmtRating(s.highest_rating) + ' · B35 ' + fmtRating(s.b35) + ' + B15 ' + fmtRating(s.b15)) +
@@ -4540,6 +4853,8 @@
       : '';
     var scanLabel = '完整扫码';
     var autoNotice = autoRefreshFallbackHtml(data.meta);
+    var fortuneSeed = ((data.user && data.user.name) || '') + '|' + ((data.user && data.user.rating) || '');
+    var fortune = fortuneCardHtml(fortuneSeed, (data.user && data.user.name) || '今日签');
     page.innerHTML =
       '<header class="b50-head">' +
         '<p class="eyebrow">BEST 50</p>' +
@@ -4561,6 +4876,7 @@
           '</div>' +
         '</div>' +
       '</header>' +
+      fortune +
       '<div class="rating-grid">' +
         '<div class="rating-card main">' +
           '<span class="rating-label">Rating</span>' +
@@ -4756,6 +5072,16 @@
     }
   }
 
+  function renderArcades() {
+    if (!window.MaimaiArcades || typeof window.MaimaiArcades.render !== 'function') {
+      setTitle('机厅 / 工具');
+      appEl.innerHTML = '<div class="service-need-card"><p class="eyebrow">ARCADE MAP</p>' +
+        '<h2>机厅模块未加载</h2><p class="muted">请确认 arcades.js 与 Leaflet 随包发布后刷新。</p></div>';
+      return;
+    }
+    window.MaimaiArcades.render(appEl, { setTitle: setTitle });
+  }
+
   function handleRoute() {
     var next = parseRoute();
     var previous = renderedRoute;
@@ -4781,6 +5107,8 @@
       renderAnalysis();
     } else if (next.name === 'ability') {
       renderAbility();
+    } else if (next.name === 'arcades') {
+      renderArcades();
     } else {
       var chart = charts[next.index];
       if (!chart) renderNotFound();

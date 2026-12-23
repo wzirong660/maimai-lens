@@ -211,12 +211,21 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 | 文件 | 原始大小 | gzip（level 9） |
 |---|---:|---:|
-| `data/charts.json` | 8,580,958 bytes（约 8.58 MB） | 1,465,459 bytes（约 1.47 MB） |
+| `data/charts.json` | 8,768,380 bytes（约 8.77 MB） | 1,465,459 bytes（约 1.47 MB） |
 | `data/charts.json.gz` | 1,465,459 bytes（随包携带的预压缩副本） | — |
 | `covers/`（1743 个本地 webp） | 约 10.74 MB | 按需加载，SW 运行时缓存 |
-| 整个 `web/`（含 data / covers / 源码） | 约 21.2 MB | 首次网络数据约 1.47 MB + 代码/图标 |
+| 整个 `web/`（含 data / covers / 源码） | 约 25 MB | 首次网络数据约 1.47 MB + 代码/图标 |
+| `data/arcades/arcades-cn.jsonl.gz` | 4.98 MB raw（裁剪后） | 759 KB（gzip；源 Arcadegent 12.83 MB） |
 
 纯静态托管开启 gzip / brotli 后，首次下载约 1.5 MB。`python3 -m http.server` **不会**自动 gzip，所以本地直接用 Python 静态服务会传输约 8.6 MB；使用 `api_server.py` 时浏览器会拿到约 1.47 MB 的 `charts.json.gz`。
+
+## 机厅 / 工具与娱乐入口（#/arcades，2026-12-24）
+
+- 数据：`data/arcades/` 是 Arcadegent 中国子集（MPL-2.0，快照 2026-11-29），4,152 家；默认舞萌 3,531 家，GCJ-02 3,410 家可地图。没有把 4,152 家塞进页面。
+- 页面：Leaflet 1.9.4（MIT，vendor）+ 高德 GCJ-02 栅格瓦片；城市级聚合（319 城市/舞萌筛选）→ 点击城市加载城市门店；省/市、店名/地址/拼音、机台类型、全部机种筛选；40 条分页；详情含交通/营业时间/机台版本价格/来源/日期；列表与地图联动；手机 390px 无横向溢出、地图可全屏。
+- API：`/api/arcades/meta`（≈27 KB）、`/api/arcades`（40 条约 19 KB）、`/api/arcades/map`（≈43 KB）、`/api/arcades/{id}`、`/api/arcades/status`。状态 30 秒缓存；外部源 isMaiDown；失败显示暂不可用。数据/许可/来源在页脚与 `data/arcades/`。
+- 娱乐：曲库随机抽一首/今天练什么、练法随机选目标（绑定 B50 后）；B50/回顾今日签；曲库猜歌/开字母；详情试听明确暂不可用。排卡/好友/谱面预览在工具页保留入口，不伪造数据；Rating 计算器可用。
+- 测试：`tests/test_arcades.py`、`tests/test_arcades_api.py`、`web/test_arcadetools.js`，以及浏览器 CDP 390px 截图验收；全量 142 个 Python 测试通过。
 
 ## 算法（与 `maimai_lens/chain.py` 对齐）
 
@@ -330,7 +339,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
-- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 136 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
+- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 142 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
 - 2026-12-23 区域过滤验收（Chromium CDP + WKWebView，生产 8765）：谱面库默认 CN 5653 张、切日服搜索 10560 回レ得到 4 条、全部 7095 张；`回レ！雪月花`、`コネクト[DX]` 及宴在 CN 模式被拦截/不进链；JP-only 目标切日服后可出链；同一首歌 `11007-5` CN Master 的 CN 链不含非 CN `11007-6` Re:MASTER；随机 20 条链所有节点均 CN；全量 5645 个 CN chart_id 目标解析通过；链/树/分享图/焦点表/B50/能力页区域标签显示，390px 无横向溢出；B50 自有成绩不筛选，能力页推荐与紫谱链按 CN 过滤。
 - 2026-12-23 默认 10 首 / 放宽验收（历史；其中“12/12 → 9 首”旧行为已被 2026-12-24 硬起点/同档修复覆盖，保留记录）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。

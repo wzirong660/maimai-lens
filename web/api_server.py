@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import pending_logout, player, regions  # noqa: E402
+from maimai_lens import arcades, pending_logout, player, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -73,6 +73,10 @@ RATE_LIMITS = {
     ("POST", "/api/auto-refresh/enable"): (20, 600),
     ("GET", "/api/avatar"): (120, 60),
     ("GET", "/api/me"): (300, 60),
+    ("GET", "/api/arcades"): (240, 60),
+    ("GET", "/api/arcades/map"): (240, 60),
+    ("GET", "/api/arcades/meta"): (120, 60),
+    ("GET", "/api/arcades/status"): (60, 60),
 }
 DEFAULT_RATE_LIMIT = (300, 60)
 RATE_LIMIT_EXEMPT = {"/api/health"}
@@ -604,6 +608,43 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, out)
             except Exception as e:
                 return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
+        if raw.startswith("/api/arcades"):
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                q = (qs.get("q") or [""])[0]
+                province = (qs.get("province") or [""])[0]
+                city = (qs.get("city") or [""])[0]
+                machine = (qs.get("machine") or ["all"])[0]
+                if raw == "/api/arcades/meta":
+                    return self._json(200, arcades.meta())
+                if raw == "/api/arcades/status":
+                    return self._json(200, arcades.status())
+                if raw == "/api/arcades/map":
+                    return self._json(200, arcades.map_payload(
+                        q=q, province=province, city=city, machine=machine))
+                if raw == "/api/arcades":
+                    return self._json(200, arcades.list_stores(
+                        q=q, province=province, city=city, machine=machine,
+                        page=(qs.get("page") or ["1"])[0],
+                        page_size=(qs.get("page_size") or ["40"])[0],
+                    ))
+                store_id = raw[len("/api/arcades/"):].strip("/")
+                if store_id.isdigit():
+                    store = arcades.detail(int(store_id))
+                    if not store:
+                        return self._json(404, {"ok": False, "error": "没有找到这家机厅"})
+                    return self._json(200, {
+                        "ok": True, "store": store,
+                        "license": arcades.load_manifest().get("license") or "MPL-2.0",
+                        "snapshot_at": (arcades.load_manifest().get("source") or {}).get("upstream_manifest_generated_at"),
+                    })
+                return self._json(404, {"ok": False, "error": "not found"})
+            except arcades.ArcadeDataUnavailable as exc:
+                return self._json(503, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                _log_api("arcades failed path=%s", raw)
+                return self._json(400, {"ok": False, "error": "机厅数据读取失败，请稍后重试"})
 
         if raw == "/api/chains":
             try:
