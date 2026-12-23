@@ -7,6 +7,7 @@ data once (about a minute) and stores it under data/players/<uid>/.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import sys
@@ -23,6 +24,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from maimai_lens import player  # noqa: E402
+from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
 DATA_DIR = Path(DATA_DIR)
@@ -36,10 +38,9 @@ try:
     AUTO_REFRESH_MINUTES = float(os.environ.get("MAIMAI_LENS_AUTO_REFRESH_MINUTES", "30"))
 except ValueError:
     AUTO_REFRESH_MINUTES = 30.0
-try:
-    BIND_CONCURRENCY = max(1, int(os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "3")))
-except ValueError:
-    BIND_CONCURRENCY = 3
+BIND_CONCURRENCY = parse_bind_concurrency(
+    os.environ.get("MAIMAI_LENS_BIND_CONCURRENCY", "3")
+)
 
 # Auto-refresh and manual score sync stay exclusive with each other. QR binds
 # for *different players* may run in parallel: each sdgb_client owns its own
@@ -51,6 +52,44 @@ _bind_gate = threading.BoundedSemaphore(BIND_CONCURRENCY)
 _session_lock = threading.Lock()
 _cache_lock = threading.Lock()
 _CACHE = {}
+_bind_log_lock = threading.Lock()
+_bind_log_seq = 0
+
+
+def _next_bind_id() -> str:
+    global _bind_log_seq
+    with _bind_log_lock:
+        _bind_log_seq += 1
+        seq = _bind_log_seq
+    return "b%d" % seq
+
+
+def _stamp() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _log_bind(fmt, *args) -> None:
+    sys.stderr.write("[bind] " + (fmt % args) + "\n")
+    sys.stderr.flush()
+
+
+def _configure_sdgb_logout_logging() -> None:
+    """Print the sdgb client's logout confirmation for bind acceptance.
+
+    The third-party sdgb client logs the 62-second wait and ``登出已确认`` at
+    DEBUG.  Keep only logout-related records: its other DEBUG records can
+    include proxy configuration, which should not be written to the log.
+    """
+    logger = logging.getLogger("sdgb_workflow")
+    if getattr(logger, "_maimai_lens_configured", False):
+        return
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("[sdgb] %(message)s"))
+    handler.addFilter(lambda record: "登出" in record.getMessage())
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    logger._maimai_lens_configured = True
 
 
 def _load_sessions() -> dict:
@@ -185,7 +224,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
 
         if raw == "/api/config":
-            return self._json(200, {"invite_required": bool(INVITE_CODE)})
+            return self._json(200, {"invite_required": bool(INVITE_CODE), "bind_concurrency": BIND_CONCURRENCY})
 
         if raw == "/api/me":
             uid = _uid_from_cookie(self)
@@ -265,20 +304,35 @@ class Handler(SimpleHTTPRequestHandler):
                 _bind_lock.release()
         if path != "/api/b50":
             return self._json(404, {"ok": False, "error": "not found"})
+        bind_id = _next_bind_id()
+        bind_started = time.monotonic()
+        bind_started_at = _stamp()
+        queue_seconds = 0.0
+        _log_bind("%s start at=%s", bind_id, bind_started_at)
         try:
             n = int(self.headers.get("Content-Length") or 0)
             data = json.loads(self.rfile.read(n) or b"{}")
             from maimai_lens import qr_extract
             qr = qr_extract.normalize_qr(data.get("qr") or "")
             if not qr:
-                sys.stderr.write("[bind] rejected: unrecognized QR payload\n")
+                _log_bind("%s reject reason=unrecognized_qr elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
                 return self._json(400, {"ok": False, "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"})
             if INVITE_CODE and str(data.get("invite") or "") != INVITE_CODE:
+                _log_bind("%s reject reason=invite elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
                 return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
             with _bind_gate:
+                queue_seconds = time.monotonic() - bind_started
                 raw_player = qr_extract.bind_sync(qr, DATA_DIR)
             profile = player.build_profile(raw_player, _rows())
             sid = _new_session(profile["user_id"])
+            elapsed = time.monotonic() - bind_started
+            bind_elapsed = (raw_player.get("_saved") or {}).get("elapsed_seconds")
+            _log_bind(
+                "%s ok uid=%s start=%s end=%s elapsed=%.1fs queue=%.1fs bind=%s rating=%s",
+                bind_id, profile["user_id"], bind_started_at, _stamp(), elapsed,
+                queue_seconds, ("%.1fs" % bind_elapsed) if bind_elapsed is not None else "?",
+                profile.get("rating"),
+            )
             out = {
                 "ok": True,
                 "rating": profile["rating"],
@@ -292,8 +346,19 @@ class Handler(SimpleHTTPRequestHandler):
                 "meta": _data_meta(profile["user_id"], raw_player),
             }
             return self._json(200, out, cookie=self._cookie_header(sid))
+        except PlayerBusyError as e:
+            _log_bind(
+                "%s busy start=%s end=%s elapsed=%.1fs queue=%.1fs error=%s",
+                bind_id, bind_started_at, _stamp(), time.monotonic() - bind_started,
+                queue_seconds, e,
+            )
+            return self._json(409, {"ok": False, "error": str(e)})
         except Exception as e:
-            sys.stderr.write("[bind] failed: %s: %s\n" % (type(e).__name__, e))
+            _log_bind(
+                "%s fail start=%s end=%s elapsed=%.1fs queue=%.1fs error=%s: %s",
+                bind_id, bind_started_at, _stamp(), time.monotonic() - bind_started,
+                queue_seconds, type(e).__name__, e,
+            )
             return self._json(400, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
 
@@ -482,6 +547,8 @@ if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     host = os.environ.get("MAIMAI_LENS_HOST", "127.0.0.1")
     print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
+    print("bind concurrency: %d" % BIND_CONCURRENCY, flush=True)
+    _configure_sdgb_logout_logging()
     if AUTO_REFRESH_MINUTES > 0:
         threading.Thread(target=_auto_refresh_loop, name="arcade-auto-refresh", daemon=True).start()
     LensHTTPServer((host, port), Handler).serve_forever()

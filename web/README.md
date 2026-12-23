@@ -83,7 +83,7 @@ python3 web/api_server.py 8765
 - 进入时间：页面每次进入 `#/b50` 都 `GET /api/b50`。
 - 有绑定数据：显示 Rating / B35 / B15 三张评分卡片，以及 B35、B15 两张表。列包括曲名、难度、定数、达成率、DX 分、单曲 rating，并按 `dx_rating` 降序排序（前端再次排序）。
 - 未绑定（404 JSON）：显示二维码输入框；粘贴 `SGWCMAID` 文本、机台链接或二维码图片后 `POST /api/b50`，成功后直接用返回数据刷新页面。标准文本、`MAID...` 文本和 `/qrcode/req/MAID...` 链接都会在服务端归一化；二维码图片只在本地浏览器解析。二维码通常几分钟过期。
-- 绑定并发：后端默认最多同时处理 3 个不同账号的扫码绑定（`MAIMAI_LENS_BIND_CONCURRENCY` 可调）；每次仍要等约 70 秒（主要安全登出等待），超过并发数的请求会排队。
+- 绑定并发：后端默认最多同时处理 3 个不同账号的扫码绑定（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法值回退 3）；每次仍要等约 70 秒（主要安全登出等待），超过并发数的请求会排队。同一 uid 不能同时发起第二个绑定/刷新（返回 409 和明确提示）；刷新和绑定按 uid 写锁串行。前端在绑定表单显示当前并发上限，并提示“满员会排队/二维码可能过期”；等待超过约 80 秒会显示可能正在排队的提示。
 - 绑定失败：把后端返回的 `error` 字符串原样显示在表单错误区，同时保留输入内容。
 - 点击 B50 行：用 `title + level_index + level_value` 在 `charts.json` 里匹配谱面。标题比较会做 NFKC（全半角归一）、大小写折叠，并去掉末尾 `[DX]`/`[SD]`；`ReMASTER` 与 `Re:MASTER` 视为同一难度。匹配成功后跳到 `#/chart/<行号>` 详情页；找不到时提示 **「不在谱面库」**。
 - 纯静态托管（GitHub Pages 等）：`/api/b50` 会 404（可能是 HTML），页面显示 **「B50 需要本地服务」**，不影响谱面库和链路功能。
@@ -239,6 +239,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - `python3 -m unittest tests.test_multichain`: 用合成 38 维分段数据验证配置聚类、候选匹配和“每条链以目标收尾”；需要 web 依赖中的 numpy。
 - `python3 -m unittest tests.test_qr_normalize`: 验证 SGWCMAID 文本、WeChat 链接、MAID 文本和空白字符的归一化。
+- `python3 -m unittest tests.test_bind_concurrency`: 验证并发环境变量 0/负数/非整数回退 3、同 uid 绑定锁与刷新锁互斥、不同 uid 可并行、单次二维码解析缓存（sdgb_client 复用首次解析结果）。
 
 在项目根目录：
 

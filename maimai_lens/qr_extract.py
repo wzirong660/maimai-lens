@@ -15,10 +15,12 @@ import base64
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import concurrency
 from .paths import DATA_DIR
 
 USER_ENDPOINTS = [
@@ -28,6 +30,34 @@ USER_ENDPOINTS = [
     "UserRecommendSelectMusic", "UserScoreRanking", "UserFriendSeasonRanking",
     "UserCard",
 ]
+
+# The sdgb client normally calls qr_api inside its own context manager.  For
+# per-player locking we parse once up front, take the player lock, then let
+# sdgb_client reuse that response without a second Aime request.  Without the
+# cache, a fresh QR can fail the second parse on the title server.
+_QR_API_PATCH_LOCK = threading.Lock()
+_QR_API_PATCHED = False
+_QR_CACHE = threading.local()
+
+
+def _install_qr_api_cache() -> None:
+    global _QR_API_PATCHED
+    if _QR_API_PATCHED:
+        return
+    with _QR_API_PATCH_LOCK:
+        if _QR_API_PATCHED:
+            return
+        import nonebot_plugin_rikka_extra._client as client_module
+        original = client_module.qr_api
+
+        async def cached_qr_api(qr_code):
+            cached = getattr(_QR_CACHE, "response", None)
+            if cached is not None and cached[0] == qr_code:
+                return cached[1]
+            return await original(qr_code)
+
+        client_module.qr_api = cached_qr_api
+        _QR_API_PATCHED = True
 
 
 async def _call(ctx, api: str, payload: dict):
@@ -160,8 +190,14 @@ def normalize_qr(raw: str) -> str:
     return ""
 
 
-async def fetch_raw(qr: str) -> dict:
-    """Log in with a fresh QR and return every API response (about a minute)."""
+async def fetch_raw(qr: str, *, hold_lock: bool = False) -> dict:
+    """Log in with a fresh QR and return every API response (about a minute).
+
+    Only one Aime QR parse is performed: we parse first to learn the player
+    UID, take a per-player lock, and let ``sdgb_client`` reuse that same parse
+    response.  The lock stays held through the raw.json write when
+    ``hold_lock`` is true (``bind_sync`` releases it after saving).
+    """
     qr = normalize_qr(qr)
     if not qr:
         raise ValueError(
@@ -169,13 +205,20 @@ async def fetch_raw(qr: str) -> dict:
         )
     try:
         from nonebot_plugin_rikka_extra._client import sdgb_client
+        from nonebot_plugin_rikka_extra.sdgb.chime import qr_api as raw_qr_api
     except Exception as exc:  # pragma: no cover - depends on optional env
         raise RuntimeError("QR 抓取需要 nonebot-plugin-rikka-extra（Python 3.10/3.11）") from exc
+    _install_qr_api_cache()
+    qr_response = await raw_qr_api(qr)
+    if qr_response.get("errorID") != 0:
+        raise RuntimeError("二维码解析失败。可能使用了过期的二维码或是二维码格式不正确。")
+    uid = str(qr_response.get("userID") or "")
+    if not uid or uid in ("-1", "0"):
+        raise RuntimeError("二维码解析失败。可能使用了过期的二维码或是二维码格式不正确。")
+    if not concurrency.try_acquire_binding_lock(uid):
+        raise concurrency.PlayerBusyError("该玩家正在绑定或同步成绩，请稍后再试；如二维码将过期请重新获取")
     credential = None
-    # 2026-12-23: On a fresh QR, calling get_uid_encrypted immediately before
-    # sdgb_client made the title-server QR parse fail.  Only one QR-consumer
-    # call is safe.  Keep credential capture opt-in until a single-parse flow
-    # is implemented; binding itself must not depend on it.
+    # Auto-update credential capture is intentionally off by default (R9).
     if os.environ.get("MAIMAI_LENS_CAPTURE_CREDENTIAL", "").strip().lower() in (
         "1", "true", "yes", "on",
     ):
@@ -184,10 +227,20 @@ async def fetch_raw(qr: str) -> dict:
             credential = await asyncio.wait_for(arcade_sync.capture_credential(qr), timeout=8)
         except Exception:
             credential = None
-    async with sdgb_client(qr) as ctx:
-        raw = await _fetch_all(ctx)
+    _QR_CACHE.response = (qr, qr_response)
+    try:
+        async with sdgb_client(qr) as ctx:
+            raw = await _fetch_all(ctx)
+    except Exception:
+        _QR_CACHE.response = None
+        concurrency.release_binding_lock()
+        raise
+    finally:
+        _QR_CACHE.response = None
     if credential:
         raw["_arcade_credential"] = credential
+    if not hold_lock:
+        concurrency.release_binding_lock()
     return raw
 
 
@@ -238,10 +291,17 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
 
 
 def bind_sync(qr: str, data_dir: str | Path | None = None) -> dict:
-    """Synchronous helper for the web server (runs one asyncio loop)."""
+    """Synchronous helper for the web server (runs one asyncio loop).
+
+    The per-player lock is held until raw.json (and any credential/portrait
+    side files) has been atomically written.
+    """
     started = time.time()
-    raw = asyncio.run(fetch_raw(qr))
-    raw_path, portraits = save_raw(raw, data_dir)
-    raw["_saved"] = {"raw": str(raw_path), "portraits": [str(p) for p in portraits],
-                     "elapsed_seconds": round(time.time() - started, 1)}
-    return raw
+    try:
+        raw = asyncio.run(fetch_raw(qr, hold_lock=True))
+        raw_path, portraits = save_raw(raw, data_dir)
+        raw["_saved"] = {"raw": str(raw_path), "portraits": [str(p) for p in portraits],
+                         "elapsed_seconds": round(time.time() - started, 1)}
+        return raw
+    finally:
+        concurrency.release_binding_lock()

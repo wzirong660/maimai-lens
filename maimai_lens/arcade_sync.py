@@ -21,7 +21,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import ability, player
+from . import ability, concurrency, player
 from .paths import DATA_DIR
 
 CREDENTIAL_FILE = "arcade_credential.json"
@@ -361,6 +361,14 @@ def _write_raw(uid, raw, data_dir=None) -> Path:
 
 def refresh_player_sync(uid, data_dir=None, rows=None) -> dict:
     """Fetch Arcade scores and update one player's raw.json."""
+    # A QR bind for this same uid holds the same lock from login through its
+    # raw.json write.  Waiting here is safe and prevents the bind/refresh
+    # pair from overwriting each other's snapshot.
+    with concurrency.player_lock(uid):
+        return _refresh_player_sync_locked(uid, data_dir, rows)
+
+
+def _refresh_player_sync_locked(uid, data_dir=None, rows=None) -> dict:
     if not available():
         raise ArcadeSyncError("自动更新组件未安装：请安装 maimai-ffi（pip install -e '.[arcade]'）")
     credential = load_credential(uid, data_dir)

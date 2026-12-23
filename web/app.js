@@ -2286,9 +2286,9 @@
             '<span class="field-label">邀请码（测试服需要时填写）</span>' +
             '<input id="b50Invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="向分享链接的人要">' +
           '</label>' +
-          '<p class="form-hint">二维码通常几分钟内过期；过期请重新获取。</p>' +
+          '<p class="form-hint" id="b50BindConcurrencyHint">最多同时绑定 3 人；如已满会自动排队，可能需要等待下一轮。二维码通常几分钟内过期，过期请重新获取。</p>' +
           '<div class="form-error" id="b50BindError" role="alert"></div>' +
-          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟）…</p>' +
+          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 1 分钟；若前面有人，需要等待绑定槽位）…</p>' +
           '<button type="submit" class="primary-btn wide" id="b50BindBtn">' + submitLabel + '</button>' +
         '</form>' +
       '</div>';
@@ -2300,6 +2300,7 @@
     var inviteWrap = page.querySelector('#b50InviteWrap');
     var inviteEl = page.querySelector('#b50Invite');
     var progressEl = page.querySelector('#b50BindProgress');
+    var concurrencyHint = page.querySelector('#b50BindConcurrencyHint');
     var fileInput = page.querySelector('#b50QrFile');
 
     function useQrFile(file) {
@@ -2342,6 +2343,10 @@
 
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
+      if (cfg && cfg.bind_concurrency && concurrencyHint) {
+        concurrencyHint.textContent = '最多同时绑定 ' + cfg.bind_concurrency +
+          ' 人；如已满会自动排队，可能需要等待下一轮。二维码通常几分钟内过期，过期请重新获取。';
+      }
     }).catch(function () {});
 
     form.addEventListener('submit', function (event) {
@@ -2355,7 +2360,15 @@
       }
       button.disabled = true;
       button.textContent = '提取中…';
-      if (progressEl) progressEl.hidden = false;
+      if (progressEl) {
+        progressEl.hidden = false;
+        progressEl.textContent = '正在登录并提取全部数据（约 1 分钟；若前面有人，需要等待绑定槽位）…';
+      }
+      var slowTimer = setTimeout(function () {
+        if (progressEl) {
+          progressEl.textContent = '仍在处理，可能正在等待绑定槽位；二维码通常几分钟内过期，请留意有效期。';
+        }
+      }, 80000);
 
       fetch('/api/b50', {
         method: 'POST',
@@ -2370,6 +2383,7 @@
           return { response: response, data: data };
         });
       }).then(function (result) {
+        clearTimeout(slowTimer);
         if (!pageAlive(page)) return;
         var response = result.response;
         var data = result.data;
@@ -2392,6 +2406,7 @@
         button.textContent = submitLabel;
         if (progressEl) progressEl.hidden = true;
       }).catch(function () {
+        clearTimeout(slowTimer);
         if (!pageAlive(page)) return;
         errorEl.textContent = '无法连接本地 B50 服务';
         button.disabled = false;

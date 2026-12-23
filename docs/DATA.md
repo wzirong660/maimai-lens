@@ -63,7 +63,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 默认的 `web/api_server.py` 只绑定 `127.0.0.1`；**不要把 8765 直接暴露公网**。
 - 小范围测试可以设置 `MAIMAI_LENS_INVITE` 共享邀请码，并通过 HTTPS 隧道（Cloudflare Tunnel / Tailscale Funnel 等）对外；每个浏览器有独立的会话 cookie，数据按玩家分目录保存，互不可见。
 - 不要设置 `MAIMAI_LENS_DEV_UID`（它会让未绑定的访客直接看到该玩家数据）；也不要绑定 `0.0.0.0` 到没有 TLS/限流的公网接口。
-- 每次 `POST /api/b50` 会完成一次约 70 秒的官方登录（含安全登出）；默认最多 3 个不同账号同时绑定（`MAIMAI_LENS_BIND_CONCURRENCY` 可调），超出的请求排队。二维码只在内存中使用，不落盘；当前绑定不自动保存长期凭据，自动更新暂缓。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）。
+- 每次 `POST /api/b50` 会完成一次约 70 秒的官方登录（含安全登出）；默认最多 3 个不同账号同时绑定（`MAIMAI_LENS_BIND_CONCURRENCY` 可调，非法/小于 1 回退 3），超出的请求排队。同一 uid 的绑定与刷新、绑定与绑定之间用按玩家锁互斥，不能同时写 raw.json；绑定不占用手动刷新/自动更新之间的 `_bind_lock`。二维码只在内存中使用，不落盘；当前绑定不自动保存长期凭据，自动更新暂缓。后台自动更新由 `MAIMAI_LENS_AUTO_REFRESH_MINUTES` 控制（默认 30 分钟，`0` 关闭），只读取简化成绩（不含 PC / FC / FS）。
 - 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、限流、删除与审计。在线部署时只把代码放进镜像，玩家数据挂载在持久化私有卷里。
 
 ## 删除自己的数据
