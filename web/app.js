@@ -4928,6 +4928,11 @@
       '<div class="b50-bind-card">' +
         '<p class="eyebrow">' + (rebind ? 'RE-SCAN' : 'BIND PLAYER') + '</p>' +
         '<h2>' + title + '</h2>' +
+        '<div class="b50-qq-entry">' +
+          '<div><strong>想在 QQ 里查 B50？</strong>' +
+            '<span>绑定后，在群里 @机器人 直接发“B50”查文字摘要。</span></div>' +
+          '<button type="button" class="ghost-btn compact" data-qq-bind>绑定 QQ</button>' +
+        '</div>' +
         '<p class="muted">' + desc + '</p>' +
         (notice ? '<p class="b50-notice' + (isError ? ' error' : '') + '">' +
           esc(notice) + '</p>' : '') +
@@ -5258,6 +5263,354 @@
     });
   }
 
+  var qqBindOverlay = null;
+  var qqBindTimer = null;
+  var qqBindPollTimer = null;
+  var qqBindExpiresAt = 0;
+  var qqBindExpired = false;
+  var qqBindCode = '';
+  var qqBindKeyHandler = null;
+
+  function qqBindBody() {
+    return document.getElementById('qqBindBody');
+  }
+
+  function qqBindSetError(message) {
+    var el = document.getElementById('qqBindError') || document.getElementById('qqCodeError');
+    if (el) el.textContent = message || '';
+  }
+
+  function qqBindStopTimers() {
+    if (qqBindTimer) { clearInterval(qqBindTimer); qqBindTimer = null; }
+    if (qqBindPollTimer) { clearInterval(qqBindPollTimer); qqBindPollTimer = null; }
+  }
+
+  function qqBindClose() {
+    qqBindStopTimers();
+    if (qqBindKeyHandler) {
+      document.removeEventListener('keydown', qqBindKeyHandler, true);
+      qqBindKeyHandler = null;
+    }
+    if (qqBindOverlay) {
+      qqBindOverlay.remove();
+      qqBindOverlay = null;
+    }
+    document.body.classList.remove('qq-bind-open');
+    qqBindCode = '';
+    qqBindExpired = false;
+  }
+
+  function qqBindKey(event) {
+    if (event.key === 'Escape' && qqBindOverlay) qqBindClose();
+  }
+
+  function qqBindNoPlayer() {
+    var body = qqBindBody();
+    if (!body) return;
+    body.innerHTML =
+      '<div class="qq-bind-empty">' +
+        '<span class="badge badge-missing">还没有 B50 玩家数据</span>' +
+        '<h3>先完成 B50 二维码绑定</h3>' +
+        '<p>QQ 绑定对象是当前浏览器会话对应的网站玩家。请先关闭本面板，在 B50 页完成一次二维码绑定，再回来生成绑定码。</p>' +
+        '<a class="primary-btn wide" href="#/b50" data-qq-close>去 B50 绑定</a>' +
+      '</div>';
+  }
+
+  function qqBindServiceError(message) {
+    var body = qqBindBody();
+    if (!body) return;
+    body.innerHTML =
+      '<div class="qq-bind-empty">' +
+        '<span class="badge badge-missing">暂不可用</span>' +
+        '<h3>QQ 绑定服务暂时不可用</h3>' +
+        '<p>' + esc(message || '请稍后重试。') + '</p>' +
+        '<button type="button" class="ghost-btn wide" data-qq-action="retry">重新检测</button>' +
+      '</div>';
+  }
+
+  function qqBindUnbound(message) {
+    var body = qqBindBody();
+    if (!body) return;
+    body.innerHTML =
+      '<div class="qq-bind-intro">' +
+        '<p>把当前网站玩家的 B50 关联到一个 QQ。绑定后，在 QQ 群里 @机器人 直接发 <code>B50</code> 就能查文字摘要。</p>' +
+        '<ul class="qq-bind-rules">' +
+          '<li>只用于把 QQ 与当前网站玩家关联，不代表登录或转让账号。</li>' +
+          '<li>绑定码 6 位数字，约 10 分钟内有效，一次性；重新生成后旧码立即作废。</li>' +
+          '<li>不要发到公开群；只在群里 @机器人 发“绑定 123456”，不要加 ! 或 #。</li>' +
+        '</ul>' +
+      '</div>' +
+      '<button type="button" class="primary-btn wide" data-qq-action="generate">生成绑定码</button>' +
+      '<div class="qq-bind-error" id="qqBindError" role="alert">' + esc(message || '') + '</div>' +
+      '<p class="qq-bind-foot">生成码只显示一次；关闭面板后如果还需要，请重新生成。</p>';
+  }
+
+  function qqBindBound(status) {
+    var body = qqBindBody();
+    if (!body) return;
+    var nickname = status.nickname || 'QQ 用户';
+    body.innerHTML =
+      '<div class="qq-bind-bound">' +
+        '<span class="badge qq-bound-badge">已绑定</span>' +
+        '<h3>已绑定 QQ</h3>' +
+        '<p class="qq-bound-name">' + esc(nickname) + '</p>' +
+        '<p class="qq-bound-meta">' + esc(status.hint || '标识 —') + '</p>' +
+        '<p class="qq-bound-time">绑定时间：' + esc(fmtDateTime(status.boundAt)) + '</p>' +
+        '<p class="muted">在群里 @机器人 直接发 <code>B50</code> 即可查询 B50 摘要。网站不展示完整 QQ 标识或玩家 UID。</p>' +
+        '<button type="button" class="ghost-btn wide" data-qq-action="unbind">解绑 QQ</button>' +
+        '<div class="qq-bind-error" id="qqBindError" role="alert"></div>' +
+      '</div>';
+  }
+
+  function qqBindConfirmUnbind() {
+    var body = qqBindBody();
+    if (!body) return;
+    body.innerHTML =
+      '<div class="qq-bind-empty qq-bind-confirm">' +
+        '<span class="badge badge-missing">解绑确认</span>' +
+        '<h3>确认解绑 QQ？</h3>' +
+        '<p>解绑后，这个 QQ 在群里发 B50 会提示尚未绑定。网站可以随时重新生成绑定码。</p>' +
+        '<div class="qq-bind-confirm-actions">' +
+          '<button type="button" class="primary-btn wide" data-qq-action="unbind-confirm">确认解绑</button>' +
+          '<button type="button" class="ghost-btn wide" data-qq-action="cancel-unbind">取消</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function qqBindCountdown() {
+    var el = document.getElementById('qqBindTimer');
+    if (!el) return;
+    var left = qqBindExpiresAt - Date.now();
+    if (left <= 0) {
+      qqBindExpired = true;
+      el.textContent = '已过期，请重新生成';
+      if (qqBindTimer) { clearInterval(qqBindTimer); qqBindTimer = null; }
+      return;
+    }
+    var seconds = Math.ceil(left / 1000);
+    var mm = Math.floor(seconds / 60);
+    var ss = seconds % 60;
+    el.textContent = '剩余 ' + (mm < 10 ? '0' + mm : mm) + ':' + (ss < 10 ? '0' + ss : ss);
+  }
+
+  function qqBindCodeView() {
+    var body = qqBindBody();
+    if (!body) return;
+    var code = qqBindCode || '';
+    body.innerHTML =
+      '<div class="qq-bind-code-card">' +
+        '<span class="qq-code-label">你的绑定码</span>' +
+        '<div class="qq-code-value" aria-label="6 位绑定码">' + esc(code.slice(0, 3)) +
+          '<span class="qq-code-gap" aria-hidden="true"> </span>' + esc(code.slice(3)) + '</div>' +
+        '<p class="qq-code-timer" id="qqBindTimer" aria-live="polite"></p>' +
+        '<div class="qq-bind-actions">' +
+          '<button type="button" class="primary-btn" data-qq-action="copy">复制绑定码</button>' +
+          '<button type="button" class="ghost-btn" data-qq-action="generate">重新生成</button>' +
+        '</div>' +
+        '<div class="qq-bind-error" id="qqCodeError" role="alert"></div>' +
+        '<p class="qq-code-command">在 QQ 群里 @机器人 直接发：<code>绑定 ' + esc(code) + '</code></p>' +
+        '<ul class="qq-bind-rules">' +
+          '<li>6 位数字，约 10 分钟内有效，一次性；关闭后不显示，重新生成会让旧码立即作废。</li>' +
+          '<li>只用于把 QQ 与当前网站玩家关联；不要发到公开群。</li>' +
+        '</ul>' +
+      '</div>';
+    qqBindExpired = false;
+    qqBindCountdown();
+  }
+
+  function qqBindPollStatus() {
+    if (!qqBindOverlay) return;
+    fetchJsonApi('/api/qq/status').then(function (result) {
+      if (!qqBindOverlay) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true && data.bound) {
+        qqBindStopTimers();
+        qqBindBound(data);
+      }
+    }).catch(function () {});
+  }
+
+  function qqBindStartTimers() {
+    qqBindStopTimers();
+    qqBindTimer = setInterval(qqBindCountdown, 1000);
+    qqBindPollTimer = setInterval(qqBindPollStatus, 5000);
+  }
+
+  function qqBindLoadStatus(notice) {
+    var body = qqBindBody();
+    if (!body) return;
+    qqBindStopTimers();
+    qqBindCode = '';
+    qqBindExpired = false;
+    body.innerHTML = '<div class="qq-bind-loading"><span class="spinner"></span>正在读取 QQ 绑定状态…</div>';
+    fetchJsonApi('/api/qq/status').then(function (result) {
+      if (!body || !qqBindOverlay) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true) {
+        if (data.bound) {
+          qqBindBound(data);
+          if (notice) qqBindSetError(notice);
+        } else {
+          qqBindUnbound(notice || '');
+        }
+        return;
+      }
+      if (result.response.status === 404 && data && /未绑定/.test(String(data.error || ''))) {
+        qqBindNoPlayer();
+        return;
+      }
+      qqBindServiceError((data && data.error) || 'QQ 绑定服务暂不可用，请稍后重试');
+    }).catch(function () {
+      if (body && qqBindOverlay) qqBindServiceError('无法连接本地服务');
+    });
+  }
+
+  function qqBindEnableActions() {
+    if (!qqBindOverlay) return;
+    var buttons = qqBindOverlay.querySelectorAll('[data-qq-action]');
+    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = false;
+  }
+
+  function qqBindGenerate() {
+    if (!qqBindOverlay) return;
+    var button = qqBindOverlay.querySelector('[data-qq-action="generate"]');
+    if (button) button.disabled = true;
+    qqBindSetError('');
+    fetch('/api/qq/bind-code', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: '{}'
+    }).then(function (response) {
+      return readApiJson(response).then(function (data) {
+        return { response: response, data: data };
+      });
+    }).then(function (result) {
+      if (!qqBindOverlay) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true && data.code) {
+        qqBindCode = String(data.code);
+        qqBindExpiresAt = Date.now() + Number(data.expiresIn || 600) * 1000;
+        qqBindExpired = false;
+        qqBindCodeView();
+        qqBindStartTimers();
+        return;
+      }
+      if (result.response.status === 404 && data && /找不到玩家数据|未绑定/.test(String(data.error || ''))) {
+        qqBindNoPlayer();
+        return;
+      }
+      if (data && data.code === 'already_bound') {
+        qqBindLoadStatus('当前网站账号已绑定 QQ，请先解绑后再生成绑定码。');
+        return;
+      }
+      var message = (data && data.error) || '生成绑定码失败，请稍后重试';
+      if (data && data.retry_after) message += '（约 ' + data.retry_after + ' 秒）';
+      if (qqBindCode && document.getElementById('qqBindTimer')) {
+        qqBindSetError(message);
+        qqBindEnableActions();
+      } else {
+        qqBindUnbound(message);
+      }
+    }).catch(function () {
+      if (!qqBindOverlay) return;
+      if (qqBindCode && document.getElementById('qqBindTimer')) {
+        qqBindSetError('无法连接本地服务，请稍后重试');
+        qqBindEnableActions();
+      } else {
+        qqBindServiceError('无法连接本地服务');
+      }
+    });
+  }
+
+  function qqBindCopyCode() {
+    if (!qqBindCode) return;
+    if (qqBindExpired) {
+      qqBindSetError('绑定码已过期，请重新生成');
+      return;
+    }
+    copyText(qqBindCode).then(function (ok) {
+      if (!qqBindOverlay) return;
+      if (ok) {
+        var button = qqBindOverlay.querySelector('[data-qq-action="copy"]');
+        if (button) button.textContent = '已复制';
+        qqBindSetError('');
+      } else {
+        qqBindSetError('复制失败，请长按绑定码手动选择');
+      }
+    });
+  }
+
+  function qqBindUnbind() {
+    fetch('/api/qq/unbind', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: '{}'
+    }).then(function (response) {
+      return readApiJson(response).then(function (data) {
+        return { response: response, data: data };
+      });
+    }).then(function (result) {
+      if (!qqBindOverlay) return;
+      var data = result.data;
+      if (result.response.ok && data && data.ok === true) {
+        qqBindStopTimers();
+        qqBindCode = '';
+        qqBindUnbound('已解绑 QQ。');
+        return;
+      }
+      if (result.response.status === 404 && data && /未绑定/.test(String(data.error || ''))) {
+        qqBindNoPlayer();
+        return;
+      }
+      qqBindLoadStatus((data && data.error) || '解绑失败，请稍后重试');
+    }).catch(function () {
+      if (qqBindOverlay) qqBindLoadStatus('无法连接本地服务，请稍后重试');
+    });
+  }
+
+  function qqBindAction(name) {
+    if (name === 'generate') return qqBindGenerate();
+    if (name === 'copy') return qqBindCopyCode();
+    if (name === 'unbind') return qqBindConfirmUnbind();
+    if (name === 'unbind-confirm') return qqBindUnbind();
+    if (name === 'cancel-unbind') return qqBindLoadStatus();
+    if (name === 'retry') return qqBindLoadStatus();
+  }
+
+  function qqBindClick(event) {
+    if (!qqBindOverlay) return;
+    if (event.target === qqBindOverlay || (event.target.closest && event.target.closest('[data-qq-close]'))) {
+      qqBindClose();
+      return;
+    }
+    var actionEl = event.target.closest ? event.target.closest('[data-qq-action]') : null;
+    if (!actionEl || actionEl.disabled) return;
+    event.preventDefault();
+    qqBindAction(actionEl.getAttribute('data-qq-action'));
+  }
+
+  function openQqBindModal() {
+    if (qqBindOverlay) qqBindClose();
+    var overlay = document.createElement('div');
+    overlay.className = 'qq-bind-overlay';
+    overlay.innerHTML =
+      '<div class="qq-bind-modal" role="dialog" aria-modal="true" aria-labelledby="qqBindTitle">' +
+        '<button type="button" class="qq-bind-x" data-qq-close aria-label="关闭">×</button>' +
+        '<p class="eyebrow">QQ BINDING</p>' +
+        '<h2 id="qqBindTitle">绑定 QQ</h2>' +
+        '<div id="qqBindBody" class="qq-bind-body"></div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    document.body.classList.add('qq-bind-open');
+    qqBindOverlay = overlay;
+    overlay.addEventListener('click', qqBindClick);
+    qqBindKeyHandler = qqBindKey;
+    document.addEventListener('keydown', qqBindKeyHandler, true);
+    qqBindLoadStatus();
+  }
+
   function renderB50() {
     setTitle('B50');
     appEl.innerHTML = '<section class="b50-page" id="b50Page">' +
@@ -5415,6 +5768,7 @@
           '<div class="b50-head-actions">' +
             '<button type="button" class="primary-btn compact" id="b50Profile">完整版画像</button>' +
             '<button type="button" class="ghost-btn" id="b50Image">B50 图片</button>' +
+            '<button type="button" class="ghost-btn" data-qq-bind>绑定 QQ</button>' +
             (syncEnabled ? '<button type="button" class="ghost-btn" id="b50Sync">同步成绩</button>' : '') +
             '<button type="button" class="ghost-btn" id="b50Scan">' + scanLabel + '</button>' +
             '<button type="button" class="ghost-btn" id="b50Refresh">刷新</button>' +
@@ -5632,6 +5986,7 @@
     var previous = renderedRoute;
 
     clearTimeout(searchTimer);
+    if (qqBindOverlay) qqBindClose();
     if (previous && previous.name === 'charts') {
       chartsScrollY = window.scrollY;
     }
@@ -5792,6 +6147,13 @@
         handleRoute();
       });
       document.addEventListener('click', function (event) {
+        var qqBindBtn = event.target && event.target.closest
+          ? event.target.closest('[data-qq-bind]') : null;
+        if (qqBindBtn) {
+          event.preventDefault();
+          openQqBindModal();
+          return;
+        }
         var scoreTab = event.target && event.target.closest
           ? event.target.closest('[data-scores-view]') : null;
         if (scoreTab) {

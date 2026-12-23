@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import arcades, chartsearch, pending_logout, player, progress, regions  # noqa: E402
+from maimai_lens import arcades, chartsearch, pending_logout, player, progress, qq_bridge, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -80,6 +80,9 @@ RATE_LIMITS = {
     ("GET", "/api/charts"): (240, 60),
     ("GET", "/api/tables"): (120, 60),
     ("GET", "/api/progress"): (120, 60),
+    ("GET", "/api/qq/status"): (300, 60),
+    ("POST", "/api/qq/bind-code"): (30, 600),
+    ("POST", "/api/qq/unbind"): (20, 600),
 }
 DEFAULT_RATE_LIMIT = (300, 60)
 RATE_LIMIT_EXEMPT = {"/api/health"}
@@ -96,6 +99,8 @@ _bind_gate = threading.BoundedSemaphore(BIND_CONCURRENCY)
 _session_lock = threading.Lock()
 _cache_lock = threading.Lock()
 _CACHE = {}
+_QQ_BRIDGE = None
+_qq_bridge_lock = threading.Lock()
 _bind_log_lock = threading.Lock()
 _bind_log_seq = 0
 
@@ -328,6 +333,15 @@ def _chart_catalog():
     return _CACHE["chart_catalog"]
 
 
+def _qq_bridge():
+    global _QQ_BRIDGE
+    if _QQ_BRIDGE is None:
+        with _qq_bridge_lock:
+            if _QQ_BRIDGE is None:
+                _QQ_BRIDGE = qq_bridge.QQBridge(DATA_DIR)
+    return _QQ_BRIDGE
+
+
 def _rows():
     if "rows" not in _CACHE:
         with _cache_lock:
@@ -422,6 +436,16 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         if "/api/" in (self.path or ""):
             sys.stderr.write("[api] " + (fmt % args) + "\n")
+
+    def log_request(self, code="-", size="-"):
+        # API query strings must never enter the shared log (QQ openids are
+        # passed by the internal bridge, and other routes can carry filters).
+        if "/api/" in (self.path or ""):
+            path = (self.path or "").split("?", 1)[0]
+            sys.stderr.write('[api] "%s %s %s" %s %s\n' % (
+                self.command or "?", path, self.request_version or "HTTP/1.1", code, size))
+            return
+        super().log_request(code=code, size=size)
 
     def _json(self, code, obj, cookie=None, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -593,6 +617,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
             profile = player.build_profile(raw_player, _rows())
             return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
+
+        if raw == "/api/qq/status":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            try:
+                status = _qq_bridge().status_by_uid(uid)
+                return self._json(200, {"ok": True, **status})
+            except Exception:
+                _log_api("qq status failed uid=%s", uid)
+                return self._json(500, {"ok": False, "error": "QQ 绑定状态读取失败，请稍后重试"})
 
         if raw in ("/api/scores", "/api/review"):
             uid = _uid_from_cookie(self)
@@ -769,6 +804,35 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if not self._rate_limit_allowed():
             return
+        if path == "/api/qq/bind-code":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            if not player.load_raw(uid, DATA_DIR):
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，请先完成 B50 二维码绑定"})
+            try:
+                info = _qq_bridge().generate_code(uid)
+                return self._json(200, {"ok": True, **info})
+            except qq_bridge.QQBridgeError as exc:
+                headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
+                status = 429 if exc.code in ("code_rate_limited", "too_many_attempts") else 400
+                payload = {"ok": False, "error": exc.message, "code": exc.code}
+                if exc.retry_after:
+                    payload["retry_after"] = int(exc.retry_after)
+                return self._json(status, payload, headers=headers)
+            except Exception:
+                _log_api("qq bind-code failed uid=%s", uid)
+                return self._json(500, {"ok": False, "error": "绑定码生成失败，请稍后重试"})
+        if path == "/api/qq/unbind":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            try:
+                result = _qq_bridge().unbind_by_uid(uid)
+                return self._json(200, result)
+            except Exception:
+                _log_api("qq unbind failed uid=%s", uid)
+                return self._json(500, {"ok": False, "error": "解绑失败，请稍后重试"})
         if path == "/api/auto-refresh/enable":
             return self._handle_auto_refresh_enable()
         if path == "/api/refresh":
@@ -1872,6 +1936,10 @@ def _auto_refresh_loop():
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     host = os.environ.get("MAIMAI_LENS_HOST", "127.0.0.1")
+    try:
+        qq_bridge_port = int(os.environ.get("MAIMAI_LENS_QQ_BRIDGE_PORT", "8766"))
+    except ValueError:
+        qq_bridge_port = 8766
     print("serving %s on http://%s:%d" % (HERE, host, port), flush=True)
     print("bind concurrency: %d" % BIND_CONCURRENCY, flush=True)
     if INVITE_CODE and len(INVITE_CODE) < 16:
@@ -1879,6 +1947,15 @@ if __name__ == "__main__":
               "invite code before sharing publicly" % len(INVITE_CODE), flush=True)
     _log_startup_pending_logouts()
     _configure_sdgb_logout_logging()
+    if qq_bridge_port > 0:
+        try:
+            from maimai_lens import qq_bridge_http
+            bridge_server = qq_bridge_http.start_local_bridge(DATA_DIR, port=qq_bridge_port)
+            print("qq bridge on http://127.0.0.1:%d (token-protected, loopback only)" %
+                  bridge_server.server_address[1], flush=True)
+        except Exception as exc:
+            sys.stderr.write("[qq-bridge] start failed: %s: %s\n" % (type(exc).__name__, exc))
+            sys.stderr.flush()
     if AUTO_REFRESH_MINUTES > 0:
         threading.Thread(target=_auto_refresh_loop, name="arcade-auto-refresh", daemon=True).start()
     LensHTTPServer((host, port), Handler).serve_forever()
