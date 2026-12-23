@@ -150,6 +150,10 @@ class ChainV2Test(unittest.TestCase):
         self.assertGreaterEqual(data["actual"]["min_level"], 13.2)
         self.assertNotIn("7.8", str(data["actual"]))
         self.assertIn("能力带", data["reason"])
+        recommended = sorted(data["chains"], key=lambda c: (
+            -float(c["average_similarity"]), len(c["path"])))[0]
+        self.assertIn("推荐链 %d 首舒适带 + %d 首挑战带" % (
+            recommended["comfort_count"], recommended["challenge_count"]), data["reason"])
 
     def test_locked14_is_hard_and_keeps_short_low_match_routes(self):
         data = api_server._api_chains(_query(min_level=14.0, lock=True), uid="11753521")

@@ -950,6 +950,19 @@ def _chain_actual_v2(result, requested):
     return actual
 
 
+def _v2_recommended_chain(chains):
+    """Mirror the client's recommended-chain ordering (similarity, then steps)."""
+    if not chains:
+        return None
+    return sorted(
+        chains,
+        key=lambda c: (
+            -(float(c.get("average_similarity") or 0.0)),
+            len(c.get("path") or []),
+        ),
+    )[0]
+
+
 def _chain_reason_v2(result, requested, actual, relaxed, fallback=False, today="standard"):
     mode = str(result.get("min_level_mode") or "ability")
     suggestion = result.get("min_level_suggestion")
@@ -972,12 +985,13 @@ def _chain_reason_v2(result, requested, actual, relaxed, fallback=False, today="
     elif low is not None and high is not None:
         parts.append("按玩家能力带 %.1f–%.1f 安排" % (float(low), float(high)))
     chains = result.get("chains") or []
-    if chains:
-        dist = chains[0].get("distribution") or {}
+    recommended = _v2_recommended_chain(chains)
+    if recommended:
+        dist = recommended.get("distribution") or {}
         if dist:
-            parts.append("首链 %d 首舒适带 + %d 首挑战带（含目标）" % (
+            parts.append("推荐链 %d 首舒适带 + %d 首挑战带（含目标）" % (
                 int(dist.get("comfort") or 0), int(dist.get("challenge") or 0)))
-        sessions = int(chains[0].get("session_count") or 1)
+        sessions = int(recommended.get("session_count") or 1)
         if sessions > 1:
             parts.append("建议拆成 %d 次练" % sessions)
     if int(actual.get("steps") or 0) < int(requested.get("steps") or 0):
