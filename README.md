@@ -262,7 +262,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 文字/卡片摘要都不返回 UID、完整 openid、其他玩家数据；B50/最近/查成绩等图片内容也不显示这些值。
 - 内部 HTTP：主服务启动时另起 `127.0.0.1:8766`，只接受 `X-QQ-Bridge-Token`（token 在 `data/qq_bridge/token`，600）；提供 `POST /api/qq/bind`、`GET /api/qq/b50`、`GET /api/qq/status-by-openid`、`POST /api/qq/unbind-by-openid`、`POST /api/qq/command`（图片优先结构化）与 `/api/qq/health`。公网 8765 的 `/api/qq/bind`、`/api/qq/command` 为 404，公网 8766 不可达。请求日志只记方法/路径，不记 query/body。
 - 存储：`data/qq_bridge/` 700；SQLite/secret/token 600。码用 `HMAC-SHA256(secret, "code:"+code)`，openid 用 HMAC("openid:", ...)，不存明文；昵称可选显示。测试群 `pipeline/qq_group.json` 未被代码读取/改写。
-- 测试：`tests/test_qq_bridge.py`（生命周期/过期/一次性/限流/冲突/隐私/B50 摘要）、`tests/test_qq_bridge_api.py`（站内会话隔离/公网无内部路由/内部 token/回环/command 图片）、`tests/test_qq_bridge_cli.py`（文本兼容/结构化 JSON/无 openid/UID/token 泄露）、`tests/test_qq_commands.py`（全功能路由/个人与公开分流/游戏/解绑确认）、`tests/test_qq_images.py`（B50/最近/查成绩等图片、缓存与失败回退）；共 186 个 Python 测试。真实 QQ 群发图由美咕噜用测试群验证，代码侧已完成 CLI/图片路径/回退。
+- 测试：`tests/test_qq_bridge.py`（生命周期/过期/一次性/限流/冲突/隐私/B50 摘要）、`tests/test_qq_bridge_api.py`（站内会话隔离/公网无内部路由/内部 token/回环/command 图片）、`tests/test_qq_bridge_cli.py`（文本兼容/结构化 JSON/无 openid/UID/token 泄露）、`tests/test_qq_commands.py`（全功能路由/个人与公开分流/游戏/解绑确认）、`tests/test_qq_images.py`（B50/能力同图完整画像、117/106 当前数据、最近/查成绩、缓存与失败回退）；共 186 个 Python 测试。真实 QQ 群发图由美咕噜用测试群验证，代码侧已完成 CLI/图片路径/回退。
 
 ### 机厅 / 工具与娱乐入口（2026-12-24）
 
