@@ -6169,25 +6169,221 @@ body.access-gated .topnav a:not(.nav-aux) {
 .arcade-filters {
   padding: 14px;
   min-width: 0;
+  /* The mobile filter sheet is fixed; a backdrop-filter ancestor would become
+     its containing block and pin it to this card instead of the viewport. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-.arcade-filter-grid {
-  display: grid;
-  grid-template-columns: minmax(190px, 1.7fr) repeat(3, minmax(120px, 0.75fr)) auto;
+.arcade-search-row {
+  display: flex;
+  align-items: flex-end;
   gap: 10px;
-  align-items: end;
+  min-width: 0;
 }
-.arcade-filter-grid .field {
+.arcade-search-row .arcade-search-field {
+  flex: 1;
   margin: 0;
   min-width: 0;
 }
-.arcade-filter-grid input,
-.arcade-filter-grid select {
+.arcade-search-row input {
   width: 100%;
   min-width: 0;
 }
-.arcade-reset {
-  margin-bottom: 2px;
+.arcade-filter-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
   white-space: nowrap;
+}
+.arcade-filter-toggle span {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(225, 58, 120, 0.12);
+  color: var(--pink);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.arcade-active-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 24px;
+  margin-top: 8px;
+}
+.arcade-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.arcade-active-empty {
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 24px;
+}
+.arcade-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(225, 58, 120, 0.22);
+  border-radius: 999px;
+  background: rgba(225, 58, 120, 0.06);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.arcade-filter-chip span {
+  color: var(--pink);
+  font-size: 13px;
+  line-height: 1;
+}
+.arcade-filter-chip:hover {
+  border-color: rgba(225, 58, 120, 0.38);
+}
+.arcade-clear-filters {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pink);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.arcade-active-count {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.arcade-filter-panel {
+  margin-top: 10px;
+}
+.arcade-filter-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.arcade-filter-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.arcade-filter-head .eyebrow {
+  margin: 0 0 2px;
+}
+.arcade-filter-sub {
+  margin: 2px 0 0;
+  color: var(--faint);
+  font-size: 10.5px;
+}
+.arcade-filter-close {
+  display: none;
+}
+.arcade-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.arcade-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.arcade-filter-field .field-label {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.arcade-filter-location {
+  grid-column: span 1;
+}
+.arcade-picker-buttons {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.arcade-picker-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.arcade-picker-button::after {
+  content: '▾';
+  color: var(--faint);
+  font-size: 10px;
+}
+.arcade-picker-button:hover,
+.arcade-picker-button:focus-visible {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.82);
+  outline: none;
+}
+.arcade-picker-buttons .arcade-picker-button {
+  flex: 1;
+}
+.arcade-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 38px;
+  align-items: center;
+}
+.arcade-seg button {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.48);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.arcade-seg button.active {
+  border-color: rgba(225, 58, 120, 0.34);
+  background: rgba(225, 58, 120, 0.09);
+  color: var(--pink);
+  font-weight: 700;
+}
+.arcade-filter-note {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+.arcade-filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.arcade-filter-backdrop {
+  display: none;
 }
 .arcade-map-layout {
   display: grid;
@@ -6234,7 +6430,18 @@ body.access-gated .topnav a:not(.nav-aux) {
 .arcade-list-count {
   color: var(--muted);
   font-size: 12px;
+}
+.arcade-map-count {
   white-space: nowrap;
+}
+.arcade-list-count {
+  text-align: right;
+  line-height: 1.35;
+}
+.arcade-map-head h2,
+.arcade-list-head h2 {
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .arcade-map {
   height: 520px;
@@ -6350,6 +6557,101 @@ body.access-gated .topnav a:not(.nav-aux) {
   display: block;
   color: var(--text);
   margin-bottom: 3px;
+}
+
+.arcade-open-tag.open {
+  border-color: rgba(34, 146, 105, 0.28);
+  background: rgba(34, 146, 105, 0.06);
+  color: var(--green);
+}
+.arcade-open-tag.closed {
+  color: var(--faint);
+}
+.arcade-open-tag.unknown {
+  border-color: rgba(255, 198, 109, 0.35);
+  background: rgba(255, 198, 109, 0.08);
+  color: var(--amber);
+}
+.arcade-picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(24, 18, 44, 0.5);
+  backdrop-filter: blur(4px);
+}
+.arcade-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(82dvh, 760px);
+  padding: 16px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(24, 18, 44, 0.3);
+}
+.arcade-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.arcade-picker-head h3 {
+  margin: 0;
+  font-size: 20px;
+}
+.arcade-picker-head .eyebrow {
+  margin: 0 0 2px;
+}
+.arcade-picker-search {
+  margin: 10px 0;
+  min-width: 0;
+}
+.arcade-picker-search input {
+  width: 100%;
+  min-width: 0;
+}
+.arcade-picker-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  max-height: 52dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.arcade-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.arcade-picker-option:last-child {
+  border-bottom: 0;
+}
+.arcade-picker-option:hover,
+.arcade-picker-option.active {
+  background: rgba(225, 58, 120, 0.06);
+  color: var(--pink);
+}
+.arcade-picker-option b {
+  color: var(--pink);
+  font-size: 10px;
+  font-weight: 700;
 }
 .arcade-map-panel.fullscreen {
   position: fixed;
@@ -7178,6 +7480,77 @@ body.access-gated .topnav {
     grid-row: auto;
   }
 }
+@media (max-width: 760px) {
+  .arcade-filter-toggle {
+    display: inline-flex;
+  }
+  .arcade-active-count {
+    margin-left: 0;
+  }
+  .arcade-filter-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2150;
+    display: block;
+    max-height: 90dvh;
+    overflow: auto;
+    margin: 0;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background: #fff;
+    box-shadow: 0 -18px 60px rgba(24, 18, 44, 0.28);
+    transform: translateY(110%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0.22s ease;
+  }
+  .arcade-filter-panel.open {
+    transform: translateY(0);
+    visibility: visible;
+  }
+  .arcade-filter-head {
+    display: flex;
+  }
+  .arcade-filter-close {
+    display: inline-flex;
+  }
+  .arcade-filter-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 2140;
+    background: rgba(24, 18, 44, 0.46);
+    backdrop-filter: blur(3px);
+  }
+  .arcade-filter-backdrop[hidden] {
+    display: none;
+  }
+  .arcade-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arcade-filter-actions {
+    position: sticky;
+    bottom: calc(-16px - env(safe-area-inset-bottom));
+    padding: 10px 0 2px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 28%);
+  }
+  body.arcade-filter-open {
+    overflow: hidden;
+  }
+  .arcade-picker-overlay {
+    align-items: flex-end;
+    padding: 8px;
+  }
+  .arcade-picker {
+    max-height: 88dvh;
+    border-radius: 18px 18px 12px 12px;
+  }
+  .arcade-picker-list {
+    max-height: 58dvh;
+  }
+}
+
 @media (max-width: 620px) {
   .arcades-head {
     padding-top: 0;

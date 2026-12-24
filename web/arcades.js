@@ -2,6 +2,12 @@
 (function (root) {
   'use strict';
 
+  var DEFAULT_FILTERS = {
+    q: '', province: '', city: '', machine: 'maimai',
+    maimai_qty: 'all', map_filter: 'all', open_filter: 'all', sort: 'default'
+  };
+  var FILTER_MOBILE = '(max-width: 760px)';
+
   var state = {
     container: null,
     options: null,
@@ -10,7 +16,11 @@
     cityLayer: null,
     storeLayer: null,
     storeMarkers: {},
-    filters: { q: '', province: '', city: '', machine: 'maimai' },
+    filters: cloneFilters(DEFAULT_FILTERS),
+    draftFilters: cloneFilters(DEFAULT_FILTERS),
+    filterOpen: false,
+    pickerEl: null,
+    pickerKeyHandler: null,
     page: 1,
     pages: 1,
     listSeq: 0,
@@ -84,14 +94,114 @@
     });
   }
 
-  function queryUrl(path, extra) {
+  function cloneFilters(source) {
+    var out = {};
+    Object.keys(DEFAULT_FILTERS).forEach(function (key) {
+      out[key] = source && source[key] !== undefined && source[key] !== null ? String(source[key]) : DEFAULT_FILTERS[key];
+    });
+    return out;
+  }
+
+  function normalizeFilters(source) {
+    var out = cloneFilters(DEFAULT_FILTERS);
+    if (!source) return out;
+    out.q = String(source.q || '');
+    out.province = String(source.province || '');
+    out.city = String(source.city || '');
+    out.machine = String(source.machine || 'maimai');
+    out.maimai_qty = ['all', '1', '2', '4', 'unknown'].indexOf(String(source.maimai_qty)) >= 0
+      ? String(source.maimai_qty) : 'all';
+    out.map_filter = ['all', 'map', 'list'].indexOf(String(source.map_filter)) >= 0
+      ? String(source.map_filter) : 'all';
+    out.open_filter = ['all', 'open', 'closed', 'unknown'].indexOf(String(source.open_filter)) >= 0
+      ? String(source.open_filter) : 'all';
+    out.sort = ['default', 'maimai_desc', 'name'].indexOf(String(source.sort)) >= 0
+      ? String(source.sort) : 'default';
+    return out;
+  }
+
+  function filtersFromQuery(query) {
+    var params = new URLSearchParams(query || '');
+    var filters = normalizeFilters({
+      q: params.get('q') || '',
+      province: params.get('province') || '',
+      city: params.get('city') || '',
+      machine: params.get('machine') || 'maimai',
+      maimai_qty: params.get('maimai_qty') || 'all',
+      map_filter: params.get('map_filter') || 'all',
+      open_filter: params.get('open_filter') || 'all',
+      sort: params.get('sort') || 'default'
+    });
+    var page = parseInt(params.get('page') || '1', 10);
+    return { filters: filters, page: Number.isFinite(page) && page > 1 ? page : 1 };
+  }
+
+  function urlParams() {
+    var f = state.filters;
     var params = new URLSearchParams();
-    if (state.filters.q) params.set('q', state.filters.q);
-    if (state.filters.province) params.set('province', state.filters.province);
-    if (state.filters.city) params.set('city', state.filters.city);
-    params.set('machine', state.filters.machine || 'all');
+    if (f.q) params.set('q', f.q);
+    if (f.province) params.set('province', f.province);
+    if (f.city) params.set('city', f.city);
+    if (f.machine && f.machine !== 'maimai') params.set('machine', f.machine);
+    if (f.maimai_qty && f.maimai_qty !== 'all') params.set('maimai_qty', f.maimai_qty);
+    if (f.map_filter && f.map_filter !== 'all') params.set('map_filter', f.map_filter);
+    if (f.open_filter && f.open_filter !== 'all') params.set('open_filter', f.open_filter);
+    if (f.sort && f.sort !== 'default') params.set('sort', f.sort);
+    if (state.page > 1) params.set('page', String(state.page));
+    return params;
+  }
+
+  function syncUrl() {
+    var qs = urlParams().toString();
+    var next = '#/arcades' + (qs ? '?' + qs : '');
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', next);
+    }
+  }
+
+  function queryUrl(path, extra) {
+    var f = state.filters;
+    var params = new URLSearchParams();
+    if (f.q) params.set('q', f.q);
+    if (f.province) params.set('province', f.province);
+    if (f.city) params.set('city', f.city);
+    params.set('machine', f.machine || 'all');
+    if (f.maimai_qty && f.maimai_qty !== 'all') params.set('maimai_qty', f.maimai_qty);
+    if (f.map_filter && f.map_filter !== 'all') params.set('map_filter', f.map_filter);
+    if (f.open_filter && f.open_filter !== 'all') params.set('open_filter', f.open_filter);
+    if (f.sort && f.sort !== 'default') params.set('sort', f.sort);
     Object.keys(extra || {}).forEach(function (key) { params.set(key, extra[key]); });
     return path + '?' + params.toString();
+  }
+
+  function filterLabels(filters) {
+    var chips = [];
+    if (filters.province || filters.city) {
+      chips.push({ key: 'location', label: filters.province
+        ? (filters.city ? filters.province + ' · ' + filters.city : filters.province)
+        : filters.city });
+    }
+    if (filters.machine && filters.machine !== 'maimai') {
+      chips.push({ key: 'machine', label: filters.machine === 'all' ? '全部机种' : machineLabel(filters.machine) });
+    }
+    var qtyLabels = { '1': '舞萌≥1台', '2': '舞萌≥2台', '4': '舞萌≥4台', 'unknown': '舞萌数量未知' };
+    if (filters.maimai_qty && filters.maimai_qty !== 'all') {
+      chips.push({ key: 'maimai_qty', label: qtyLabels[filters.maimai_qty] || filters.maimai_qty });
+    }
+    if (filters.map_filter === 'map') chips.push({ key: 'map_filter', label: '可地图' });
+    if (filters.map_filter === 'list') chips.push({ key: 'map_filter', label: '仅列表' });
+    if (filters.open_filter === 'open') chips.push({ key: 'open_filter', label: '营业中' });
+    if (filters.open_filter === 'closed') chips.push({ key: 'open_filter', label: '已打烊' });
+    if (filters.open_filter === 'unknown') chips.push({ key: 'open_filter', label: '营业未知' });
+    return chips;
+  }
+
+  function filterCount(filters) {
+    return filterLabels(filters).length;
+  }
+
+  function isMobileFilters() {
+    return typeof window.matchMedia === 'function' && window.matchMedia(FILTER_MOBILE).matches;
   }
 
   function resetMap() {
@@ -113,16 +223,83 @@
           '<p class="arcades-sub" id="arcadesSub">正在读取全国音游地图数据…</p>' +
         '</header>' +
         '<section class="panel arcade-filters" id="arcadeFilters">' +
-          '<div class="arcade-filter-grid">' +
+          '<div class="arcade-search-row">' +
             '<label class="field arcade-search-field"><span class="field-label">店名 / 地址 / 拼音</span>' +
               '<input id="arcadeSearch" type="search" inputmode="search" autocomplete="off" placeholder="例如 广州、南京西路、烈火">' +
             '</label>' +
-            '<label class="field"><span class="field-label">省 / 地区</span><select id="arcadeProvince"><option value="">全部</option></select></label>' +
-            '<label class="field"><span class="field-label">城市</span><select id="arcadeCity"><option value="">全部</option></select></label>' +
-            '<label class="field"><span class="field-label">机台类型</span><select id="arcadeMachine"><option value="maimai">舞萌 DX</option></select></label>' +
-            '<button type="button" class="ghost-btn compact arcade-reset" id="arcadeReset">重置筛选</button>' +
+            '<button type="button" class="ghost-btn compact arcade-filter-toggle" id="arcadeFilterToggle" ' +
+              'aria-controls="arcadeFilterPanel" aria-expanded="false">筛选 <span id="arcadeFilterCount">0</span></button>' +
           '</div>' +
-          '<p class="form-hint" id="arcadeFilterHint">默认只看舞萌 DX；地图只叠加 GCJ-02（中国大陆/港澳）门店，WGS-84/无坐标门店仍可在列表和详情查看。</p>' +
+          '<div class="arcade-active-row">' +
+            '<div class="arcade-active-chips" id="arcadeActiveChips"></div>' +
+            '<button type="button" class="arcade-clear-filters" id="arcadeClearFilters" hidden>清空筛选</button>' +
+            '<span class="arcade-active-count" id="arcadeActiveCount">已选 0 项</span>' +
+          '</div>' +
+          '<div class="arcade-filter-backdrop" id="arcadeFilterBackdrop" hidden></div>' +
+          '<div class="arcade-filter-panel" id="arcadeFilterPanel" role="region" aria-label="筛选条件">' +
+            '<div class="arcade-filter-head">' +
+              '<div><p class="eyebrow">FILTERS</p><h2 id="arcadeFilterTitle">筛选条件</h2>' +
+                '<p class="arcade-filter-sub" id="arcadeFilterDraftCount">本次选择 0 项</p></div>' +
+              '<button type="button" class="ghost-btn compact arcade-filter-close" id="arcadeFilterClose">关闭</button>' +
+            '</div>' +
+            '<div class="arcade-filter-grid">' +
+              '<div class="arcade-filter-field arcade-filter-location">' +
+                '<span class="field-label">省 / 城市</span>' +
+                '<div class="arcade-picker-buttons">' +
+                  '<button type="button" class="arcade-picker-button" id="arcadeProvinceBtn" data-arcade-picker="province" ' +
+                    'aria-label="选择省份" aria-haspopup="listbox">全部省份</button>' +
+                  '<button type="button" class="arcade-picker-button" id="arcadeCityBtn" data-arcade-picker="city" ' +
+                    'aria-label="选择城市" aria-haspopup="listbox">全部城市</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="arcade-filter-field">' +
+                '<span class="field-label">机种</span>' +
+                '<button type="button" class="arcade-picker-button" id="arcadeMachineBtn" data-arcade-picker="machine" ' +
+                  'aria-label="选择机种" aria-haspopup="listbox">舞萌 DX</button>' +
+              '</div>' +
+              '<div class="arcade-filter-field">' +
+                '<span class="field-label">舞萌机台</span>' +
+                '<div class="arcade-seg" role="group" aria-label="舞萌机台数量">' +
+                  '<button type="button" data-arcade-qty="all" aria-pressed="true">不限</button>' +
+                  '<button type="button" data-arcade-qty="1" aria-pressed="false">≥1台</button>' +
+                  '<button type="button" data-arcade-qty="2" aria-pressed="false">≥2台</button>' +
+                  '<button type="button" data-arcade-qty="4" aria-pressed="false">≥4台</button>' +
+                  '<button type="button" data-arcade-qty="unknown" aria-pressed="false">未知</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="arcade-filter-field">' +
+                '<span class="field-label">地图</span>' +
+                '<div class="arcade-seg" role="group" aria-label="地图可用性">' +
+                  '<button type="button" data-arcade-map="all" aria-pressed="true">不限</button>' +
+                  '<button type="button" data-arcade-map="map" aria-pressed="false">可地图</button>' +
+                  '<button type="button" data-arcade-map="list" aria-pressed="false">仅列表</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="arcade-filter-field">' +
+                '<span class="field-label">营业</span>' +
+                '<div class="arcade-seg" role="group" aria-label="营业状态">' +
+                  '<button type="button" data-arcade-open="all" aria-pressed="true">不限</button>' +
+                  '<button type="button" data-arcade-open="open" aria-pressed="false">营业中</button>' +
+                  '<button type="button" data-arcade-open="closed" aria-pressed="false">已打烊</button>' +
+                  '<button type="button" data-arcade-open="unknown" aria-pressed="false">未知</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="arcade-filter-field">' +
+                '<span class="field-label">排序</span>' +
+                '<div class="arcade-seg" role="group" aria-label="机厅排序">' +
+                  '<button type="button" data-arcade-sort="default" aria-pressed="true">默认</button>' +
+                  '<button type="button" data-arcade-sort="maimai_desc" aria-pressed="false">机台多</button>' +
+                  '<button type="button" data-arcade-sort="name" aria-pressed="false">店名</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<p class="arcade-filter-note">营业状态按数据营业时间与当前北京时间估算，非实时；缺失/异常显示未知。机台数量缺失/未知单独标注，不按 0 处理。</p>' +
+            '<div class="arcade-filter-actions">' +
+              '<button type="button" class="ghost-btn compact" id="arcadeFilterReset">重置筛选</button>' +
+              '<button type="button" class="primary-btn compact" id="arcadeFilterApply">应用筛选</button>' +
+            '</div>' +
+          '</div>' +
+          '<p class="form-hint" id="arcadeFilterHint">默认只看舞萌 DX；地图只叠加 GCJ-02 门店，WGS-84/无坐标门店仍可在列表和详情查看。</p>' +
         '</section>' +
         '<div class="arcade-map-layout">' +
           '<section class="panel arcade-map-panel" id="arcadeMapPanel">' +
@@ -179,38 +356,272 @@
       '</div>';
   }
 
-  function fillFilters() {
+  function renderFilterControls() {
     var meta = state.meta;
-    var provinceSel = document.getElementById('arcadeProvince');
-    var citySel = document.getElementById('arcadeCity');
-    var machineSel = document.getElementById('arcadeMachine');
     if (!meta) return;
-    provinceSel.innerHTML = '<option value="">全部</option>' + (meta.provinces || []).map(function (item) {
-      return '<option value="' + esc(item.name) + '">' + esc(item.name) + '（' + fmtNumber(item.count) + '）</option>';
-    }).join('');
-    provinceSel.value = state.filters.province;
-    var cities = (meta.cities || []).filter(function (item) {
-      return !state.filters.province || item.province === state.filters.province;
+    var draft = state.draftFilters;
+    var provinceBtn = document.getElementById('arcadeProvinceBtn');
+    var cityBtn = document.getElementById('arcadeCityBtn');
+    var machineBtn = document.getElementById('arcadeMachineBtn');
+    if (provinceBtn) provinceBtn.textContent = draft.province || '全部省份';
+    if (cityBtn) cityBtn.textContent = draft.city || '全部城市';
+    if (machineBtn) machineBtn.textContent = draft.machine === 'all' ? '全部机种' : machineLabel(draft.machine);
+    [['data-arcade-qty', 'maimai_qty'], ['data-arcade-map', 'map_filter'],
+      ['data-arcade-open', 'open_filter'], ['data-arcade-sort', 'sort']].forEach(function (group) {
+      Array.prototype.forEach.call(document.querySelectorAll('[' + group[0] + ']'), function (button) {
+        var active = button.getAttribute(group[0]) === String(draft[group[1]]);
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
     });
-    citySel.innerHTML = '<option value="">全部</option>' + cities.map(function (item) {
-      return '<option value="' + esc(item.name) + '">' + esc(item.name) + '（' + fmtNumber(item.count) + '）</option>';
-    }).join('');
-    citySel.value = state.filters.city;
-    var machines = (meta.machines || []).slice();
-    machines.sort(function (a, b) {
-      if (a.key === 'maimai') return -1;
-      if (b.key === 'maimai') return 1;
-      return 0;
-    });
-    machineSel.innerHTML = '<option value="all">全部机种</option>' + machines.map(function (item) {
-      return '<option value="' + esc(item.key) + '">' + esc(item.label) + '（' + fmtNumber(item.count) + '）</option>';
-    }).join('');
-    machineSel.value = state.filters.machine;
-    var hint = document.getElementById('arcadeFilterHint');
-    if (hint) {
-      hint.textContent = '默认只看舞萌 DX；地图只叠加 GCJ-02（中国大陆/港澳）门店，WGS-84/无坐标门店仍可在列表和详情查看。当前筛选：' +
-        (state.filters.machine === 'all' ? '全部机种' : (machineLabel(state.filters.machine) || state.filters.machine));
+    var draftCount = document.getElementById('arcadeFilterDraftCount');
+    if (draftCount) draftCount.textContent = '本次选择 ' + fmtNumber(filterCount(draft)) + ' 项';
+  }
+
+  function renderActiveChips() {
+    var chips = filterLabels(state.filters);
+    var count = chips.length;
+    var box = document.getElementById('arcadeActiveChips');
+    var clear = document.getElementById('arcadeClearFilters');
+    var countEl = document.getElementById('arcadeFilterCount');
+    var activeCount = document.getElementById('arcadeActiveCount');
+    var toggle = document.getElementById('arcadeFilterToggle');
+    if (box) {
+      box.innerHTML = chips.length ? chips.map(function (chip) {
+        return '<button type="button" class="arcade-filter-chip" data-filter-chip="' + esc(chip.key) + '" ' +
+          'aria-label="移除 ' + esc(chip.label) + '">' + esc(chip.label) +
+          '<span aria-hidden="true">×</span></button>';
+      }).join('') : '<span class="arcade-active-empty">未选筛选</span>';
     }
+    if (clear) clear.hidden = !chips.length;
+    if (countEl) countEl.textContent = String(count);
+    if (activeCount) activeCount.textContent = '已选 ' + count + ' 项';
+    if (toggle) toggle.setAttribute('aria-label', '打开筛选，当前已选 ' + count + ' 项');
+  }
+
+  function openFilterSheet() {
+    if (!isMobileFilters() || state.filterOpen || !state.meta) return;
+    closePicker();
+    state.draftFilters = cloneFilters(state.filters);
+    state.filterOpen = true;
+    renderFilterControls();
+    var panel = document.getElementById('arcadeFilterPanel');
+    var backdrop = document.getElementById('arcadeFilterBackdrop');
+    var toggle = document.getElementById('arcadeFilterToggle');
+    if (panel) {
+      panel.classList.add('open');
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+    }
+    if (backdrop) backdrop.hidden = false;
+    if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    document.body.classList.add('arcade-filter-open');
+    setTimeout(function () {
+      var focus = document.getElementById('arcadeProvinceBtn');
+      if (focus) focus.focus();
+    }, 0);
+  }
+
+  function closeFilterSheet() {
+    if (!state.filterOpen) return;
+    state.filterOpen = false;
+    state.draftFilters = cloneFilters(state.filters);
+    var panel = document.getElementById('arcadeFilterPanel');
+    var backdrop = document.getElementById('arcadeFilterBackdrop');
+    var toggle = document.getElementById('arcadeFilterToggle');
+    if (panel) {
+      panel.classList.remove('open');
+      panel.setAttribute('role', 'region');
+      panel.removeAttribute('aria-modal');
+    }
+    if (backdrop) backdrop.hidden = true;
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    document.body.classList.remove('arcade-filter-open');
+    renderFilterControls();
+    if (toggle) toggle.focus();
+  }
+
+  function closePicker() {
+    if (state.pickerKeyHandler) {
+      document.removeEventListener('keydown', state.pickerKeyHandler);
+      state.pickerKeyHandler = null;
+    }
+    if (state.pickerEl && state.pickerEl.parentNode) state.pickerEl.parentNode.removeChild(state.pickerEl);
+    state.pickerEl = null;
+    if (state.pickerReturnFocus && typeof state.pickerReturnFocus.focus === 'function') {
+      try { state.pickerReturnFocus.focus(); } catch (err) { /* ignore */ }
+    }
+    state.pickerReturnFocus = null;
+  }
+
+  function cityInProvince(province, city) {
+    return (state.meta && state.meta.cities || []).some(function (item) {
+      return item.province === province && item.name === city;
+    });
+  }
+
+  function selectPicker(kind, value, province) {
+    var draft = state.draftFilters;
+    if (kind === 'province') {
+      draft.province = value || '';
+      if (!value) draft.city = '';
+      else if (draft.city && !cityInProvince(value, draft.city)) draft.city = '';
+    } else if (kind === 'city') {
+      draft.city = value || '';
+      if (value && province) draft.province = province;
+    } else if (kind === 'machine') {
+      draft.machine = value || 'all';
+    }
+    closePicker();
+    renderFilterControls();
+  }
+
+  function openPicker(kind) {
+    var meta = state.meta;
+    if (!meta || !document.body.contains(state.container)) return;
+    closePicker();
+    state.pickerReturnFocus = document.activeElement;
+    var title = kind === 'province' ? '选择省份' : kind === 'city' ? '选择城市' : '选择机种';
+    var placeholder = kind === 'city' ? '搜索城市或省份' : kind === 'province' ? '搜索省份' : '搜索机种';
+    var options = [];
+    var current = kind === 'province' ? state.draftFilters.province
+      : kind === 'city' ? state.draftFilters.city : state.draftFilters.machine;
+    if (kind === 'province') {
+      options.push({ value: '', label: '全部省份' });
+      (meta.provinces || []).forEach(function (item) {
+        options.push({ value: item.name, label: item.name });
+      });
+    } else if (kind === 'city') {
+      options.push({ value: '', label: '全部城市' });
+      (meta.cities || []).filter(function (item) {
+        return !state.draftFilters.province || item.province === state.draftFilters.province;
+      }).forEach(function (item) {
+        options.push({
+          value: item.name, province: item.province,
+          label: state.draftFilters.province ? item.name : item.name + ' · ' + item.province
+        });
+      });
+    } else {
+      options.push({ value: 'all', label: '全部机种' });
+      (meta.machines || []).slice().sort(function (a, b) {
+        if (a.key === 'maimai') return -1;
+        if (b.key === 'maimai') return 1;
+        return 0;
+      }).forEach(function (item) {
+        options.push({ value: item.key, label: item.label });
+      });
+    }
+    var overlay = document.createElement('div');
+    overlay.className = 'arcade-picker-overlay';
+    overlay.innerHTML = '<div class="arcade-picker" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+      '<div class="arcade-picker-head"><div><p class="eyebrow">SELECT</p><h3>' + esc(title) + '</h3></div>' +
+        '<button type="button" class="ghost-btn compact" data-picker-close>关闭</button></div>' +
+      '<label class="field arcade-picker-search"><span class="field-label">搜索</span>' +
+        '<input id="arcadePickerSearch" type="search" autocomplete="off" placeholder="' + esc(placeholder) + '"></label>' +
+      '<div class="arcade-picker-list" id="arcadePickerList" role="listbox">' +
+        options.map(function (option) {
+          var active = String(option.value) === String(current || '');
+          return '<button type="button" class="arcade-picker-option' + (active ? ' active' : '') + '" ' +
+            'data-picker-value="' + esc(option.value) + '" ' +
+            (option.province ? 'data-picker-province="' + esc(option.province) + '" ' : '') +
+            'data-picker-label="' + esc(String(option.label).toLowerCase()) + '">' +
+            '<span>' + esc(option.label) + '</span>' + (active ? '<b>当前</b>' : '') + '</button>';
+        }).join('') +
+      '</div></div>';
+    document.body.appendChild(overlay);
+    state.pickerEl = overlay;
+    var search = overlay.querySelector('#arcadePickerSearch');
+    var list = overlay.querySelector('#arcadePickerList');
+    if (search) {
+      search.addEventListener('input', function () {
+        var query = search.value.trim().toLowerCase();
+        Array.prototype.forEach.call(list.children, function (button) {
+          button.hidden = !!query && String(button.getAttribute('data-picker-label') || '').indexOf(query) < 0;
+        });
+      });
+    }
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay || (event.target.closest && event.target.closest('[data-picker-close]'))) {
+        closePicker();
+        return;
+      }
+      var option = event.target.closest ? event.target.closest('[data-picker-value]') : null;
+      if (!option) return;
+      selectPicker(kind, option.getAttribute('data-picker-value') || '', option.getAttribute('data-picker-province') || '');
+    });
+    state.pickerKeyHandler = function (event) { if (event.key === 'Escape') closePicker(); };
+    document.addEventListener('keydown', state.pickerKeyHandler);
+    setTimeout(function () { if (search) search.focus(); }, 0);
+  }
+
+  function applyDraftFilters() {
+    state.filters = cloneFilters(state.draftFilters);
+    state.page = 1;
+    state.draftFilters = cloneFilters(state.filters);
+    if (state.filterOpen) closeFilterSheet();
+    closePicker();
+    syncUrl();
+    renderFilterControls();
+    renderActiveChips();
+    loadList();
+    loadMap();
+  }
+
+  function resetFilterKey(filters, key) {
+    if (key === 'location') {
+      filters.province = '';
+      filters.city = '';
+    } else if (key === 'machine') {
+      filters.machine = 'maimai';
+    } else if (key === 'maimai_qty') {
+      filters.maimai_qty = 'all';
+    } else if (key === 'map_filter') {
+      filters.map_filter = 'all';
+    } else if (key === 'open_filter') {
+      filters.open_filter = 'all';
+    }
+  }
+
+  function removeFilter(key) {
+    var filters = cloneFilters(state.filters);
+    resetFilterKey(filters, key);
+    state.filters = filters;
+    state.draftFilters = cloneFilters(filters);
+    state.page = 1;
+    closePicker();
+    if (state.filterOpen) closeFilterSheet();
+    syncUrl();
+    renderFilterControls();
+    renderActiveChips();
+    loadList();
+    loadMap();
+  }
+
+  function resetFilters() {
+    var q = state.filters.q;
+    state.filters = cloneFilters(DEFAULT_FILTERS);
+    state.filters.q = q;
+    state.draftFilters = cloneFilters(state.filters);
+    state.page = 1;
+    closePicker();
+    if (state.filterOpen) closeFilterSheet();
+    syncUrl();
+    renderFilterControls();
+    renderActiveChips();
+    loadList();
+    loadMap();
+  }
+
+  function applyMapCitySelection(province, city) {
+    state.filters.province = province || '';
+    state.filters.city = city || '';
+    state.page = 1;
+    state.draftFilters = cloneFilters(state.filters);
+    syncUrl();
+    renderFilterControls();
+    renderActiveChips();
+    loadList();
+    loadMap();
   }
 
   function machineLabel(key) {
@@ -240,7 +651,8 @@
         ' 地图底图：高德地图 GCJ-02 栅格瓦片；机厅数据不做个人识别。状态源：' +
         '<a href="https://mai.chongxi.us" target="_blank" rel="noopener">isMaiDown by Chongxi</a>（30 秒缓存，失败显示暂不可用）。</p>';
     }
-    fillFilters();
+    renderFilterControls();
+    renderActiveChips();
   }
 
   function loadList() {
@@ -254,9 +666,11 @@
       if (seq !== state.listSeq || !state.container || !document.body.contains(list)) return;
       state.pages = data.pages || 1;
       state.page = data.page || 1;
-      if (count) count.textContent = '共 ' + fmtNumber(data.total) + ' 家 · 地图可叠加 ' + fmtNumber(data.counts.map_eligible) + ' 家';
+      if (count) count.textContent = '筛选后 ' + fmtNumber(data.total) + ' / 共 ' +
+        fmtNumber(data.base_total !== undefined ? data.base_total : data.total) + ' 家';
+      syncUrl();
       if (!data.items.length) {
-        list.innerHTML = '<div class="arcade-empty"><strong>没有匹配的机厅</strong><p>可以换一个城市、机种，或清空搜索。</p></div>';
+        list.innerHTML = '<div class="arcade-empty"><strong>没有匹配的机厅</strong><p>换个城市/减少条件，或清空搜索。</p></div>';
         pager.innerHTML = '';
         return;
       }
@@ -276,9 +690,21 @@
   function arcadeRowHtml(item) {
     var tags = [];
     if (item.maimai) tags.push('<span class="mini-tag hot">舞萌</span>');
+    if (item.open_label) {
+      tags.push('<span class="mini-tag arcade-open-tag ' + esc(item.open_status || 'unknown') +
+        '" title="按数据营业时间估算，非实时">' + esc(item.open_label) + '</span>');
+    }
     (item.machine_groups || []).slice(0, 3).forEach(function (name) {
       if (name !== 'maimai') tags.push('<span class="mini-tag">' + esc(name.replace(/^exact:/, '')) + '</span>');
     });
+    var quantity = '';
+    if (item.maimai) {
+      quantity = item.maimai_quantity_known
+        ? '<b>' + fmtNumber(item.maimai_quantity) + '</b><small>舞萌机台</small>'
+        : '<b>?</b><small>舞萌未知</small>';
+    } else {
+      quantity = '<b>—</b><small>无舞萌</small>';
+    }
     return '<div class="arcade-row" role="button" tabindex="0" data-arcade-id="' + esc(item.id) + '">' +
       '<span class="arcade-row-main"><strong>' + esc(item.name) + '</strong>' +
         '<span class="arcade-row-sub">' + esc(item.province || '') + ' · ' + esc(item.city || '') +
@@ -286,7 +712,8 @@
         '<span class="arcade-row-address">' + esc(item.address || '地址未收录') + '</span>' +
         '<span class="arcade-row-tags">' + tags.join('') + '</span>' +
       '</span>' +
-      '<span class="arcade-row-side"><b>' + fmtNumber(item.arcade_count) + '</b><small>机台数</small>' +
+      '<span class="arcade-row-side">' + quantity +
+        '<small>机种 ' + fmtNumber(item.arcade_count) + '</small>' +
         (item.map_eligible ? '<small class="map-yes">可地图</small>' : '<small class="map-no">仅列表</small>') +
         (item.maimai ? '<button type="button" class="ghost-btn compact arcade-row-queue" data-arcade-queue="' + esc(item.id) + '">排卡</button>' : '') +
       '</span></div>';
@@ -360,12 +787,7 @@
         });
         marker.bindTooltip(esc(city.city || city.province || '') + ' · ' + fmtNumber(city.count) + ' 家', { direction: 'top' });
         marker.on('click', function () {
-          state.filters.province = city.province || '';
-          state.filters.city = city.city || '';
-          state.page = 1;
-          fillFilters();
-          loadList();
-          loadMap();
+          applyMapCitySelection(city.province || '', city.city || '');
         });
         marker.addTo(state.cityLayer);
       });
@@ -377,7 +799,9 @@
         state.map.fitBounds(bounds.pad(0.08), { maxZoom: 6, animate: false });
       } else {
         state.map.setView([35.2, 104.5], 4, { animate: false });
-        if (note) note.textContent = '当前筛选没有 GCJ-02 坐标；WGS-84/无坐标门店仍在列表。';
+        if (note && data.map_filter !== 'list') {
+          note.textContent = '当前筛选没有 GCJ-02 坐标；WGS-84/无坐标门店仍在列表。';
+        }
       }
       return;
     }
@@ -714,7 +1138,9 @@
       var body = overlay.querySelector('.arcade-detail-body');
       head.innerHTML = '<div><p class="eyebrow">ARCADE</p><h2>' + esc(store.name || '机厅详情') + '</h2>' +
         '<p class="arcade-detail-sub">' + esc(store.province || '') + ' · ' + esc(store.city || '') +
-        (store.county ? ' · ' + esc(store.county) : '') + '</p></div>' +
+        (store.county ? ' · ' + esc(store.county) : '') +
+        (store.open_label ? ' · ' + esc(store.open_status === 'unknown' ? '营业未知' : store.open_label + '（按营业时间估算）') : '') +
+        '</p></div>' +
         '<button type="button" class="ghost-btn compact" data-arcade-detail-close>关闭</button>';
       var coordLink = '';
       if (store.map_eligible && store.coord_system === 'gcj02') {
@@ -862,60 +1288,74 @@
 
   function bindFilters() {
     var search = document.getElementById('arcadeSearch');
-    var province = document.getElementById('arcadeProvince');
-    var city = document.getElementById('arcadeCity');
-    var machine = document.getElementById('arcadeMachine');
-    var reset = document.getElementById('arcadeReset');
+    var toggle = document.getElementById('arcadeFilterToggle');
+    var backdrop = document.getElementById('arcadeFilterBackdrop');
+    var panel = document.getElementById('arcadeFilterPanel');
+    var close = document.getElementById('arcadeFilterClose');
+    var apply = document.getElementById('arcadeFilterApply');
+    var reset = document.getElementById('arcadeFilterReset');
     var timer = null;
-    function reload(resetPage) {
-      if (resetPage !== false) state.page = 1;
-      fillFilters();
-      loadList();
-      loadMap();
-    }
+
     if (search) {
       search.value = state.filters.q;
       search.addEventListener('input', function () {
-        state.filters.q = search.value.trim();
+        state.filters.q = search.value;
+        state.draftFilters.q = search.value;
+        state.page = 1;
+        syncUrl();
         clearTimeout(timer);
-        timer = setTimeout(function () { reload(); }, 220);
+        timer = setTimeout(function () { loadList(); loadMap(); }, 220);
       });
     }
-    if (province) province.addEventListener('change', function () {
-      state.filters.province = province.value;
-      state.filters.city = '';
-      state.page = 1;
-      fillFilters();
-      loadList();
-      loadMap();
+    if (toggle) toggle.addEventListener('click', openFilterSheet);
+    if (backdrop) backdrop.addEventListener('click', closeFilterSheet);
+    if (close) close.addEventListener('click', closeFilterSheet);
+    if (apply) apply.addEventListener('click', applyDraftFilters);
+    if (reset) reset.addEventListener('click', resetFilters);
+    if (panel) panel.addEventListener('click', function (event) {
+      var pickerButton = event.target.closest ? event.target.closest('[data-arcade-picker]') : null;
+      if (pickerButton) {
+        openPicker(pickerButton.getAttribute('data-arcade-picker'));
+        return;
+      }
+      var qty = event.target.closest ? event.target.closest('[data-arcade-qty]') : null;
+      if (qty) {
+        state.draftFilters.maimai_qty = qty.getAttribute('data-arcade-qty');
+        renderFilterControls();
+        return;
+      }
+      var mapButton = event.target.closest ? event.target.closest('[data-arcade-map]') : null;
+      if (mapButton) {
+        state.draftFilters.map_filter = mapButton.getAttribute('data-arcade-map');
+        renderFilterControls();
+        return;
+      }
+      var openButton = event.target.closest ? event.target.closest('[data-arcade-open]') : null;
+      if (openButton) {
+        state.draftFilters.open_filter = openButton.getAttribute('data-arcade-open');
+        renderFilterControls();
+        return;
+      }
+      var sortButton = event.target.closest ? event.target.closest('[data-arcade-sort]') : null;
+      if (sortButton) {
+        state.draftFilters.sort = sortButton.getAttribute('data-arcade-sort');
+        renderFilterControls();
+      }
     });
-    if (city) city.addEventListener('change', function () {
-      state.filters.city = city.value;
-      state.page = 1;
-      loadList();
-      loadMap();
+    var chips = document.getElementById('arcadeActiveChips');
+    if (chips) chips.addEventListener('click', function (event) {
+      var chip = event.target.closest ? event.target.closest('[data-filter-chip]') : null;
+      if (chip) removeFilter(chip.getAttribute('data-filter-chip'));
     });
-    if (machine) machine.addEventListener('change', function () {
-      state.filters.machine = machine.value;
-      state.page = 1;
-      fillFilters();
-      loadList();
-      loadMap();
-    });
-    if (reset) reset.addEventListener('click', function () {
-      state.filters = { q: '', province: '', city: '', machine: 'maimai' };
-      state.page = 1;
-      if (search) search.value = '';
-      fillFilters();
-      loadList();
-      loadMap();
-    });
+    var clear = document.getElementById('arcadeClearFilters');
+    if (clear) clear.addEventListener('click', resetFilters);
     var pager = document.getElementById('arcadePager');
     if (pager) pager.addEventListener('click', function (event) {
       var btn = event.target.closest ? event.target.closest('[data-arcade-page]') : null;
       if (!btn || btn.disabled) return;
       state.page += btn.getAttribute('data-arcade-page') === 'next' ? 1 : -1;
       state.page = Math.max(1, state.page);
+      syncUrl();
       loadList();
     });
     var list = document.getElementById('arcadeList');
@@ -945,16 +1385,30 @@
     if (refresh) refresh.addEventListener('click', loadStatus);
   }
 
+  function cleanup() {
+    closePicker();
+    if (state.filterOpen) closeFilterSheet();
+    closeDetail();
+    document.body.classList.remove('arcade-filter-open', 'arcade-detail-open');
+  }
+
   function render(container, options) {
+    closePicker();
+    if (state.filterOpen) closeFilterSheet();
     closeDetail();
     resetMap();
     state.container = container;
     state.options = options || {};
+    var parsed = filtersFromQuery(state.options.query || '');
     state.meta = null;
-    state.page = 1;
+    state.page = parsed.page;
     state.pages = 1;
-    state.filters = { q: '', province: '', city: '', machine: 'maimai' };
+    state.filters = parsed.filters;
+    state.draftFilters = cloneFilters(state.filters);
+    state.filterOpen = false;
+    state.pickerReturnFocus = null;
     state.storeMarkers = {};
+    document.body.classList.remove('arcade-filter-open');
     if (state.options.setTitle) state.options.setTitle('机厅 / 工具');
     container.innerHTML = pageShell();
     initMap();
@@ -978,5 +1432,5 @@
     });
   }
 
-  root.MaimaiArcades = { render: render };
+  root.MaimaiArcades = { render: render, cleanup: cleanup };
 })(typeof window !== 'undefined' ? window : this);

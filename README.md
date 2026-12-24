@@ -235,6 +235,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - **全国音游地图 / 机厅工具（#/arcades，2026-12-24）**：
   - 数据：Arcadegent 合并机厅数据集（MPL-2.0，2026-11-29 快照）中国子集 **4,152** 家；默认舞萌 **3,531** 家，地图可叠加 GCJ-02 **3,410** 家；台湾/海外 WGS-84 与无坐标门店只在列表/详情显示，不硬叠到高德瓦片。
   - 页面：Leaflet + 高德 GCJ-02 栅格瓦片（无项目自备 key；版权标注）；城市级聚合 319 个城市，点击城市再加载该市门店；支持省/市、店名/地址/拼音、机台类型、全部机种筛选；列表 40 条分页；地图与列表联动；详情含地址/交通/营业时间/机台数量/版本/价格/来源/数据日期；手机 390px 地图可全屏。
+  - 筛选增强（2026-12-24 小批）：手机为搜索框 + 可见“筛选 N”按钮 + 底部弹层；省/市/机种改为自定义可搜索列表，不再依赖长原生 `<select>`；城市选择器支持 338 个（含“全部”）城市、按省联动、滚动与搜索。新增舞萌机台 ≥1/≥2/≥4/未知、可地图/仅列表、营业中/已打烊/未知、默认/机台多/店名排序；筛选结果有 active chips（单删/清空），计数“筛选后 X / 共 3,531 家”，URL 可复现。营业状态按数据营业时间 + 当前北京时间估算（含 `+1` 跨夜；缺失/异常未知），非实时；当前快照 3,531 家舞萌中 142 家营业时间未知、0 家舞萌数量未知（未知仍单独显示，不按 0）。未做机台版本筛选与距离排序。
   - 性能：不把 4,152 家塞进页面；构建后 gzip 数据 759 KB，页面按需请求 meta≈27 KB、城市聚合≈43 KB、列表≈19 KB，初始只读地图/列表所需数据；静态文件在 `data/arcades/`。
   - 归属：保留 MPL-2.0 `LICENSE`、`manifest.json`、`arcadegent-manifest.json`、`SOURCE_README.md` 与页面来源署名；更新脚本 `scripts/update_arcades.py`（校验上游 SHA-256 后重建中国子集）。
   - 服务器状态：同页显示 [isMaiDown](https://mai.chongxi.us) 公开 `/api/bot`，服务端 30 秒缓存/失败降级；当前状态显示“服务器维护中”。来源标注，不伪造状态。
@@ -286,7 +287,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 地图：Leaflet 1.9.4（MIT，vendor）；高德栅格瓦片；GCJ-02 城市/门店；WGS-84 与无坐标不叠加。底图来源/版权与数据许可在页面标注。详细报告见 `全国音游地图与娱乐嵌入_20261224.md`。
 - 数据更新：`.venv311/bin/python scripts/update_arcades.py`（或 `--source`）；校验上游 manifest SHA-256；保留 LICENSE/manifest/来源。数据文件 759 KB gzip（源 12.83 MB，裁剪后 4.98 MB raw）。
 - 工具：Rating 计算器可用；排卡已上线（同店全店/机台、1P/2P 偏好）；好友对比/谱面预览仍为下一批；试听已接入 LXNS 公开音源（在线流播、不存音频；缺 features/ID 或源失败显示不可用）。B50/回顾的日签与曲库随机/猜歌不占一级导航。
-- 测试：`tests/test_arcades.py`（数据计数/筛选/地图坐标/隐私/状态缓存）、`tests/test_arcades_api.py`（HTTP 路由）、`web/test_arcadetools.js`；浏览器 CDP 390px 验证地图/筛选/详情/全屏/状态/计算器/随机/日签/猜歌/试听播放与失败态。
+- 测试：`tests/test_arcades.py`（数据计数/筛选/地图坐标/隐私/状态缓存/舞萌数量未知/跨夜营业状态/新筛选与排序）、`tests/test_arcades_api.py`（HTTP 路由）、`web/test_arcadetools.js`；全量 240 个 Python 测试；浏览器 CDP 390/1280 验证自定义城市选择、无长原生 select、筛选面板/active chips/URL 刷新、地图仅列表/城市点击、空态、详情、队列与无横向溢出/JS 错误；QQ 内置浏览器未真机验证。
 
 ### 排卡：站内队列 + QQ 群（2026-12-24）
 

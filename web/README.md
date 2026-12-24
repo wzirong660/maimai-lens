@@ -244,10 +244,12 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 ## 机厅 / 工具与娱乐入口（#/arcades，2026-12-24）
 
 - 数据：`data/arcades/` 是 Arcadegent 中国子集（MPL-2.0，快照 2026-11-29），4,152 家；默认舞萌 3,531 家，GCJ-02 3,410 家可地图。没有把 4,152 家塞进页面。
-- 页面：Leaflet 1.9.4（MIT，vendor）+ 高德 GCJ-02 栅格瓦片；城市级聚合（319 城市/舞萌筛选）→ 点击城市加载城市门店；省/市、店名/地址/拼音、机台类型、全部机种筛选；40 条分页；详情含交通/营业时间/机台版本价格/来源/日期；列表与地图联动；手机 390px 无横向溢出、地图可全屏。
-- API：`/api/arcades/meta`（≈27 KB）、`/api/arcades`（40 条约 19 KB）、`/api/arcades/map`（≈43 KB）、`/api/arcades/{id}`、`/api/arcades/status`、`/api/arcades/manifest`、`/api/arcades/license`、`/api/arcades/source`。状态 30 秒缓存；外部源 isMaiDown；失败显示暂不可用。数据/许可/来源在页脚与 `data/arcades/`。
+- 页面：Leaflet 1.9.4（MIT，vendor）+ 高德 GCJ-02 栅格瓦片；城市级聚合（319 城市/舞萌筛选）→ 点击城市加载城市门店；省/市、店名/地址/拼音、机台类型、全部机种筛选；新增舞萌机台 ≥1/≥2/≥4/未知、可地图/仅列表、营业中/已打烊/未知、默认/机台多/店名排序；40 条分页；详情含交通/营业时间/机台版本价格/来源/日期；列表与地图联动；手机 390px 无横向溢出、地图可全屏。
+- 手机筛选：搜索框 + 可见“筛选 N”按钮 + 底部弹层；省/市/机种是自定义可搜索列表（省/市联动、城市 338 项、滚动搜索），不依赖长原生 `<select>`；active chips 单删/清空；列表计数“筛选后 X / 共 3,531 家”；URL `#/arcades?...` 可刷新/返回复现；空态“没有匹配的机厅”。
+- 口径：舞萌数量取 `arcades` 中 `machine_group=maimai` 的 `quantity` 合计；缺失/未知单独标注，不按 0。地图可用性按 GCJ-02；WGS-84/无坐标仅列表。营业状态按数据营业时间 + 当前北京时间估算，处理 `+1` 跨夜；缺失/异常未知，**非实时**；当前快照舞萌 142 家未知、0 家数量未知。未做机台版本筛选、距离排序。
+- API：`/api/arcades/meta`（≈27 KB）、`/api/arcades`（40 条约 19 KB）、`/api/arcades/map`（≈43 KB）、`/api/arcades/{id}`、`/api/arcades/status`、`/api/arcades/manifest`、`/api/arcades/license`、`/api/arcades/source`；列表/地图支持 `maimai_qty=1|2|4|unknown`、`map_filter=map|list`、`open_filter=open|closed|unknown`、`sort=maimai_desc|name`。状态 30 秒缓存；外部源 isMaiDown；失败显示暂不可用。数据/许可/来源在页脚与 `data/arcades/`。
 - 娱乐：曲库随机抽一首/今天练什么、练法随机选目标（绑定 B50 后）；B50/回顾今日签；曲库猜歌/开字母（无音频）；详情试听为 LXNS 落雪咖啡屋公开音源在线流播，不存音频，失败显示暂不可用。排卡已上线（见下）；好友/谱面预览在工具页保留入口，不伪造数据；Rating 计算器可用。
-- 测试：`tests/test_arcades.py`、`tests/test_arcades_api.py`、`web/test_arcadetools.js`，以及浏览器 CDP 390/1280 截图验收；全量 236 个 Python 测试通过。
+- 测试：`tests/test_arcades.py`、`tests/test_arcades_api.py`、`web/test_arcadetools.js`，以及浏览器 CDP 390/1280 截图验收；全量 240 个 Python 测试通过；QQ 内置浏览器未真机验证。
 
 ## 排卡：站内队列 + QQ 群（#/arcades，2026-12-24）
 

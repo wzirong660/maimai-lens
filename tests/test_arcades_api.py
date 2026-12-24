@@ -3,6 +3,7 @@ import http.client
 import json
 import threading
 import unittest
+import urllib.parse
 from unittest import mock
 
 from web import api_server
@@ -48,9 +49,23 @@ class ArcadeApiTest(unittest.TestCase):
         self.assertEqual(listing["total"], 3531)
         self.assertEqual(len(listing["items"]), 2)
         self.assertTrue(listing["items"][0]["maimai"])
+        query = urllib.parse.urlencode({
+            "machine": "maimai", "province": "广东省", "maimai_qty": "2",
+            "sort": "maimai_desc", "page_size": "2",
+        })
+        status, filtered = self.get("/api/arcades?" + query)
+        self.assertEqual(status, 200)
+        self.assertEqual(filtered["total"], 155)
+        self.assertEqual(filtered["base_total"], 3531)
+        self.assertEqual(filtered["counts"]["base_total"], 3531)
         status, clusters = self.get("/api/arcades/map?machine=maimai")
         self.assertEqual(status, 200)
         self.assertEqual(clusters["map_eligible"], 3410)
+        status, list_map = self.get("/api/arcades/map?machine=maimai&map_filter=list")
+        self.assertEqual(status, 200)
+        self.assertEqual(list_map["map_eligible"], 0)
+        self.assertEqual(list_map["items"], [])
+        self.assertIn("仅列表", list_map["note"])
         store_id = listing["items"][0]["id"]
         status, detail = self.get("/api/arcades/%s" % store_id)
         self.assertEqual(status, 200)

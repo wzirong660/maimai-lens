@@ -639,7 +639,7 @@
     if (parts[0] === 'review') return { name: 'review' };
     if (parts[0] === 'analysis') return { name: 'analysis' };
     if (parts[0] === 'ability') return { name: 'ability' };
-    if (parts[0] === 'arcades') return { name: 'arcades' };
+    if (parts[0] === 'arcades') return { name: 'arcades', query: queryString };
     if ((parts[0] === 'chart' || parts[0] === 'path') && /^\d+$/.test(parts[1] || '')) {
       return { name: parts[0], index: Number(parts[1]) };
     }
@@ -6870,14 +6870,14 @@
     }
   }
 
-  function renderArcades() {
+  function renderArcades(query) {
     if (!window.MaimaiArcades || typeof window.MaimaiArcades.render !== 'function') {
       setTitle('机厅 / 工具');
       appEl.innerHTML = '<div class="service-need-card"><p class="eyebrow">ARCADE MAP</p>' +
         '<h2>机厅模块未加载</h2><p class="muted">请确认 arcades.js 与 Leaflet 随包发布后刷新。</p></div>';
       return;
     }
-    window.MaimaiArcades.render(appEl, { setTitle: setTitle });
+    window.MaimaiArcades.render(appEl, { setTitle: setTitle, query: query || '' });
   }
 
   function handleRoute() {
@@ -6889,6 +6889,10 @@
     hideAbilityHelp();
     closeAbilityTermsModal();
     if (qqBindOverlay) qqBindClose();
+    if (previous && previous.name === 'arcades' && next.name !== 'arcades' &&
+        window.MaimaiArcades && typeof window.MaimaiArcades.cleanup === 'function') {
+      window.MaimaiArcades.cleanup();
+    }
     if (previous && previous.name === 'charts') {
       chartsScrollY = window.scrollY;
     }
@@ -6911,7 +6915,7 @@
     } else if (next.name === 'ability') {
       renderAbility();
     } else if (next.name === 'arcades') {
-      renderArcades();
+      renderArcades(next.query);
     } else {
       var chart = charts[next.index];
       if (!chart) renderNotFound();

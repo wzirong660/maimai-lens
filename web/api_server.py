@@ -814,6 +814,10 @@ class Handler(SimpleHTTPRequestHandler):
                 province = (qs.get("province") or [""])[0]
                 city = (qs.get("city") or [""])[0]
                 machine = (qs.get("machine") or ["all"])[0]
+                maimai_qty = (qs.get("maimai_qty") or ["all"])[0]
+                map_filter = (qs.get("map_filter") or ["all"])[0]
+                open_filter = (qs.get("open_filter") or ["all"])[0]
+                sort = (qs.get("sort") or ["default"])[0]
                 if raw == "/api/arcades/meta":
                     return self._json(200, arcades.meta())
                 if raw == "/api/arcades/manifest":
@@ -828,10 +832,14 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json(200, arcades.status())
                 if raw == "/api/arcades/map":
                     return self._json(200, arcades.map_payload(
-                        q=q, province=province, city=city, machine=machine))
+                        q=q, province=province, city=city, machine=machine,
+                        maimai_qty=maimai_qty, map_filter=map_filter,
+                        open_filter=open_filter))
                 if raw == "/api/arcades":
                     return self._json(200, arcades.list_stores(
                         q=q, province=province, city=city, machine=machine,
+                        maimai_qty=maimai_qty, map_filter=map_filter,
+                        open_filter=open_filter, sort=sort,
                         page=(qs.get("page") or ["1"])[0],
                         page_size=(qs.get("page_size") or ["40"])[0],
                     ))
