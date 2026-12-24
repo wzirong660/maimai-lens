@@ -80,6 +80,7 @@
     stamina: 'standard',
     lockMinLevel: false,
     charts: { query: '', difficulty: '', page: 0, bpmMin: '', bpmMax: '', artist: '', charter: '', version: '', category: '', levelMin: '', levelMax: '' },
+    chartsAdvancedOpen: false,
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     analysis: { level: '14', scope: 'filtered' },
@@ -650,10 +651,82 @@
     return '#/chart/' + index;
   }
 
-  function chartsAdvancedActive() {
-    return !!(state.charts.bpmMin || state.charts.bpmMax || state.charts.artist ||
-      state.charts.charter || state.charts.version || state.charts.category ||
-      state.charts.levelMin || state.charts.levelMax);
+  var CHART_ADVANCED_FIELD_IDS = {
+    bpmMin: 'chartBpmMin', bpmMax: 'chartBpmMax', artist: 'chartArtist',
+    charter: 'chartCharter', version: 'chartVersion', category: 'chartCategory',
+    levelMin: 'chartLevelMin', levelMax: 'chartLevelMax'
+  };
+
+  function chartAdvancedChipList() {
+    var c = state.charts;
+    var chips = [];
+    function push(key, label) {
+      chips.push({ key: key, label: label });
+    }
+    var bpmMin = String(c.bpmMin || '').trim();
+    var bpmMax = String(c.bpmMax || '').trim();
+    var artist = String(c.artist || '').trim();
+    var charter = String(c.charter || '').trim();
+    var version = String(c.version || '').trim();
+    var category = String(c.category || '').trim();
+    var levelMin = String(c.levelMin || '').trim();
+    var levelMax = String(c.levelMax || '').trim();
+    if (bpmMin !== '') push('bpmMin', 'BPM ≥ ' + bpmMin);
+    if (bpmMax !== '') push('bpmMax', 'BPM ≤ ' + bpmMax);
+    if (artist !== '') push('artist', '曲师：' + artist);
+    if (charter !== '') push('charter', '谱师：' + charter);
+    if (version !== '') push('version', '版本：' + version);
+    if (category !== '') push('category', '类别：' + category);
+    if (levelMin !== '') push('levelMin', '定数 ≥ ' + levelMin);
+    if (levelMax !== '') push('levelMax', '定数 ≤ ' + levelMax);
+    return chips;
+  }
+
+  function renderChartsAdvancedMeta() {
+    var chips = chartAdvancedChipList();
+    var count = chips.length;
+    var countEl = document.getElementById('chartsAdvancedCount');
+    if (countEl) countEl.textContent = '已选 ' + count + ' 项';
+    var active = document.getElementById('chartsAdvancedActive');
+    if (active) active.hidden = !count;
+    var chipsEl = document.getElementById('chartsAdvancedChips');
+    if (chipsEl) {
+      chipsEl.innerHTML = chips.map(function (chip) {
+        return '<button type="button" class="charts-advanced-chip" data-chart-advanced-remove="' +
+          esc(chip.key) + '" aria-label="移除 ' + esc(chip.label) + '">' + esc(chip.label) +
+          '<span aria-hidden="true">×</span></button>';
+      }).join('');
+    }
+    var clear = document.getElementById('chartsAdvancedClear');
+    if (clear) clear.hidden = !count;
+  }
+
+  function closeChartsAdvancedPanel(options) {
+    var panel = document.getElementById('chartsAdvancedPanel');
+    var toggle = document.getElementById('chartsAdvancedToggle');
+    if (!panel || panel.hidden) return false;
+    panel.hidden = true;
+    state.chartsAdvancedOpen = false;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      if (options && options.focus) toggle.focus();
+    }
+    return true;
+  }
+
+  function closePathAdvancedOptions(options) {
+    var details = document.getElementById('pathAdvancedOptions');
+    var toggle = document.getElementById('pathAdvancedToggle');
+    if (!details || !details.open) {
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      return false;
+    }
+    details.open = false;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      if (options && options.focus) toggle.focus();
+    }
+    return true;
   }
 
   function applyChartsQuery(queryString) {
@@ -1317,7 +1390,7 @@
     var charterOptions = chartFacetValues('charter').map(function (value) {
       return '<option value="' + esc(value) + '"></option>';
     }).join('');
-    var chartsAdvancedOpen = chartsAdvancedActive();
+    var chartsAdvancedOpen = !!state.chartsAdvancedOpen;
     appEl.innerHTML =
       '<header class="library-head">' +
         '<p class="eyebrow">CHART LIBRARY</p>' +
@@ -1345,9 +1418,24 @@
           '<select id="regionSelect">' + regionSelectHtml(regionMode()) + '</select>' +
         '</label>' +
       '</section>' +
-      '<details class="advanced charts-advanced" id="chartsAdvanced"' + (chartsAdvancedOpen ? ' open' : '') + '>' +
-        '<summary>高级筛选 · BPM / 曲师 / 谱师 / 版本 / 类别 / 定数</summary>' +
-        '<div class="advanced-data-panel charts-advanced-body">' +
+      '<section class="charts-advanced-wrap" id="chartsAdvancedWrap">' +
+        '<div class="advanced-entry-row">' +
+          '<button type="button" class="advanced-entry-toggle charts-advanced-toggle" id="chartsAdvancedToggle" ' +
+            'aria-controls="chartsAdvancedPanel" aria-expanded="' + (chartsAdvancedOpen ? 'true' : 'false') + '">' +
+            '<span class="advanced-entry-icon" aria-hidden="true">⚙</span>' +
+            '<span class="advanced-entry-main">' +
+              '<span class="advanced-entry-title">高级筛选</span>' +
+              '<span class="advanced-entry-sub">BPM / 曲师 / 谱师 / 版本 / 类别 / 定数</span>' +
+            '</span>' +
+            '<span class="advanced-entry-count" id="chartsAdvancedCount" aria-live="polite">已选 0 项</span>' +
+            '<span class="advanced-entry-arrow" aria-hidden="true">▾</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="charts-advanced-active" id="chartsAdvancedActive" hidden>' +
+          '<div class="charts-advanced-chips" id="chartsAdvancedChips"></div>' +
+          '<button type="button" class="charts-advanced-clear" id="chartsAdvancedClear">清空高级条件</button>' +
+        '</div>' +
+        '<div class="charts-advanced-panel charts-advanced-body" id="chartsAdvancedPanel"' + (chartsAdvancedOpen ? '' : ' hidden') + '>' +
           '<div class="charts-advanced-grid">' +
             '<label class="field"><span class="field-label">BPM ≥</span><input id="chartBpmMin" type="number" step="0.1" inputmode="decimal" placeholder="例如 180" value="' + esc(state.charts.bpmMin) + '"></label>' +
             '<label class="field"><span class="field-label">BPM ≤</span><input id="chartBpmMax" type="number" step="0.1" inputmode="decimal" placeholder="例如 200" value="' + esc(state.charts.bpmMax) + '"></label>' +
@@ -1363,7 +1451,7 @@
           '<div class="charts-advanced-foot"><p class="form-hint">曲师/谱师/版本/类别按完整值精确匹配；BPM 对变速曲按区间重叠匹配；缺 BPM/定数的谱面不会误命中。12025 等 features 缺失曲目可按标题/曲师/类别搜到，但定数/BPM 显示未知。</p>' +
             '<button type="button" class="ghost-btn compact" id="chartsReset">清空全部筛选</button></div>' +
         '</div>' +
-      '</details>' +
+      '</section>' +
       '<div class="guess-entry-row">' +
         '<p>小游戏：猜歌 / 开字母。无音频，按谱面线索玩，不影响主流程。</p>' +
         '<button type="button" class="ghost-btn compact" id="guessOpen">猜歌 / 开字母</button>' +
@@ -1381,10 +1469,15 @@
     var regionSelect = document.getElementById('regionSelect');
     var pagerEl = document.getElementById('pager');
     var listEl = document.getElementById('chartList');
+    var chartsAdvancedToggle = document.getElementById('chartsAdvancedToggle');
+    var chartsAdvancedPanel = document.getElementById('chartsAdvancedPanel');
+    var chartsAdvancedChips = document.getElementById('chartsAdvancedChips');
+    var chartsAdvancedClear = document.getElementById('chartsAdvancedClear');
 
     searchInput.value = state.charts.query;
     difficultySelect.value = state.charts.difficulty;
     if (regionSelect) regionSelect.value = regionMode();
+    renderChartsAdvancedMeta();
 
     var advancedFields = {
       chartBpmMin: 'bpmMin', chartBpmMax: 'bpmMax', chartArtist: 'artist',
@@ -1395,6 +1488,53 @@
       if (resetPage !== false) state.charts.page = 0;
       syncChartsUrl();
       updateChartsList();
+    }
+    function clearChartsAdvancedFields() {
+      Object.keys(CHART_ADVANCED_FIELD_IDS).forEach(function (key) {
+        state.charts[key] = '';
+        var input = document.getElementById(CHART_ADVANCED_FIELD_IDS[key]);
+        if (input) input.value = '';
+      });
+      state.charts.page = 0;
+      syncChartsUrl();
+      renderChartsAdvancedMeta();
+      updateChartsList();
+    }
+    function removeChartsAdvancedField(key) {
+      if (!Object.prototype.hasOwnProperty.call(CHART_ADVANCED_FIELD_IDS, key)) return;
+      state.charts[key] = '';
+      var input = document.getElementById(CHART_ADVANCED_FIELD_IDS[key]);
+      if (input) input.value = '';
+      state.charts.page = 0;
+      syncChartsUrl();
+      renderChartsAdvancedMeta();
+      updateChartsList();
+    }
+    if (chartsAdvancedToggle && chartsAdvancedPanel) {
+      chartsAdvancedToggle.addEventListener('click', function () {
+        var willOpen = chartsAdvancedPanel.hidden;
+        chartsAdvancedPanel.hidden = !willOpen;
+        chartsAdvancedToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        state.chartsAdvancedOpen = willOpen;
+        if (willOpen) {
+          var first = chartsAdvancedPanel.querySelector('input, select');
+          if (first) {
+            try { first.focus({ preventScroll: true }); } catch (err) { first.focus(); }
+          }
+        } else {
+          chartsAdvancedToggle.focus();
+        }
+      });
+    }
+    if (chartsAdvancedChips) {
+      chartsAdvancedChips.addEventListener('click', function (event) {
+        var chip = event.target && event.target.closest
+          ? event.target.closest('[data-chart-advanced-remove]') : null;
+        if (chip) removeChartsAdvancedField(chip.getAttribute('data-chart-advanced-remove'));
+      });
+    }
+    if (chartsAdvancedClear) {
+      chartsAdvancedClear.addEventListener('click', clearChartsAdvancedFields);
     }
     function scheduleChartsReload() {
       clearTimeout(searchTimer);
@@ -1423,12 +1563,14 @@
       var eventName = (id === 'chartVersion' || id === 'chartCategory') ? 'change' : 'input';
       el.addEventListener(eventName, function () {
         state.charts[key] = el.value;
+        renderChartsAdvancedMeta();
         scheduleChartsReload();
       });
     });
     var chartsReset = document.getElementById('chartsReset');
     if (chartsReset) chartsReset.addEventListener('click', function () {
       state.region = 'cn';
+      state.chartsAdvancedOpen = false;
       state.charts = { query: '', difficulty: '', page: 0, bpmMin: '', bpmMax: '', artist: '',
         charter: '', version: '', category: '', levelMin: '', levelMax: '' };
       syncChartsUrl();
@@ -2147,6 +2289,17 @@
           '<label class="stamina-lock"><input type="checkbox" id="lockMinLevel"' +
             (state.lockMinLevel ? ' checked' : '') + '>锁定最低难度</label>' +
         '</div>' +
+        '<div class="advanced-entry-row path-advanced-entry">' +
+          '<button type="button" class="advanced-entry-toggle path-advanced-toggle" id="pathAdvancedToggle" ' +
+            'aria-controls="pathAdvancedOptions" aria-expanded="false">' +
+            '<span class="advanced-entry-icon" aria-hidden="true">⚙</span>' +
+            '<span class="advanced-entry-main">' +
+              '<span class="advanced-entry-title">高级选项 / 换个练法</span>' +
+              '<span class="advanced-entry-sub">调整步数、起点、难度差；默认仍是简单推荐</span>' +
+            '</span>' +
+            '<span class="advanced-entry-arrow" aria-hidden="true">▾</span>' +
+          '</button>' +
+        '</div>' +
         '<div id="pathSimpleResult" class="path-result simple-result">' + loadingHtml + '</div>' +
         '<details class="advanced path-advanced" id="pathAdvancedOptions">' +
           '<summary>高级选项</summary>' +
@@ -2222,6 +2375,7 @@
     var advancedSection = document.getElementById('pathAdvancedSection');
     var advancedResultEl = document.getElementById('pathResult');
     var advancedDetails = document.getElementById('pathAdvancedOptions');
+    var pathAdvancedToggle = document.getElementById('pathAdvancedToggle');
     var simpleFeasibilityEl = document.getElementById('simplePathFeasibility');
     var fullFeasibilityEl = document.getElementById('pathFeasibility');
     var simpleToken = 0;
@@ -2648,8 +2802,29 @@
         scheduleFeasibility('path', fullFeasibilityEl);
       });
     }
+    if (pathAdvancedToggle && advancedDetails) {
+      pathAdvancedToggle.addEventListener('click', function () {
+        var willOpen = !advancedDetails.open;
+        advancedDetails.open = willOpen;
+        pathAdvancedToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) {
+          setTimeout(function () {
+            advancedDetails.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            var first = advancedDetails.querySelector('.advanced-form input, .advanced-form select');
+            if (first) {
+              try { first.focus({ preventScroll: true }); } catch (err) { first.focus(); }
+            }
+          }, 0);
+        } else {
+          pathAdvancedToggle.focus();
+        }
+      });
+    }
     if (advancedDetails) {
       advancedDetails.addEventListener('toggle', function () {
+        if (pathAdvancedToggle) {
+          pathAdvancedToggle.setAttribute('aria-expanded', advancedDetails.open ? 'true' : 'false');
+        }
         if (advancedDetails.open) {
           scheduleFeasibility('simplePath', simpleFeasibilityEl);
           scheduleFeasibility('path', fullFeasibilityEl);
@@ -6898,6 +7073,9 @@
     }
 
     updateNav(next);
+    if (next.name === 'charts' && (!previous || previous.name !== 'charts')) {
+      state.chartsAdvancedOpen = false;
+    }
 
     if (next.name === 'home') {
       renderHome();
@@ -7056,6 +7234,8 @@
           return;
         }
         if (abilityHelpState.popover) hideAbilityHelp();
+        closeChartsAdvancedPanel({ focus: true });
+        closePathAdvancedOptions({ focus: true });
       });
       document.addEventListener('click', function (event) {
         if (!abilityHelpState.popover || abilityHelpState.popover.hidden) return;
@@ -7067,6 +7247,16 @@
             target.closest('[data-ability-terms]') ||
             target.closest('[data-analysis-terms]'))) return;
         hideAbilityHelp();
+      });
+      document.addEventListener('click', function (event) {
+        var target = event.target;
+        if (!target || !target.closest) return;
+        if (!target.closest('#chartsAdvancedWrap')) closeChartsAdvancedPanel();
+        if (!target.closest('#pathAdvancedOptions') &&
+            !target.closest('#pathAdvancedToggle') &&
+            !target.closest('#pathAdvancedSection')) {
+          closePathAdvancedOptions();
+        }
       });
       document.addEventListener('change', function (event) {
         var lock = event.target && event.target.id === 'lockMinLevel' ? event.target : null;
