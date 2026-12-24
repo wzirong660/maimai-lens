@@ -79,38 +79,35 @@ def build_payload(uid, data_dir):
     }
 
 
-def _html(payload, web_uri):
+def _html(payload, web_uri, charts):
     json_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    charts_text = json.dumps(charts, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return """<!doctype html>
 <html><head><meta charset="utf-8"><base href="%s"><style>body{margin:0;background:#fff}</style></head>
 <body>
 <script>window.__QQPortrait = %s;</script>
+<script>window.__QQCharts = %s;</script>
 <script src="b50.js"></script>
 <script src="b50poster.js"></script>
 <script>
 (async function () {
   try {
-    var charts = await (await fetch('data/charts.json')).json();
-    var blob = await MaimaiB50Poster.renderFull(
+    var charts = window.__QQCharts;
+    var dataUrl = await MaimaiB50Poster.renderFull(
       window.__QQPortrait.data, charts, window.__QQPortrait.ability,
-      window.__QQPortrait.analysis, { avatarUrl: window.__QQPortrait.avatar });
-    var reader = new FileReader();
-    reader.onload = function () {
-      var b64 = String(reader.result).split(',')[1];
-      var pre = document.createElement('pre');
-      pre.id = 'portrait-b64';
-      pre.textContent = b64;
-      document.body.appendChild(pre);
-      document.documentElement.dataset.portraitDone = '1';
-    };
-    reader.onerror = function () { document.documentElement.dataset.portraitError = 'reader'; };
-    reader.readAsDataURL(blob);
+      window.__QQPortrait.analysis, { avatarUrl: window.__QQPortrait.avatar, dataUrl: true });
+    var b64 = String(dataUrl).split(',')[1];
+    var pre = document.createElement('pre');
+    pre.id = 'portrait-b64';
+    pre.textContent = b64;
+    document.body.appendChild(pre);
+    document.documentElement.dataset.portraitDone = '1';
   } catch (err) {
     document.documentElement.dataset.portraitError = String((err && err.stack) || err);
   }
 })();
 </script>
-</body></html>""" % (web_uri, json_text)
+</body></html>""" % (web_uri, json_text, charts_text)
 
 
 def _png_size(data):
@@ -170,7 +167,8 @@ def render(card, bridge):
     if not charts_path.is_file():
         raise RuntimeError("charts.json missing")
     payload = build_payload(uid, bridge.data_dir)
-    html = _html(payload, WEB.resolve().as_uri() + "/")
+    charts = json.loads(charts_path.read_text(encoding="utf-8"))
+    html = _html(payload, WEB.resolve().as_uri() + "/", charts)
     with tempfile.TemporaryDirectory(prefix="maimai-qq-portrait-") as temp:
         html_path = Path(temp) / "portrait.html"
         html_path.write_text(html, encoding="utf-8")
@@ -178,8 +176,9 @@ def render(card, bridge):
         match = None
         for attempt in range(3):
             prof = Path(temp) / ("chrome-profile-%d" % attempt)
+            headless_flag = os.environ.get("MAIMAI_LENS_HEADLESS", "--headless=new")
             proc = subprocess.run([
-                browser, "--headless=old", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+                browser, headless_flag, "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
                 "--allow-file-access-from-files", "--virtual-time-budget=30000",
                 "--user-data-dir=" + str(prof), "--dump-dom", html_path.resolve().as_uri(),
             ], capture_output=True, timeout=150)

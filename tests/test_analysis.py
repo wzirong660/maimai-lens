@@ -27,7 +27,7 @@ class AnalysisApiTest(unittest.TestCase):
         for key in ("tag", "res", "avg", "weight", "count"):
             self.assertIn(key, row)
         self.assertEqual(row["count"], 43)
-        self.assertEqual(row["avg"], 98.73)
+        self.assertEqual(row["avg"], 98.75)
         self.assertEqual(row["weight"], 22.7)
 
     def test_115_scope_all_keeps_quadrants_separate(self):

@@ -1381,6 +1381,13 @@
       drawFullGrid(ctx, b15, b15Top, images);
 
       drawFullFooter(ctx, footerTop, data.meta);
+      if (opts && opts.dataUrl) {
+        try {
+          return Promise.resolve(canvas.toDataURL('image/png'));
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      }
       return new Promise(function (resolve, reject) {
         if (typeof canvas.toBlob === 'function') {
           canvas.toBlob(function (blob) {
