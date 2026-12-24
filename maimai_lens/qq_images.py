@@ -28,12 +28,12 @@ import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
-from . import player, qq_bridge
+from . import ability, player, qq_bridge
 
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v5"
+CARD_VERSION = "qqcards-v6"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -325,8 +325,8 @@ def _ability_card(card, bridge):
     b50 = data.get("b50") or {}
     body = _top("ABILITY", "能力", "%s · 全成绩对全服同谱平均的残差" % (user.get("name") or "当前玩家"),
                 _top_right_rating("Rating", data.get("rating") or user.get("rating")))
-    weak = "".join('<span class="tag">%s</span>' % _e(item.get("tag")) for item in (data.get("weak_tags") or [])[:4])
-    strong = "".join('<span class="tag strong">%s</span>' % _e(item.get("tag")) for item in (data.get("strong_tags") or [])[:4])
+    weak = "".join('<span class="tag">%s</span>' % _e(ability.group_label(item.get("tag"))) for item in (data.get("weak_tags") or [])[:4])
+    strong = "".join('<span class="tag strong">%s</span>' % _e(ability.group_label(item.get("tag"))) for item in (data.get("strong_tags") or [])[:4])
     rates = b50.get("rates") or {}
     rate_text = " / ".join("%s %s" % (k, rates[k]) for k in ("SSS+", "SSS", "SS+") if k in rates)
     body += ('<div class="ability-top">'
@@ -339,8 +339,8 @@ def _ability_card(card, bridge):
         _e(round(float(b50.get("avg_ach") or 0), 2)), _e(rate_text or "B50 评级暂无"),
         _e(data.get("count", "—")), _e(data.get("total_scores", "—")), _e(data.get("matched", "—")),
         _e(data.get("excluded_total", "—")), _e(data.get("missing_chart_stats", "—")),
-        _e("、".join(item.get("tag") for item in (data.get("strong_tags") or [])[:3]) or "暂无"),
-        _e("、".join(item.get("tag") for item in (data.get("weak_tags") or [])[:3]) or "暂无"),
+        _e("、".join(ability.group_label(item.get("tag")) for item in (data.get("strong_tags") or [])[:3]) or "暂无"),
+        _e("、".join(ability.group_label(item.get("tag")) for item in (data.get("weak_tags") or [])[:3]) or "暂无"),
         strong or "暂无", weak or "暂无")
     groups = data.get("groups") or {}
     max_abs = max([abs(float(v)) for v in groups.values()] or [1.0]) or 1.0
@@ -352,9 +352,9 @@ def _ability_card(card, bridge):
             number = 0.0
         width = max(2, min(100, abs(number) / max_abs * 100))
         rows.append('<div class="group"><div class="group-top"><span>%s</span><b>%+.2f</b></div>'
-                    '<div class="bar"><i style="width:%.1f%%"></i></div></div>' % (_e(key), number, width))
+                    '<div class="bar"><i style="width:%.1f%%"></i></div></div>' % (_e(ability.group_label(key)), number, width))
     body += '<section class="panel" style="padding:17px"><h2 style="margin:0 0 7px;font-size:22px">8 个能力组</h2><div class="group-grid">%s</div></section>' % "".join(rows)
-    note = "能力残差以全成绩匹配谱面；缺 chart_stats/未收录谱面不参与统计"
+    note = "能力组为相对全服同谱平均的差值；手序（旧称手）= 单手/跨手/反手/换手/跳跃"
     return _page(body, _footer(note, _site("ability")))
 
 
@@ -468,7 +468,7 @@ def _random_card(card, bridge):
     else:
         status = "B50 外 · 已游玩"
     strong = "、".join(hit.get("tag") for hit in (rec.get("strong_hits") or [])[:4]) or "—"
-    groups = "、".join("%s（%+.2f）" % (hit.get("group"), float(hit.get("residual") or 0))
+    groups = "、".join("%s（%+.2f）" % (ability.group_label(hit.get("group")), float(hit.get("residual") or 0))
                        for hit in (rec.get("group_hits") or [])[:3])
     weak = "、".join(hit.get("tag") for hit in (rec.get("weak_hits") or [])[:3])
     body = _top("RANDOM PUSH", "随机推分", "全 CN 曲池 · 强项匹配 + 吃分门槛")
@@ -491,7 +491,7 @@ def _random_card(card, bridge):
         ('<p class="random-weak">注意弱项：%s（已降权）</p>' % _e(weak)) if weak else "",
         _e(rec.get("reason") or ""),
     )
-    note = "全 CN 曲池；排除 ≥100.5%；B50 内看 Rating 提升，B50 外看对应档末位线；未游玩为预估"
+    note = "全 CN 曲池；排除 ≥100.5%；B50 内看 Rating 提升，B50 外看对应档末位线；未游玩为预估；手序（旧称手）"
     link = _site("chart/%s" % card.get("index")) if card.get("index") is not None else _site("charts")
     return _page(body, _footer(note, link))
 

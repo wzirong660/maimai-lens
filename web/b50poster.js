@@ -587,8 +587,12 @@
   var GROUP_ORDER = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
   var GROUP_WORD = {
     '交互': '交互', '楼梯': '楼梯', '双押': '双押', '滑键': '滑键',
-    '触摸': '触摸', '节奏': '节奏感', '耐力': '耐力', '手': '手'
+    '触摸': '触摸', '节奏': '节奏感', '耐力': '耐力', '手': '手序'
   };
+
+  function groupWord(name) {
+    return GROUP_WORD[name] || name;
+  }
   var FULL_HEADER_H = 590;
   var FULL_HEADER_GAP = 16;
   var REC_CARD_H = 186;
@@ -663,7 +667,7 @@
     var tags = (ability.weak_tags || []).slice().sort(function (a, b) {
       return Number(a.res) - Number(b.res);
     });
-    return tags.slice(0, limit || 3).map(function (tag) { return tag.tag; });
+    return tags.slice(0, limit || 3).map(function (tag) { return groupWord(tag.tag); });
   }
 
   function topStrongTags(ability, limit) {
@@ -807,7 +811,7 @@
       var baseline = 'middle';
       if (Math.sin(angle) < -0.45) baseline = 'bottom';
       else if (Math.sin(angle) > 0.45) baseline = 'top';
-      drawText(ctx, name, lx, ly, {
+      drawText(ctx, groupWord(name), lx, ly, {
         size: 14, weight: 700, color: '#4d3d6d', align: align, baseline: baseline
       });
     });
@@ -985,9 +989,9 @@
     drawText(ctx, suffix, qx, quoteY, { size: quoteSize, weight: 800, color: '#45345f' });
 
     drawChipBox(ctx, M, 512, (W - 2 * M - 14) / 2, 48, '强项',
-      topStrongTags(ability, 5).map(function (tag) { return tag.tag; }), 'strong');
+      topStrongTags(ability, 5).map(function (tag) { return groupWord(tag.tag); }), 'strong');
     drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 512, (W - 2 * M - 14) / 2, 48, '短板',
-      topWeakTags(ability, 5).map(function (tag) { return tag.tag; }), 'weak');
+      topWeakTags(ability, 5).map(function (tag) { return groupWord(tag.tag); }), 'weak');
   }
 
   function drawRecSection(ctx, recs, images, titleTop, cardsTop) {
@@ -1217,7 +1221,7 @@
     });
     var groupRowH = 22;
     groups.forEach(function (entry, index) {
-      drawBar(ctx, entry.name, entry.value, leftX + innerPad, cardsTop + 61 + index * groupRowH,
+      drawBar(ctx, entry.word, entry.value, leftX + innerPad, cardsTop + 61 + index * groupRowH,
         cardW - innerPad * 2 - 110);
     });
 
@@ -1251,7 +1255,7 @@
     fillRoundRect(ctx, M, summaryTop, W - 2 * M, DETAIL_SUMMARY_H, 18, 'rgba(255, 255, 255, 0.90)', C.cardLine);
     var strongNames = groups.filter(function (entry) { return entry.value > 0; }).slice(0, 3)
       .map(function (entry) { return entry.word; }).join('、');
-    var weakNames = weakTags.map(function (tag) { return tag.tag; }).join('、');
+    var weakNames = weakTags.map(function (tag) { return groupWord(tag.tag); }).join('、');
     var summary = '全成绩 ' + scoreCount + ' 首，总 PC ' + totalPc + ' 次；' +
       (tier || '—') + '，Rating ' + fmtRating(rating) + '。';
     if (strongNames) summary += '整体优势集中在' + strongNames + '；';
@@ -1309,6 +1313,9 @@
     });
     drawText(ctx, '舞萌链路 · MAIMAI LENS · 生成 ' + fmtDate(new Date()), W - M, y + 15, {
       size: 10.5, weight: 600, color: C.faint, align: 'right'
+    });
+    drawText(ctx, '能力组为相对全服同谱平均的差值；手序（旧称「手」）= 单手/跨手/反手/换手/跳跃', M, y + 32, {
+      size: 10, weight: 500, color: C.faint
     });
   }
 

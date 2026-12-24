@@ -39,6 +39,13 @@ RATE_LABELS = (
 # The poster merged 体能 into a single 耐力 axis built from these tags.
 STAMINA_TAGS = ("峰值密度", "持续时间", "长条耐力")
 ABILITY_GROUPS = ["交互", "楼梯", "双押", "滑键", "触摸", "节奏", "耐力", "手"]
+# Display-only labels.  Data keys and calculations deliberately keep the
+# original "手" key; the page/image label is "手序" so the term is clearer.
+GROUP_LABELS = {"手": "手序"}
+
+
+def group_label(name) -> str:
+    return GROUP_LABELS.get(str(name), str(name))
 
 
 def _norm_title(value: str) -> str:

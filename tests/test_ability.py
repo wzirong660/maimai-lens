@@ -58,6 +58,14 @@ class AbilitySummaryTest(unittest.TestCase):
         self.assertNotIn("体能", summary["groups"])
         self.assertAlmostEqual(summary["groups"]["耐力"], (0.4 * -1.0 + 0.5 * 0.5) / 0.9, places=3)
 
+    def test_display_group_label_keeps_data_key(self):
+        self.assertIn("手", ability.ABILITY_GROUPS)
+        self.assertNotIn("手序", ability.ABILITY_GROUPS)
+        self.assertEqual(ability.group_label("手"), "手序")
+        self.assertEqual(ability.group_label("交互"), "交互")
+        self.assertIn("耐力", ability.ABILITY_GROUPS)
+        self.assertNotIn("体能", ability.ABILITY_GROUPS)
+
     def test_no_stats_entry_skipped(self):
         summary = ability.ability_summary(
             [{"song_id": "1", "difficulty": 4, "achievement": 99.0, "chart": ROWS[0]}],

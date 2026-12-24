@@ -25,7 +25,7 @@ import unicodedata
 import urllib.parse
 from datetime import datetime
 
-from . import arcade_queue, arcades, chartsearch, player, progress, qq_bridge, recommend, regions, scores
+from . import ability, arcade_queue, arcades, chartsearch, player, progress, qq_bridge, recommend, regions, scores
 
 B50_WORDS = ("b50", "查分")
 REVIEW_WORDS = ("回顾", "最近")
@@ -286,8 +286,8 @@ def _cmd_ability(bridge, openid):
         return _out("能力数据暂时读取失败，请稍后重试。", _site("ability"))
     if not data.get("ok"):
         return _out(data.get("error") or "能力数据暂时读取失败。", _site("ability"))
-    weak = [item.get("tag") for item in (data.get("weak_tags") or [])[:3] if item.get("tag")]
-    strong = [item.get("tag") for item in (data.get("strong_tags") or [])[:3] if item.get("tag")]
+    weak = [ability.group_label(item.get("tag")) for item in (data.get("weak_tags") or [])[:3] if item.get("tag")]
+    strong = [ability.group_label(item.get("tag")) for item in (data.get("strong_tags") or [])[:3] if item.get("tag")]
     rates = ((data.get("b50") or {}).get("rates") or {})
     rate_text = " / ".join("%s %s" % (key, rates[key]) for key in ("SSS+", "SSS", "SS+") if key in rates)
     lines = [
@@ -508,7 +508,7 @@ def _cmd_random(bridge, openid):
         status = {"b50": "B50 内", "played_out": "B50 外"}.get(
             rec.get("mode"), rec.get("mode_label") or "—")
     strong = "、".join(hit.get("tag") for hit in (rec.get("strong_hits") or [])[:3]) or "未命中"
-    groups = "、".join("%s（%+.2f）" % (hit.get("group"), float(hit.get("residual") or 0))
+    groups = "、".join("%s（%+.2f）" % (ability.group_label(hit.get("group")), float(hit.get("residual") or 0))
                        for hit in (rec.get("group_hits") or [])[:2]) or "—"
     weak = "、".join(hit.get("tag") for hit in (rec.get("weak_hits") or [])[:3])
     lines = [

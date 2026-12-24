@@ -156,6 +156,24 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("为什么能吃分", result["fallback_text"])
         self.assertTrue(result["images"][0].endswith(".png"))
 
+    def test_ability_compact_card_hand_display_label(self):
+        card = {
+            "type": "ability",
+            "data": {
+                "user": {"name": "测试"}, "rating": 15000,
+                "count": 1, "total_scores": 1, "matched": 1,
+                "excluded_total": 0, "missing_chart_stats": 0,
+                "b50": {"rates": {}, "avg_ach": 99.0},
+                "groups": {"交互": 0.5, "手": 0.4},
+                "strong_tags": [{"tag": "手", "res": 0.6, "weight": 1.0}],
+                "weak_tags": [],
+            },
+        }
+        html = qq_images.build_html(card, self.bridge)
+        self.assertIn("手序", html)
+        self.assertIn("旧称手", html)
+        self.assertNotIn(">手<", html)
+
     def test_cache_and_render_failure_fallback(self):
         first = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         second = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")

@@ -17,6 +17,11 @@
     cardLine: 'rgba(255, 255, 255, 0.08)'
   };
   var GROUPS = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+  var GROUP_WORD = { '手': '手序' };
+
+  function groupWord(name) {
+    return GROUP_WORD[name] || name;
+  }
   var HEADER_H = 220;
   var ABILITY_H = 610;
   var B50_H = 200;
@@ -429,7 +434,7 @@
       var p = radarPoint(cx, cy, radius + 27, index, GROUPS.length);
       var angle = -Math.PI / 2 + index * Math.PI * 2 / GROUPS.length;
       var cos = Math.cos(angle);
-      drawText(ctx, name, p[0], p[1], {
+      drawText(ctx, groupWord(name), p[0], p[1], {
         size: 13, weight: 600, color: C.muted,
         align: Math.abs(cos) < 0.2 ? 'center' : (cos > 0 ? 'left' : 'right'),
         baseline: 'middle'
@@ -456,7 +461,7 @@
       var value = values[index];
       var rowTop = y + index * rowHeight;
       var centerY = rowTop + rowHeight / 2;
-      drawText(ctx, name, x, centerY, {
+      drawText(ctx, groupWord(name), x, centerY, {
         size: 12.5, weight: 600, color: C.muted, baseline: 'middle'
       });
       fillRoundRect(ctx, trackX, centerY - 4, trackWidth, 8, 4, 'rgba(255, 255, 255, 0.06)');
@@ -498,10 +503,10 @@
     drawGroupBars(ctx, data.groups || {}, rightX, top + 84, rightWidth);
 
     var weak = (data.weak_tags || []).slice(0, 8).map(function (item) {
-      return item.tag + ' ' + signed(item.res, 2);
+      return groupWord(item.tag) + ' ' + signed(item.res, 2);
     });
     var strong = (data.strong_tags || []).slice(0, 8).map(function (item) {
-      return item.tag + ' ' + signed(item.res, 2);
+      return groupWord(item.tag) + ' ' + signed(item.res, 2);
     });
     drawText(ctx, '短板标签', rightX, top + 308, { size: 16, weight: 750, color: '#ffc0d2' });
     if (weak.length) drawChips(ctx, weak, rightX, top + 334, rightWidth, 'weak');
@@ -509,6 +514,9 @@
     drawText(ctx, '强项标签', rightX, top + 424, { size: 16, weight: 750, color: '#b9f0d3' });
     if (strong.length) drawChips(ctx, strong, rightX, top + 450, rightWidth, 'strong');
     else drawText(ctx, '没有明显的强项标签。', rightX, top + 450, { size: 12, color: C.faint });
+    drawText(ctx, '手序（旧称「手」）= 单手/跨手/反手/换手/跳跃', M + 24, top + 584, {
+      size: 11, weight: 500, color: C.faint
+    });
   }
 
   function b50Text(b50) {

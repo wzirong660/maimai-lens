@@ -85,6 +85,7 @@ python3 web/api_server.py 8765
 
 - 进入 `#/ability` 后请求 `GET /api/ability`（可选 `floor` 参数，如 `?floor=11.5` 覆盖练习起点）；需要已绑定玩家。
 - 能力雷达与分组条：`maimai_lens/ability.py` 用 `chart_stats.avg` 计算同谱残差，按细标签强度聚合到 8 个分组（`体能` 合并为 `耐力`）。
+- 术语解释：能力组条每行有 `?`，桌面 hover / 点击 / 键盘可打开，移动端点开、点空白或再点关闭，Esc 关闭；雷达旁「这些词是什么意思？」打开 8 组完整说明。`手` 仅显示名改为「手序」，旧称/统计键仍是 `手`；只改展示，不改数值/排序/残差口径。页脚仍保留残差口径，说明注明非官方定义。能力海报和 `b50poster`/QQ 完整画像的「手序」和注释同步。
 - 覆盖口径：`/api/ability` 返回 `total_scores`、`feature_matched`、`stat_matched`、`unmatched_chart`、`missing_chart_stats`、`below_min_ach`、`excluded_total`，并保留兼容字段 `count` / `matched`。页面顶部显示「纳入能力分析 stat_matched / total_scores」，雷达下可展开数据覆盖明细（未匹配谱面/缺全服同谱均值）；强弱点旁标明只统计有全服同谱平均的谱面，且是相对残差。
 - B50 评价、吃分推荐（下一档 rating 增量）与紫谱练习顺序：吃分推荐按 `next threshold` 计算在榜/未在榜的增量；练习顺序以 Master 目标调用 `greedy_chain`，练习起点默认 `max(9.0, floor((B50 均定 - 1) × 2) / 2)`，并排除 `宴` 谱。B50/能力页自己的成绩和 B50 评价不按区域过滤；吃分推荐、紫谱链按区域（默认 CN）过滤，避免推荐国服打不了的歌。关联谱面显示区域标签。
 - 「生成海报」：`poster.js` 用 Canvas 2D 重绘能力雷达、评价、Top 8 吃分推荐和 4 条练习顺序，导出 1200×宽的自适应 PNG；生成后在图片预览层点「保存到本机」。不请求 CDN、不把数据发给第三方。
@@ -227,10 +228,10 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 站内：`POST /api/qq/bind-code`、`GET /api/qq/status`、`POST /api/qq/unbind`（响应不返回完整 openid/UID）。
 - 本地 CLI（图片优先）：`scripts/qq_bridge.py command --openid ... --group-openid ... --text "$text"` 输出 JSON `caption/images/link/fallback_text`。`images` 非空时发 caption+图片；为空时发 fallback_text。`handle` 保留纯文本兼容，`--json` 也给结构化结果。命令覆盖 B50/查分、回顾/最近/最近游玩、查成绩、能力、完成表/未完成/定数表/FCAP、搜歌、练法/链法、机厅、地图、状态、随机、今日运势、猜歌/开字母、计算、排卡、帮助、绑定/解绑/我的绑定。排卡命令返回文字（不做票据图片卡），群默认店/群内提醒需 `groupOpenid`。
 - **B50 / 能力完整画像**：两个命令入口默认发同一张 `b50poster.js` `renderFull` 的 1200×3458 完整玩家能力画像（Rating、能力雷达、强项/短板、B50 评价、吃分推荐、个人能力详情、B35+B15 全 50 首）；`B50` 与 `能力` 的 `images` 相同，caption 分别为 B50/能力。图片由本地 Chromium headless 执行网站 renderFull，数据来自当前账号（117：`１＋１＝３`、15289、1613 首、PC 6929；106：2277/11008），不使用旧海报脚本硬编码。不再发单独紧凑 B50/能力卡。
-- 其他图片卡：`web/qqcards.css`（同源浅色玻璃样式）+ 本地 Chromium headless；最近游玩、查成绩、回顾、练法 V2、完成表/FCAP 等专用卡，搜歌/机厅/地图/状态/计算/帮助/猜歌/开字母为通用文字卡。图片缓存按玩家+数据 mtime+模板（完整画像 `portrait-v1`，其他 `qqcards-v5`），输出到 `~/.dsh-qqbot/workspace/qq-outbox`（`MAIMAI_LENS_QQ_OUTBOX` 可改），文件名 HMAC 不含 UID/openid；旧图 7 天清理。图片生成失败时 `images=[]`，caption/fallback_text 返回完整文字。
+- 其他图片卡：`web/qqcards.css`（同源浅色玻璃样式）+ 本地 Chromium headless；最近游玩、查成绩、回顾、练法 V2、完成表/FCAP 等专用卡，搜歌/机厅/地图/状态/计算/帮助/猜歌/开字母为通用文字卡。图片缓存按玩家+数据 mtime+模板（完整画像 `portrait-v1`，其他 `qqcards-v6`），输出到 `~/.dsh-qqbot/workspace/qq-outbox`（`MAIMAI_LENS_QQ_OUTBOX` 可改），文件名 HMAC 不含 UID/openid；旧图 7 天清理。图片生成失败时 `images=[]`，caption/fallback_text 返回完整文字。
 - 最近游玩：接口最多 15 条、过滤非游玩并按时间/曲目/难度去重；117 为 15→11→9 条，106 为 15→9→9 条，卡片注明不是逐局历史；不伪造 15 条。
 - 内部桥：主服务另起 127.0.0.1:8766，需 `X-QQ-Bridge-Token`；提供 `/api/qq/command`（图片优先结构化）及 `/api/queue/*`（队列/通知回执）；公网 8765 的 /api/qq/bind 与 /api/qq/command 为 404，公网 8766 不可达；日志不写 query/body。数据在 `data/qq_bridge/`（700），SQLite/secret/token 600；码/openid 只以 HMAC 保存。排卡通知为了实际发送在本地 `data/queue/queue.sqlite`（600，目录 700）保存目标 openid/群 openid；`notifications --list` 脱敏、不打印，完整映射只经 600 导出文件交给美咕噜。
-- 测试：`tests/test_qq_bridge.py`、`tests/test_qq_bridge_api.py`、`tests/test_qq_bridge_cli.py`、`tests/test_qq_commands.py`、`tests/test_qq_images.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；全量 222 个 Python 测试；390/1280 CDP 无横向溢出。
+- 测试：`tests/test_qq_bridge.py`、`tests/test_qq_bridge_api.py`、`tests/test_qq_bridge_cli.py`、`tests/test_qq_commands.py`、`tests/test_qq_images.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；全量 225 个 Python 测试；390/1280 CDP 无横向溢出。
 
 ## 高级搜索 / 成绩表 / FC-AP（2026-12-24）
 
@@ -238,7 +239,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 搜索库：5,645 个唯一 CN chart ID + 1 条 12025 catalog-only 曲目（5,653 条 CN 行里 8 个重复 chart ID 忽略）；12025 无 features，定数/BPM/物量/谱师显示未知；标题、曲师、类别仍可搜。
 - `/api/tables?status=complete|incomplete|unplayed|all&q=&difficulty=&level_min=&level_max=&combo=&sync=&rank=&page=&page_size=`：完成 ≥80%、未完成 <80%、未游玩无成绩；宴和 CN 外成绩不进 CN 分母，但覆盖率单独列出。
 - `/api/progress` 与全成绩页 `FC/AP 统计`：FC/FC+/AP/AP+、FS/FS+/FDX/FDX+/SYNC；全成绩与回顾共用同源计数；按难度/等级/完成状态拆分；PC/FC/FS 来自完整扫码，可能陈旧。
-- 117/106 计数见 README；测试 `tests/test_search_tables.py`、`tests/test_search_tables_api.py` 与 222 个 Python 测试；390/1280 无横向溢出。
+- 117/106 计数见 README；测试 `tests/test_search_tables.py`、`tests/test_search_tables_api.py` 与 225 个 Python 测试；390/1280 无横向溢出。
 
 ## 机厅 / 工具与娱乐入口（#/arcades，2026-12-24）
 
@@ -246,7 +247,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 页面：Leaflet 1.9.4（MIT，vendor）+ 高德 GCJ-02 栅格瓦片；城市级聚合（319 城市/舞萌筛选）→ 点击城市加载城市门店；省/市、店名/地址/拼音、机台类型、全部机种筛选；40 条分页；详情含交通/营业时间/机台版本价格/来源/日期；列表与地图联动；手机 390px 无横向溢出、地图可全屏。
 - API：`/api/arcades/meta`（≈27 KB）、`/api/arcades`（40 条约 19 KB）、`/api/arcades/map`（≈43 KB）、`/api/arcades/{id}`、`/api/arcades/status`、`/api/arcades/manifest`、`/api/arcades/license`、`/api/arcades/source`。状态 30 秒缓存；外部源 isMaiDown；失败显示暂不可用。数据/许可/来源在页脚与 `data/arcades/`。
 - 娱乐：曲库随机抽一首/今天练什么、练法随机选目标（绑定 B50 后）；B50/回顾今日签；曲库猜歌/开字母（无音频）；详情试听为 LXNS 落雪咖啡屋公开音源在线流播，不存音频，失败显示暂不可用。排卡已上线（见下）；好友/谱面预览在工具页保留入口，不伪造数据；Rating 计算器可用。
-- 测试：`tests/test_arcades.py`、`tests/test_arcades_api.py`、`web/test_arcadetools.js`，以及浏览器 CDP 390/1280 截图验收；全量 222 个 Python 测试通过。
+- 测试：`tests/test_arcades.py`、`tests/test_arcades_api.py`、`web/test_arcadetools.js`，以及浏览器 CDP 390/1280 截图验收；全量 225 个 Python 测试通过。
 
 ## 排卡：站内队列 + QQ 群（#/arcades，2026-12-24）
 
@@ -254,7 +255,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - API：`GET /api/queue/store`（公开只读；未绑定 bound=false）、`GET /api/queue/my`（会话）、`POST /api/queue/join|leave|complete|status`（会话）。只认 `ml_sid → uid`，忽略 body uid；默认店/通知/管理员路由不公开。SQLite 数据 `data/queue/queue.sqlite`（600，目录 700）；后台 30 秒 sweeper，重启保留未过期队列。
 - QQ：`排队`、`排队 店名`、`排队 店名 2号机 1P`、`排队 2号机 1P`（默认店）、`取消 [店名]`、`我的排队`、`排队情况 [店名]`、`完成 [店名]`、`默认店 [店名]`；必须绑定 QQ；1P/2P 是偏好；单独 `1P/2P` 在机台位按“机台号+对应偏好”解析（`2P` = `2号机/2P`），全店偏好写 `全店 1P/2P`；机台号可用 `1`/`1号机`/`2P`。叫号通知写 group/private 两行，唯一键防重；`notifications --list/--ack/--fail/--export-targets` 与 `queue-admin` 维护。
 - 默认店：实际测试群为 `猫窝（大石店）`（广州，5 台）；当前快照无广州 AKIBAGO 6 台，AKIBAGO 上海为 7 台。默认店允许已绑定群成员修改（未加管理员白名单）。
-- 测试：`tests/test_arcade_queue.py`、`tests/test_queue_api.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；全量 222 个 Python 测试通过。CDP 390/1280 无横向溢出、无 JS 错误；截图 `舞萌/分析输出/排卡_390_入口.png`、`排卡_390_详情.png`、`排卡_390_未绑定.png`、`排卡_1280_详情.png`、`排卡_1280_工具.png`。真实测试群 4–6 人与群通知实际发送待美咕噜；本地 5 个真实玩家 + 模拟 openid 流程已跑。
+- 测试：`tests/test_arcade_queue.py`、`tests/test_queue_api.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；全量 225 个 Python 测试通过。CDP 390/1280 无横向溢出、无 JS 错误；截图 `舞萌/分析输出/排卡_390_入口.png`、`排卡_390_详情.png`、`排卡_390_未绑定.png`、`排卡_1280_详情.png`、`排卡_1280_工具.png`。真实测试群 4–6 人与群通知实际发送待美咕噜；本地 5 个真实玩家 + 模拟 openid 流程已跑。
 
 ## 随机推分 V2（全 CN 曲池，2026-12-24）
 
@@ -262,8 +263,8 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 候选：全 CN 可用非宴谱（不限于 B50）；有成绩直接评估，未游玩只有 `chart_stats` 有全服均值时才估，并标「预估 / 首次游玩」。100.5%+ 一律排除。
 - 强项：能力组 + 细标签残差，0.65 标签 / 0.35 能力组加权，减去全成绩平均残差；弱项降权/超阈值排除；没有命中强项的候选排除。117 强项 BPM突变/触摸+滑/32分等按实时数据计算。
 - 吃分：已有成绩下一档单曲 Rating 必须严格高于当前；B50 外必须严格高于对应 B35/B15 末位线；B50 内可推；未游玩预估必须严格高于对应档末位线并标预估；B50 内/外/未游玩分层（35%/40%/25%）取各层优先级前 12 再随机 1 首；无候选返回空态，不回退到 100.5%+。
-- UI：结果弹层显示曲名/难度/定数、B50 内/外/未游玩预估、命中强项、能力组、弱项提示、为什么能吃分、口径；按钮「查看谱面/开始练法」「再抽一首」。QQ 用 `random` 类型图卡（`qqcards-v5`）和文本回退；站内 390/1280 无横向溢出、无 JS 错误。
-- 测试：`tests/test_recommend.py`、`tests/test_qq_bridge_api.py` 新增 2 项、`tests/test_qq_commands.py` 新增 2 项、`tests/test_qq_images.py` 新增 1 项；全量 222 个 Python 测试。117/106 各 20 次：0 条 ≥100.5%、均有强项理由、出现 B50 外与未游玩预估；构造全 B50 100.5% + 裁剪池的空态测试通过。
+- UI：结果弹层显示曲名/难度/定数、B50 内/外/未游玩预估、命中强项、能力组、弱项提示、为什么能吃分、口径；按钮「查看谱面/开始练法」「再抽一首」。QQ 用 `random` 类型图卡（`qqcards-v6`）和文本回退；站内 390/1280 无横向溢出、无 JS 错误。
+- 测试：`tests/test_recommend.py`、`tests/test_qq_bridge_api.py` 新增 2 项、`tests/test_qq_commands.py` 新增 2 项、`tests/test_qq_images.py` 新增 1 项；全量 225 个 Python 测试。117/106 各 20 次：0 条 ≥100.5%、均有强项理由、出现 B50 外与未游玩预估；构造全 B50 100.5% + 裁剪池的空态测试通过。
 - 边界：未游玩是统计预估，不是已知成绩；B50 外“预计进 B50”按下一档阈值，实际仍受同分/版本影响；不写 B50/成绩，旧 B 不自动回写；未做多首候选页。
 
 ## 曲库试听（LXNS 公开音源，2026-12-24）
@@ -388,7 +389,7 @@ NOTE: a successful POST requires a fresh SGWCMAID QR and is not tested automatic
 - 从 7095 张谱中随机抽取目标，对 25 个目标 × 3 组（steps/min_level）配置，跑了与 `path.py` 的 Python/JS 差分测试：**75 组（含 22 组不可行）结果 0 不一致**。
 - `node --check` 检查了 `app.js`、`audio.js`、`b50poster.js`、`chaintree.js`、`poster.js`、`vendor/jsqr.js`、`path.js`、`b50.js`、`sw.js`、`data/taxonomy.js`、`test_path.js`、`test_b50.js`、`test_audio.js`。
 - B50 / 多链 / 能力海报在 WKWebView 实测：B50 页「B50 图片」弹出预览层，图片 1200×1928；完整版画像入口弹出预览层，图片 1200×3458（文件名 `完整画像_…_15289_20261223.png`）；技术树图 1800×2035；能力海报 1200×2499；预览层「保存到本机」链接带 PNG 文件名。多链结果图和能力海报改为先预览再保存，不再生成后直接下载。
-- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 222 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
+- 2026-12-23 全难度目标解析验收（区域上线前；之后默认 CN，宴需 JP/全部）：本地与公共入口的 `11662-4` Expert、`11778-4` Expert、`11778-6` Re:MASTER、`11662-5` Master 均返回 200；Basic/Advanced 的 chain/breakdown/focus 可用；全量 7095/7095 chart_id（区域全部）解析通过；全量 225 个 Python 测试通过（含区域测试、方案 A 启用/校验/失败状态与 16 组参数矩阵）。
 - 2026-12-23 区域过滤验收（Chromium CDP + WKWebView，生产 8765）：谱面库默认 CN 5653 张、切日服搜索 10560 回レ得到 4 条、全部 7095 张；`回レ！雪月花`、`コネクト[DX]` 及宴在 CN 模式被拦截/不进链；JP-only 目标切日服后可出链；同一首歌 `11007-5` CN Master 的 CN 链不含非 CN `11007-6` Re:MASTER；随机 20 条链所有节点均 CN；全量 5645 个 CN chart_id 目标解析通过；链/树/分享图/焦点表/B50/能力页区域标签显示，390px 无横向溢出；B50 自有成绩不筛选，能力页推荐与紫谱链按 CN 过滤。
 - 2026-12-23 默认 10 首 / 放宽验收（历史；其中“12/12 → 9 首”旧行为已被 2026-12-24 硬起点/同档修复覆盖，保留记录）：raputa / Re:MASTER 默认均为 10 首（9 练习 + 目标），390px 无横向滚动，目标头/步骤/高级表曲绘可见；简单分享图 1200×2642；raputa 的 14 首 / 13.0 起点自动放宽并排满 14 首；12 首 / 12.0 起点显示「只能排到 9 首」、一键放宽/就按 9 首/恢复推荐；12 首 / 12.0 在实际点「一键放宽」后得到 12 首；恢复推荐回到 10 首。高级表单 12/12 与 14/13 均显示实时可行性提示。低级 Basic 1.0 目标显示中文无链兜底和「放宽条件/换目标/用推荐设置」按钮。
 - 2026-12-23 背景动态验收（Chromium CDP + WKWebView，生产 8765）：6 个动画图层（3 色块 + 2 光带 + 1 顶部光泽）动画时长 22/28/34s、38/46s、82s；实时帧对比 6s / 12s 分别有约 17% / 38% 像素发生 2 级以上变化，最大差异 17/255。桌面指针视差各 depth 实测最大 8.85px / 6.86px；390px 移动端 `finePointer=false`，视差层保持 `none`；`prefers-reduced-motion` 时全部 animationName=none、depth 无 transform、3 秒后帧差 0；桌面动画下 rAF 约 57–59fps，`scrollWidth=innerWidth`，正文/顶栏位置不变。

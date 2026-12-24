@@ -231,6 +231,24 @@ class QQCommandsTest(unittest.TestCase):
         self.assertEqual(alias["card"]["type"], "random")
         self.assertIn("全 CN 池", alias["reply"])
 
+    def test_random_push_hand_group_display_label(self):
+        rec = {
+            "chart_id": "11662-5", "title": "raputa[DX]", "difficulty_name": "Master",
+            "level_num": 14.9, "mode": "b50", "estimated": False,
+            "strong_hits": [{"tag": "BPM突变", "residual": 1.153}],
+            "group_hits": [{"group": "手", "residual": 0.5}, {"group": "交互", "residual": 0.4}],
+            "weak_hits": [], "reason": "当前在 B50 内，下一档可涨。",
+            "current_ach": 100.0, "next_ach": 100.5, "current_rating": 300,
+            "target_rating": 310, "gain": 10,
+        }
+        with mock.patch.object(qq_commands.recommend, "recommend", return_value={
+            "ok": True, "recommendation": rec, "definition": "全 CN 池口径",
+        }):
+            result = self.text("随机推分")
+        self.assertIn("能力组：手序（+0.50）", result["reply"])
+        self.assertNotIn("能力组：手（+0.50）", result["reply"])
+        self.assertEqual(result["card"]["type"], "random")
+
     def test_random_push_empty_state_has_no_fallback(self):
         with mock.patch.object(qq_commands.recommend, "recommend", return_value={
             "ok": True, "recommendation": None, "candidate": None, "empty": True,

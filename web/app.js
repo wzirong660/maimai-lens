@@ -17,6 +17,21 @@
   var focusRequestSeq = 0;
   var abilityRequestSeq = 0;
   var abilityData = null;
+  var ABILITY_GROUP_WORD = { '手': '手序' };
+  var ABILITY_TERMS = [
+    { key: '交互', label: '交互', desc: '连续左右交替点按。比如单交互、双交互、交互带双押、顺/逆时针交互。' },
+    { key: '楼梯', label: '楼梯', desc: '按键位置连续同向或折返递进。比如上楼梯、下楼梯、折返楼梯、换手。' },
+    { key: '双押', label: '双押', desc: '同时按两个或多个键。比如单双押、双押带滑、纵连。' },
+    { key: '滑键', label: '滑键', desc: '需要按住或划动的滑条。比如短滑、长滑、折线、画圈、双向、蛇形、扫。' },
+    { key: '触摸', label: '触摸', desc: '在触摸屏上点按。比如触摸单点、触摸双点、触摸+滑。' },
+    { key: '节奏', label: '节奏', desc: '节奏变化。比如变速、24分、32分、16分连打、Swing、BPM突变。' },
+    { key: '耐力', label: '耐力', desc: '长谱、高密度和长时间按住。比如峰值密度、持续时间、长条耐力。' },
+    { key: '手', label: '手序', old: '手', desc: '手部安排：单手、跨手、反手、换手、跳跃等。为了更好懂，页面显示为「手序」；旧称「手」，统计里的数据键仍是「手」。' }
+  ];
+  var ABILITY_TERMS_NOTE = '这些是用谱面特征做的玩家向解释，不是官方定义；每个能力组的分数仍是相对全服同谱面平均的差值，数值和排序不会因为改叫法而变化。';
+  var abilityHelpState = { popover: null, button: null, term: null, pinned: false, timer: null };
+  var abilityTermsOverlay = null;
+  var abilityTermsPreviousFocus = null;
   var accessPromise = null;
   var chartIdIndex = new Map();
   var songDiffIndex = new Map();
@@ -1179,7 +1194,7 @@
       (rec.mode === 'b50' ? 'B50 内' : 'B50 外');
     var strong = (rec.strong_hits || []).map(function (item) { return item.tag; }).join('、') || '—';
     var groups = (rec.group_hits || []).map(function (item) {
-      return item.group + '（' + (Number(item.residual) > 0 ? '+' : '') + Number(item.residual).toFixed(2) + '）';
+      return abilityGroupLabel(item.group) + '（' + (Number(item.residual) > 0 ? '+' : '') + Number(item.residual).toFixed(2) + '）';
     }).join('、');
     var weak = (rec.weak_hits || []).map(function (item) { return item.tag; }).join('、');
     var index = recommendationIndex(rec);
@@ -3681,8 +3696,148 @@
 
   // ------------------------------------------------------------- ability
 
+  function abilityGroupLabel(name) {
+    return ABILITY_GROUP_WORD[name] || name;
+  }
+
+  function abilityTerm(key) {
+    for (var i = 0; i < ABILITY_TERMS.length; i++) {
+      if (ABILITY_TERMS[i].key === key) return ABILITY_TERMS[i];
+    }
+    return null;
+  }
+
+  function abilityHelpPopover() {
+    if (abilityHelpState.popover && document.body.contains(abilityHelpState.popover)) {
+      return abilityHelpState.popover;
+    }
+    var pop = document.createElement('div');
+    pop.id = 'abilityHelpPopover';
+    pop.className = 'ability-help-popover';
+    pop.setAttribute('role', 'tooltip');
+    pop.setAttribute('aria-live', 'polite');
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    abilityHelpState.popover = pop;
+    return pop;
+  }
+
+  function positionAbilityHelp(button, pop) {
+    var rect = button.getBoundingClientRect();
+    var margin = 8;
+    var width = pop.offsetWidth;
+    var height = pop.offsetHeight;
+    var left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(margin, Math.min(window.innerWidth - width - margin, left));
+    var top = rect.top - height - 10;
+    if (top < margin) top = rect.bottom + 10;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - height - margin);
+    }
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+  }
+
+  function abilityHelpText(term) {
+    var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
+    var note = term.key === '手' ? '<p class="ability-help-key">数据键仍为「手」，只改显示名；统计不变。</p>' : '';
+    return '<h3>' + esc(term.label) + old + '</h3><p>' + esc(term.desc) + '</p>' + note;
+  }
+
+  function showAbilityHelp(key, button, pinned) {
+    var term = abilityTerm(key);
+    if (!term || !button) return;
+    if (abilityHelpState.pinned && !pinned) return;
+    clearTimeout(abilityHelpState.timer);
+    var pop = abilityHelpPopover();
+    if (abilityHelpState.button && abilityHelpState.button !== button) {
+      abilityHelpState.button.setAttribute('aria-expanded', 'false');
+    }
+    abilityHelpState.button = button;
+    abilityHelpState.term = key;
+    abilityHelpState.pinned = !!pinned;
+    button.setAttribute('aria-expanded', 'true');
+    pop.innerHTML = abilityHelpText(term);
+    pop.hidden = false;
+    pop.style.visibility = 'hidden';
+    positionAbilityHelp(button, pop);
+    pop.style.visibility = '';
+  }
+
+  function hideAbilityHelp() {
+    clearTimeout(abilityHelpState.timer);
+    abilityHelpState.timer = null;
+    if (abilityHelpState.button) abilityHelpState.button.setAttribute('aria-expanded', 'false');
+    if (abilityHelpState.popover) abilityHelpState.popover.hidden = true;
+    abilityHelpState.button = null;
+    abilityHelpState.term = null;
+    abilityHelpState.pinned = false;
+  }
+
+  function scheduleAbilityHelpHide() {
+    clearTimeout(abilityHelpState.timer);
+    abilityHelpState.timer = setTimeout(function () {
+      if (!abilityHelpState.pinned) hideAbilityHelp();
+    }, 180);
+  }
+
+  function toggleAbilityHelp(button) {
+    var key = button.getAttribute('data-ability-term');
+    if (abilityHelpState.pinned && abilityHelpState.button === button) {
+      hideAbilityHelp();
+      return;
+    }
+    showAbilityHelp(key, button, true);
+  }
+
+  function closeAbilityTermsModal() {
+    if (!abilityTermsOverlay) return;
+    abilityTermsOverlay.remove();
+    abilityTermsOverlay = null;
+    document.body.classList.remove('ability-terms-open');
+    if (abilityTermsPreviousFocus && typeof abilityTermsPreviousFocus.focus === 'function') {
+      try { abilityTermsPreviousFocus.focus(); } catch (err) { /* ignore */ }
+    }
+    abilityTermsPreviousFocus = null;
+  }
+
+  function openAbilityTermsModal() {
+    hideAbilityHelp();
+    if (abilityTermsOverlay) return;
+    abilityTermsPreviousFocus = document.activeElement;
+    var rows = ABILITY_TERMS.map(function (term) {
+      var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
+      var key = term.key === '手' ? '<p class="ability-term-key">数据键仍为「手」，只改显示名；统计不变。</p>' : '';
+      return '<article class="ability-term-card">' +
+        '<h3>' + esc(term.label) + old + '</h3>' +
+        '<p>' + esc(term.desc) + '</p>' + key +
+      '</article>';
+    }).join('');
+    abilityTermsOverlay = document.createElement('div');
+    abilityTermsOverlay.className = 'ability-terms-overlay';
+    abilityTermsOverlay.innerHTML = '<div class="ability-terms-modal" role="dialog" aria-modal="true" aria-labelledby="abilityTermsTitle">' +
+      '<div class="ability-terms-head">' +
+        '<div><p class="eyebrow">ABILITY TERMS</p><h2 id="abilityTermsTitle">这些词是什么意思？</h2>' +
+          '<p class="ability-terms-sub">用玩家话解释 8 个能力组；旧称「手」只改显示。</p></div>' +
+        '<button type="button" class="ghost-btn compact" data-ability-terms-close>关闭</button>' +
+      '</div>' +
+      '<div class="ability-terms-list">' + rows + '</div>' +
+      '<p class="ability-terms-note">' + esc(ABILITY_TERMS_NOTE) + '</p>' +
+    '</div>';
+    document.body.appendChild(abilityTermsOverlay);
+    document.body.classList.add('ability-terms-open');
+    abilityTermsOverlay.addEventListener('click', function (event) {
+      if (event.target === abilityTermsOverlay ||
+          (event.target.closest && event.target.closest('[data-ability-terms-close]'))) {
+        closeAbilityTermsModal();
+      }
+    });
+    var closeButton = abilityTermsOverlay.querySelector('[data-ability-terms-close]');
+    if (closeButton) setTimeout(function () { closeButton.focus(); }, 0);
+  }
+
   function abilityRadarSvg(groups) {
-    var names = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+    var names = ABILITY_TERMS.map(function (term) { return term.key; });
     var values = names.map(function (name) {
       var value = Number((groups || {})[name]);
       return Number.isFinite(value) ? value : 0;
@@ -3732,10 +3887,10 @@
       var cos = Math.cos(angle);
       var anchor = Math.abs(cos) < 0.2 ? 'middle' : (cos > 0 ? 'start' : 'end');
       labels += '<text class="radar-label" x="' + p[0].toFixed(1) + '" y="' + (p[1] + 3).toFixed(1) +
-        '" text-anchor="' + anchor + '">' + esc(name) + '</text>';
+        '" text-anchor="' + anchor + '">' + esc(abilityGroupLabel(name)) + '</text>';
     });
     var aria = names.map(function (name, idx) {
-      return name + ' ' + signedFixed(values[idx], 2);
+      return abilityGroupLabel(name) + ' ' + signedFixed(values[idx], 2);
     }).join('，');
     return '<svg class="ability-radar" viewBox="0 0 340 310" role="img" aria-label="能力雷达：' + esc(aria) + '">' +
       grid + spokes +
@@ -3745,7 +3900,7 @@
   }
 
   function abilityGroupBarsHtml(groups) {
-    var names = ['交互', '楼梯', '双押', '滑键', '触摸', '节奏', '耐力', '手'];
+    var names = ABILITY_TERMS.map(function (term) { return term.key; });
     var values = names.map(function (name) {
       var value = Number((groups || {})[name]);
       return Number.isFinite(value) ? value : 0;
@@ -3758,8 +3913,15 @@
       var width = Math.min(50, Math.abs(value) / maxAbs * 50);
       var left = value >= 0 ? 50 : 50 - width;
       var tone = value >= 0 ? 'positive' : 'negative';
+      var label = abilityGroupLabel(name);
+      var old = name === '手' ? '（旧称：手）' : '';
       return '<div class="ability-group-row">' +
-        '<span class="ability-group-name">' + esc(name) + '</span>' +
+        '<span class="ability-group-label">' +
+          '<span class="ability-group-name">' + esc(label) + '</span>' +
+          '<button type="button" class="ability-term-help" data-ability-term="' + esc(name) + '" ' +
+            'aria-label="解释：' + esc(label) + esc(old) + '" aria-haspopup="dialog" ' +
+            'aria-expanded="false">?</button>' +
+        '</span>' +
         '<span class="ability-group-track"><i class="' + tone + '" style="left:' +
           left.toFixed(1) + '%;width:' + width.toFixed(1) + '%"></i></span>' +
         '<span class="ability-group-value ' + tone + '">' + signedFixed(value, 2) + '</span>' +
@@ -3772,7 +3934,7 @@
     if (!list || !list.length) return '<p class="muted">' + esc(emptyText || '暂无足够数据。') + '</p>';
     return '<div class="ability-chip-row">' + list.slice(0, 8).map(function (item) {
       return '<span class="ability-chip ' + tone + '" title="权重 ' +
-        fmtFixed(item.weight, 1) + '">' + esc(item.tag) + ' <b>' +
+        fmtFixed(item.weight, 1) + '">' + esc(abilityGroupLabel(item.tag)) + ' <b>' +
         signedFixed(item.res, 2) + '</b></span>';
     }).join('') + '</div>';
   }
@@ -3966,9 +4128,13 @@
       (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
       '<div class="ability-top-grid">' +
         '<section class="panel ability-radar-panel">' +
-          '<div class="analysis-section-head">' +
+          '<div class="analysis-section-head ability-radar-head">' +
             '<h2 class="section-title">能力雷达</h2>' +
-            '<span class="analysis-count">相对全服同谱平均</span>' +
+            '<div class="ability-radar-actions">' +
+              '<span class="analysis-count">相对全服同谱平均</span>' +
+              '<button type="button" class="ghost-btn compact ability-terms-btn" data-ability-terms ' +
+                'aria-haspopup="dialog">这些词是什么意思？</button>' +
+            '</div>' +
           '</div>' +
           abilityRadarSvg(groups) +
           abilityGroupBarsHtml(groups) +
@@ -4117,6 +4283,18 @@
       });
     });
     body.addEventListener('click', function (event) {
+      var helpButton = event.target.closest ? event.target.closest('.ability-term-help') : null;
+      if (helpButton) {
+        event.preventDefault();
+        toggleAbilityHelp(helpButton);
+        return;
+      }
+      var termsButton = event.target.closest ? event.target.closest('[data-ability-terms]') : null;
+      if (termsButton) {
+        event.preventDefault();
+        openAbilityTermsModal();
+        return;
+      }
       var row = event.target.closest('button[data-chart-id]');
       if (!row) return;
       var chart = chartFromRowElement(row);
@@ -4125,6 +4303,26 @@
         return;
       }
       location.hash = chartLink(chart.index);
+    });
+    body.addEventListener('mouseover', function (event) {
+      if (abilityHelpState.pinned) return;
+      var button = event.target.closest ? event.target.closest('.ability-term-help') : null;
+      if (!button) return;
+      showAbilityHelp(button.getAttribute('data-ability-term'), button, false);
+    });
+    body.addEventListener('mouseout', function (event) {
+      var button = event.target.closest ? event.target.closest('.ability-term-help') : null;
+      if (!button) return;
+      if (event.relatedTarget && button.contains(event.relatedTarget)) return;
+      if (abilityHelpState.pinned) return;
+      scheduleAbilityHelpHide();
+    });
+    body.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      var button = event.target.closest ? event.target.closest('.ability-term-help') : null;
+      if (!button || event.repeat) return;
+      event.preventDefault();
+      toggleAbilityHelp(button);
     });
     loadAbility(page);
   }
@@ -6278,6 +6476,8 @@
 
     stopAudioPreview();
     clearTimeout(searchTimer);
+    hideAbilityHelp();
+    closeAbilityTermsModal();
     if (qqBindOverlay) qqBindClose();
     if (previous && previous.name === 'charts') {
       chartsScrollY = window.scrollY;
@@ -6433,6 +6633,25 @@
       setTitle('');
       window.addEventListener('hashchange', handleRoute);
       window.addEventListener('pagehide', stopAudioPreview);
+      window.addEventListener('resize', hideAbilityHelp);
+      window.addEventListener('scroll', hideAbilityHelp, true);
+      document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if (abilityTermsOverlay) {
+          closeAbilityTermsModal();
+          return;
+        }
+        if (abilityHelpState.popover) hideAbilityHelp();
+      });
+      document.addEventListener('click', function (event) {
+        if (!abilityHelpState.popover || abilityHelpState.popover.hidden) return;
+        var target = event.target;
+        if (target && target.closest && (
+            target.closest('.ability-term-help') ||
+            target.closest('#abilityHelpPopover') ||
+            target.closest('[data-ability-terms]'))) return;
+        hideAbilityHelp();
+      });
       document.addEventListener('change', function (event) {
         var lock = event.target && event.target.id === 'lockMinLevel' ? event.target : null;
         if (!lock) return;
