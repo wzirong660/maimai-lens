@@ -33,7 +33,7 @@ from . import player, qq_bridge
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v4"
+CARD_VERSION = "qqcards-v5"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -444,20 +444,56 @@ def _completion_card(card, bridge):
 
 
 def _random_card(card, bridge):
-    entry = card.get("entry") or {}
-    title = entry.get("title") or "—"
-    body = _top("RANDOM", "随机抽一首", "来自你的 B50 范围（B35/B15）")
-    body += ('<section class="panel random-card"><div>%s</div><div>'
+    rec = card.get("recommendation") or {}
+    if not rec:
+        entry = card.get("entry") or {}
+        title = entry.get("title") or "—"
+        body = _top("RANDOM", "随机推分", "全 CN 曲池")
+        body += ('<section class="panel random-card"><div>%s</div><div>'
+                 '<h2 class="random-title">%s</h2>'
+                 '<p class="random-meta">%s · 定数 %s</p>'
+                 '</div></section>') % (
+            _cover([entry.get("id"), _chart_prefix(entry.get("chart_id"))], title,
+                   cls="cover random-cover", style="width:210px;height:210px"),
+            _e(title), _e(entry.get("level_index") or "难度未知"),
+            _e(_level(entry.get("level_value"))))
+        return _page(body, _footer("随机推分：全 CN 曲池，排除 100.5%+。",
+                                   _site("charts")))
+    title = rec.get("title") or "—"
+    mode = rec.get("mode")
+    if rec.get("estimated") or mode == "unplayed":
+        status = "未游玩 · 预估"
+    elif mode == "b50":
+        status = "B50 内"
+    else:
+        status = "B50 外 · 已游玩"
+    strong = "、".join(hit.get("tag") for hit in (rec.get("strong_hits") or [])[:4]) or "—"
+    groups = "、".join("%s（%+.2f）" % (hit.get("group"), float(hit.get("residual") or 0))
+                       for hit in (rec.get("group_hits") or [])[:3])
+    weak = "、".join(hit.get("tag") for hit in (rec.get("weak_hits") or [])[:3])
+    body = _top("RANDOM PUSH", "随机推分", "全 CN 曲池 · 强项匹配 + 吃分门槛")
+    body += ('<section class="panel random-card"><div>%s</div>'
+             '<div class="random-main">'
+             '<div class="random-badges"><span class="random-badge">%s</span>'
+             '<span class="random-badge subtle">%s %s</span></div>'
              '<h2 class="random-title">%s</h2>'
              '<p class="random-meta">%s · 定数 %s</p>'
-             '<p class="random-meta">B50 单曲 Rating %s · 当前最佳 %s</p>'
+             '<p class="random-strong">命中强项：%s</p>'
+             '%s%s'
+             '<div class="random-reason">%s</div>'
              '</div></section>') % (
-        _cover([entry.get("id"), _chart_prefix(entry.get("chart_id"))], title,
+        _cover([rec.get("song_id"), _chart_prefix(rec.get("chart_id"))], title,
                cls="cover random-cover", style="width:210px;height:210px"),
-        _e(title), _e(entry.get("level_index") or "难度未知"), _e(_level(entry.get("level_value"))),
-        _e(_num(entry.get("dx_rating"))), _e(_ach(entry.get("achievements"))))
-    note = "随机抽曲按现有网站逻辑：从当前 B50（B35/B15）的 CN 可用谱中抽一首"
-    return _page(body, _footer(note, _site("chart/%s" % card.get("index")) if card.get("index") is not None else _site("charts")))
+        _e(status), _e(rec.get("bucket_label") or "B50"), _e("末位 %s" % (rec.get("floor") if rec.get("floor") is not None else "—")),
+        _e(title), _e(rec.get("difficulty_name") or "难度未知"), _e(_level(rec.get("level_num"))),
+        _e(strong),
+        ('<p class="random-meta">能力组：%s</p>' % _e(groups)) if groups else "",
+        ('<p class="random-weak">注意弱项：%s（已降权）</p>' % _e(weak)) if weak else "",
+        _e(rec.get("reason") or ""),
+    )
+    note = "全 CN 曲池；排除 ≥100.5%；B50 内看 Rating 提升，B50 外看对应档末位线；未游玩为预估"
+    link = _site("chart/%s" % card.get("index")) if card.get("index") is not None else _site("charts")
+    return _page(body, _footer(note, link))
 
 
 def _generic_card(card, bridge):
@@ -531,6 +567,12 @@ def caption(card):
         return "查成绩 · %s%s" % (target.get("title") or "—",
                                  (" · " + _ach(score.get("achievement"))) if score else " · 未游玩")
     if kind == "random":
+        rec = card.get("recommendation") or {}
+        if rec:
+            status = "未游玩预估" if rec.get("estimated") or rec.get("mode") == "unplayed" else (
+                "B50 内" if rec.get("mode") == "b50" else "B50 外")
+            return "随机推分 · %s · %s · %s" % (
+                rec.get("title") or "—", rec.get("difficulty_name") or "难度未知", status)
         entry = card.get("entry") or {}
         return "随机 · %s · %s" % (entry.get("title") or "—", entry.get("level_index") or "难度未知")
     return card.get("caption") or card.get("title") or "查询结果"

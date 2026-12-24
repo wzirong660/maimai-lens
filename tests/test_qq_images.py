@@ -148,6 +148,14 @@ class QQImagesTest(unittest.TestCase):
         self.assertEqual(payload["data"]["score_count"], 2277)
         self.assertEqual(payload["data"]["total_pc"], 11008)
 
+    def test_random_push_card(self):
+        result = qq_commands.dispatch_rich(self.bridge, self.openid117, "随机")
+        self.assert_card(result, self.openid117, "11753521", result["link"], 1080)
+        self.assertIn("随机推分", result["caption"])
+        self.assertIn("全 CN 池", result["fallback_text"])
+        self.assertIn("为什么能吃分", result["fallback_text"])
+        self.assertTrue(result["images"][0].endswith(".png"))
+
     def test_cache_and_render_failure_fallback(self):
         first = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         second = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")

@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import arcade_queue, arcades, chartsearch, pending_logout, player, progress, qq_bridge, regions  # noqa: E402
+from maimai_lens import arcade_queue, arcades, chartsearch, pending_logout, player, progress, qq_bridge, recommend, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -74,6 +74,7 @@ RATE_LIMITS = {
     ("GET", "/api/avatar"): (120, 60),
     ("GET", "/api/me"): (300, 60),
     ("GET", "/api/arcades"): (240, 60),
+    ("GET", "/api/recommend"): (60, 60),
     ("GET", "/api/queue/store"): (120, 60),
     ("GET", "/api/queue/my"): (120, 60),
     ("POST", "/api/queue/join"): (20, 600),
@@ -337,6 +338,19 @@ def _chart_catalog():
         if "chart_catalog" not in _CACHE:
             _CACHE["chart_catalog"] = chartsearch.load_catalog(rows, data_dir=DATA_DIR)
     return _CACHE["chart_catalog"]
+
+
+def _chart_index_map():
+    if "chart_index" not in _CACHE:
+        catalog = _chart_catalog()
+        with _cache_lock:
+            if "chart_index" not in _CACHE:
+                _CACHE["chart_index"] = {
+                    str(item.get("chart_id")): item.get("index")
+                    for item in catalog
+                    if item.get("kind") == "chart" and item.get("chart_id") and item.get("index") is not None
+                }
+    return _CACHE["chart_index"]
 
 
 def _qq_bridge():
@@ -656,6 +670,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
             profile = player.build_profile(raw_player, _rows())
             return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
+
+        if raw == "/api/recommend":
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            try:
+                out = _api_recommend(uid)
+                status = 200 if out.get("ok") else 400
+                return self._json(status, out)
+            except Exception:
+                _log_api("recommend failed")
+                return self._json(400, {"ok": False, "error": "随机推分暂时读取失败，请稍后重试"})
 
         if raw in ("/api/queue/store", "/api/queue/my"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1884,6 +1910,27 @@ def _api_focus(qs, uid=None):
         out["reason"] = "%s可用谱面不足，只排到目标自己；可以切到日服/全部或降低起点。" % (
             regions.REGION_MODE_LABELS.get(mode, mode)
         )
+    return out
+
+
+def _api_recommend(uid=None):
+    if not uid:
+        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码", "code": "not_bound"}
+    raw_player = player.load_raw(uid, DATA_DIR)
+    if not raw_player:
+        return {"ok": False, "error": "找不到玩家数据，请重新扫码", "code": "missing_data"}
+    try:
+        out = recommend.recommend(raw_player, _rows(), _chart_stats() or {})
+    except recommend.RecommendError as exc:
+        return {"ok": False, "error": exc.message, "code": exc.code}
+    except Exception:
+        return {"ok": False, "error": "随机推分暂时读取失败，请稍后重试", "code": "recommend_failed"}
+    item = out.get("recommendation")
+    if isinstance(item, dict):
+        item["index"] = _chart_index_map().get(str(item.get("chart_id") or ""))
+    rec = out.get("recommendation") or {}
+    if rec:
+        out["chart_index"] = rec.get("index")
     return out
 
 

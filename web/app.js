@@ -1151,34 +1151,122 @@
     });
   }
 
-  function boundB50Charts() {
-    return fetchJsonApi('/api/b50').then(function (result) {
+  function fetchRecommendation() {
+    return fetchJsonApi('/api/recommend').then(function (result) {
       var data = result.data;
       if (!result.response.ok || !data || data.ok !== true) {
-        throw new Error((data && data.error) || '请先在 B50 页绑定账号');
+        throw new Error((data && data.error) || '随机推分暂时不可用');
       }
-      var seen = {};
-      var pool = [];
-      (data.b35 || []).concat(data.b15 || []).forEach(function (entry) {
-        var key = String(entry.chart_id || '');
-        if (!key || seen[key]) return;
-        if (Number(entry.achievements) >= 100.5) return;
-        var chart = chartFromApiRef({ chart_id: entry.chart_id, song_id: entry.id, difficulty_name: entry.level_index });
-        if (!chart || !regionChartAvailable(chart, regionMode())) return;
-        seen[key] = true;
-        pool.push(chart);
-      });
-      if (!pool.length) throw new Error('B50 里没有低于 100.5% 的歌可随机推荐了');
-      return pool;
+      if (data.empty || !data.recommendation) {
+        throw new Error(data.message || '当前没有同时满足强项 + 吃分的推荐');
+      }
+      return data;
     });
   }
 
+  function recommendationIndex(rec) {
+    if (rec && rec.index !== null && rec.index !== undefined) return rec.index;
+    var chart = chartFromApiRef(rec || {});
+    return chart ? chart.index : null;
+  }
+
+  function openRecommendationModal(data, kind) {
+    var rec = data.recommendation;
+    var existing = document.querySelector('.recommend-overlay');
+    if (existing) existing.remove();
+    var previousFocus = document.activeElement;
+    var badge = rec.mode === 'unplayed' ? '未游玩 · 预估' :
+      (rec.mode === 'b50' ? 'B50 内' : 'B50 外');
+    var strong = (rec.strong_hits || []).map(function (item) { return item.tag; }).join('、') || '—';
+    var groups = (rec.group_hits || []).map(function (item) {
+      return item.group + '（' + (Number(item.residual) > 0 ? '+' : '') + Number(item.residual).toFixed(2) + '）';
+    }).join('、');
+    var weak = (rec.weak_hits || []).map(function (item) { return item.tag; }).join('、');
+    var index = recommendationIndex(rec);
+    var goLabel = kind === 'detail' ? '查看谱面' : '开始练法';
+    var overlay = document.createElement('div');
+    overlay.className = 'recommend-overlay';
+    overlay.innerHTML =
+      '<div class="recommend-modal" role="dialog" aria-modal="true" aria-labelledby="recommendTitle">' +
+        '<div class="recommend-head">' +
+          '<div><p class="eyebrow">RANDOM PUSH</p><h2 id="recommendTitle">随机推分</h2>' +
+            '<p class="recommend-sub">全 CN 曲池 · 强项匹配 · 至少能吃分</p></div>' +
+          '<button type="button" class="ghost-btn compact" data-rec-close>关闭</button>' +
+        '</div>' +
+        '<div class="recommend-body">' +
+          '<div class="recommend-badges">' +
+            '<span class="recommend-badge">' + esc(badge) + '</span>' +
+            '<span class="recommend-badge subtle">' + esc(rec.bucket_label || 'B50') +
+              ' 末位 ' + esc(rec.floor) + '</span>' +
+            (rec.estimated ? '<span class="recommend-badge subtle">首次游玩</span>' : '') +
+          '</div>' +
+          '<h3>' + esc(rec.title || '—') + '</h3>' +
+          '<p class="recommend-meta">' + esc(rec.difficulty_name || '难度未知') +
+            ' · 定数 ' + esc(rec.level_num) + '</p>' +
+          '<p class="recommend-fit"><b>命中强项</b> ' + esc(strong) + '</p>' +
+          (groups ? '<p class="recommend-fit"><b>能力组</b> ' + esc(groups) + '</p>' : '') +
+          (weak ? '<p class="recommend-weak"><b>注意弱项</b> ' + esc(weak) + '（已降权）</p>' : '') +
+          '<p class="recommend-why"><b>为什么能吃分</b> ' + esc(rec.reason || '') + '</p>' +
+          '<p class="recommend-definition">' + esc(data.definition || '') + '</p>' +
+        '</div>' +
+        '<div class="recommend-actions">' +
+          '<button type="button" class="ghost-btn compact" data-rec-again>再抽一首</button>' +
+          '<button type="button" class="primary-btn compact" data-rec-go' +
+            (index === null ? ' disabled' : '') + '>' + esc(goLabel) + '</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    document.body.classList.add('recommend-open');
+    document.addEventListener('keydown', onKey);
+    function closeModal() {
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('recommend-open');
+      if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        try { previousFocus.focus(); } catch (err) { /* ignore */ }
+      }
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') closeModal();
+    }
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay || (event.target.closest && event.target.closest('[data-rec-close]'))) {
+        closeModal();
+        return;
+      }
+      var again = event.target.closest ? event.target.closest('[data-rec-again]') : null;
+      if (again) {
+        again.disabled = true;
+        again.textContent = '正在再抽…';
+        fetchRecommendation().then(function (next) {
+          closeModal();
+          openRecommendationModal(next, kind);
+        }).catch(function (err) {
+          again.disabled = false;
+          again.textContent = '再抽一首';
+          showToast((err && err.message) || '再抽失败');
+        });
+        return;
+      }
+      var go = event.target.closest ? event.target.closest('[data-rec-go]') : null;
+      if (go) {
+        if (index === null) {
+          showToast('暂时找不到谱面入口');
+          return;
+        }
+        closeModal();
+        location.hash = kind === 'detail' ? chartLink(index) : ('#/path/' + index);
+      }
+    });
+    var closeButton = overlay.querySelector('[data-rec-close]');
+    if (closeButton) setTimeout(function () { closeButton.focus(); }, 0);
+  }
+
   function randomBoundTarget(kind) {
-    boundB50Charts().then(function (pool) {
-      var chart = pool[Math.floor(Math.random() * pool.length)];
-      location.hash = kind === 'detail' ? chartLink(chart.index) : ('#/path/' + chart.index);
+    fetchRecommendation().then(function (data) {
+      openRecommendationModal(data, kind);
     }).catch(function (err) {
-      showToast((err && err.message) || '绑定 B50 后才能随机推曲');
+      showToast((err && err.message) || '绑定 B50 后才能随机推分');
     });
   }
 
@@ -1205,7 +1293,7 @@
         '<div class="library-random-row">' +
           '<button type="button" class="ghost-btn compact" id="libraryRandom">随机抽一首</button>' +
           '<button type="button" class="ghost-btn compact" id="libraryToday">今天练什么</button>' +
-          '<span class="muted">绑定 B50 后，从你的 B50 里随机推一首（排除已达 100.5% 的歌）。</span>' +
+          '<span class="muted">绑定 B50 后，从全 CN 曲池（不限于 B50）按强项 + 吃分推荐：已有成绩 &lt;100.5% 且预计 Rating 有提升/进 B50；未游玩标预估，≥100.5% 排除。先看理由，再进谱面/练法。</span>' +
         '</div>' +
       '</header>' +
       '<section class="toolbar" id="toolbar">' +

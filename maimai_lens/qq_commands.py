@@ -25,21 +25,21 @@ import unicodedata
 import urllib.parse
 from datetime import datetime
 
-from . import arcade_queue, arcades, chartsearch, player, progress, qq_bridge, regions, scores
+from . import arcade_queue, arcades, chartsearch, player, progress, qq_bridge, recommend, regions, scores
 
 B50_WORDS = ("b50", "查分")
 REVIEW_WORDS = ("回顾", "最近")
 ABILITY_WORDS = ("能力", "分析")
 COMPLETION_WORDS = ("完成表", "未完成", "定数表", "fcap", "fc/ap")
 GAME_WORDS = ("猜歌", "开字母")
-PUBLIC_WORDS = ("帮助", "菜单", "地图", "状态", "服务器", "随机", "今日运势", "运势",
+PUBLIC_WORDS = ("帮助", "菜单", "地图", "状态", "服务器", "随机", "随机推分", "今日运势", "运势",
                 "搜索", "搜歌", "机厅", "计算", "练法", "链法", "猜歌", "开字母")
 HELP_LINES = [
     "可用命令（直接发，不需要 ! 或 #；@机器人 后发送）：",
     "个人（先绑定）：B50/查分、回顾/最近/最近游玩、查成绩 曲名、能力/分析、完成表、未完成、定数表、FCAP/FC/AP",
     "查曲：搜歌 关键词 / 搜歌 曲师 Kai / 搜歌 BPM 180-200 / 搜歌 定数 14-14.5",
     "练法/链法 曲名或chart ID（如 11662-5）；CN 曲库，找不到会说明",
-    "机厅 城市或店名；地图；状态/服务器；随机（需绑定 B50）；今日运势",
+    "机厅 城市或店名；地图；状态/服务器；随机/随机推分（全 CN 池，需绑定 B50）；今日运势",
     "计算 定数 达成率（如 计算 14.0 100.5）",
     "猜歌、开字母：按提示回复 A/B/C/D、开字 或曲名作答",
     "排卡：排队 [店名] [机台号] [1P/2P]；取消 [店名]；我的排队；排队情况 [店名]；完成 [店名]；默认店 [店名]",
@@ -485,37 +485,52 @@ def _cmd_search(args):
 def _cmd_random(bridge, openid):
     uid, error = _personal(bridge, openid)
     if error:
-        error["reply"] = "随机按当前 B50 范围，需要先绑定。\n" + error["reply"]
+        error["reply"] = "随机推分需要先绑定 B50。\n" + error["reply"]
         return error
     raw = _raw(uid, bridge)
     rows = _rows()
     try:
-        profile = player.build_b50(raw, rows)
+        out = recommend.recommend(raw, rows, _api()._chart_stats() or {})
+    except recommend.RecommendError as exc:
+        return _out(exc.message, _site("b50"))
     except Exception:
-        return _out("随机抽曲暂时读取失败，请稍后重试。", _site("charts"))
-    index = _chart_index_map()
-    pool = []
-    for entry in (profile.get("b35") or []) + (profile.get("b15") or []):
-        chart_id = str(entry.get("chart_id") or "")
-        if not chart_id or "cn" not in (entry.get("regions") or []):
-            continue
-        if index.get(chart_id) is None:
-            continue
-        try:
-            ach = float(entry.get("achievements") or 0)
-        except (TypeError, ValueError):
-            ach = 0.0
-        if ach >= 100.5:
-            continue
-        pool.append(entry)
-    if not pool:
-        return _out("你的 B50 里已经没有低于 100.5% 的歌可推荐了；去全成绩或练法找下一首。", _site("b50"))
-    entry = random.choice(pool)
-    chart_id = str(entry.get("chart_id") or "")
-    return _out("随机（你的 B50 范围，排除已达 100.5%% 的谱）：%s · %s · 定数 %s" % (
-        entry.get("title") or "—", entry.get("level_index") or "难度未知",
-        _level(entry.get("level_value"))), _chart_link(index.get(chart_id)),
-        card={"type": "random", "uid": uid, "entry": entry, "index": index.get(chart_id)})
+        return _out("随机推分暂时读取失败，请稍后重试。", _site("charts"))
+    rec = out.get("recommendation") if isinstance(out, dict) else None
+    if not rec:
+        return _out((out or {}).get("message") or
+                    "当前没有同时满足强项 + 吃分的推荐（已排除 100.5%+）。", _site("b50"))
+    index = _chart_index_map().get(str(rec.get("chart_id") or ""))
+    if not index:
+        return _out("随机推分暂时找不到谱面索引，请稍后重试。", _site("charts"))
+    if rec.get("mode") == "unplayed":
+        status = "未游玩（预估，非已知成绩）"
+    else:
+        status = {"b50": "B50 内", "played_out": "B50 外"}.get(
+            rec.get("mode"), rec.get("mode_label") or "—")
+    strong = "、".join(hit.get("tag") for hit in (rec.get("strong_hits") or [])[:3]) or "未命中"
+    groups = "、".join("%s（%+.2f）" % (hit.get("group"), float(hit.get("residual") or 0))
+                       for hit in (rec.get("group_hits") or [])[:2]) or "—"
+    weak = "、".join(hit.get("tag") for hit in (rec.get("weak_hits") or [])[:3])
+    lines = [
+        "随机推分（全 CN 池，不限于 B50；排除 ≥100.5%）：",
+        "%s · %s · 定数 %s" % (
+            rec.get("title") or "—", rec.get("difficulty_name") or "难度未知",
+            _level(rec.get("level_num"))),
+        "状态：%s" % status,
+        "命中强项：%s" % strong,
+        "能力组：%s" % groups,
+    ]
+    if weak:
+        lines.append("注意弱项：%s（已降权）" % weak)
+    lines.append("为什么能吃分：%s" % (rec.get("reason") or ""))
+    lines.append("口径：%s" % (out.get("definition") or "全 CN 曲池，排除 100.5%+。"))
+    lines.append("想换一首再发 随机 / 随机推分。")
+    reply = "\n".join(lines)
+    return _out(reply, _chart_link(index), card={
+        "type": "random", "uid": uid, "recommendation": rec,
+        "definition": out.get("definition") or "",
+        "index": index,
+    })
 
 
 # ------------------------------------------------------------------ chain
@@ -1389,7 +1404,7 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
             return _cmd_map()
         if lower in ("状态", "服务器"):
             return _cmd_status()
-        if lower == "随机":
+        if lower in ("随机", "随机推分"):
             return _cmd_random(bridge, openid)
         if lower in ("今日运势", "运势"):
             return _cmd_fortune(bridge, openid)

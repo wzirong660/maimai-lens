@@ -178,6 +178,50 @@ class QQBridgeApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["unbound"])
 
+    def test_recommend_api_session_and_20_samples(self):
+        status, data, _ = self.call("GET", "/api/recommend")
+        self.assertEqual(status, 404)
+        status, data, raw = self.call("GET", "/api/recommend", cookie=self.sid117)
+        self.assertEqual(status, 200, raw)
+        self.assertTrue(data["ok"])
+        rec = data["recommendation"]
+        self.assertIsNotNone(rec)
+        self.assertIn(rec["mode"], ("b50", "played_out", "unplayed"))
+        self.assertLess(rec["current_ach"] if rec["current_ach"] is not None else 0, 100.5)
+        self.assertTrue(rec["strong_hits"])
+        self.assertIsInstance(rec["index"], int)
+        self.assertIn("B35", data["definition"])
+        self.assertIn("B15", data["definition"])
+        self.assertIn("当前全 CN", data["definition"])
+        for value in ("11753521", "fake-api-openid-117"):
+            self.assertNotIn(value, raw)
+        modes = set()
+        for _ in range(20):
+            status, sample, raw = self.call("GET", "/api/recommend", cookie=self.sid117)
+            self.assertEqual(status, 200, raw)
+            item = sample["recommendation"]
+            self.assertIsNotNone(item)
+            modes.add(item["mode"])
+            self.assertLess(item["current_ach"] if item["current_ach"] is not None else 0, 100.5)
+            self.assertNotIn("11753521", raw)
+            if item["mode"] == "unplayed":
+                self.assertTrue(item["estimated"])
+                self.assertIn("预估", item["reason"])
+                self.assertIsNotNone(item["predicted_ach"])
+            if item["mode"] != "b50":
+                self.assertGreater(item["target_rating"], item["floor"])
+        self.assertIn("b50", modes)
+        self.assertTrue(any(mode in ("played_out", "unplayed") for mode in modes))
+
+    def test_recommend_api_106_has_own_floors(self):
+        status, data, raw = self.call("GET", "/api/recommend", cookie=self.sid106)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(data["pool"]["floors"]["b35"], 303)
+        self.assertEqual(data["pool"]["floors"]["b15"], 294)
+        self.assertEqual(data["player"]["rating"], 15249)
+        self.assertNotIn("10667199", raw)
+        self.assertNotIn("11753521", raw)
+
     def test_internal_token_not_in_public_status_and_bad_cookie(self):
         # A corrupt/unknown cookie must behave as not bound, never fall back
         # to another player's session.

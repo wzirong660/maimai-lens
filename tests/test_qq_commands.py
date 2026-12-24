@@ -36,7 +36,7 @@ class QQCommandsTest(unittest.TestCase):
     def test_personal_commands_prompt_when_unbound(self):
         unbound = "fake-cmd-unbound"
         for command in ("B50", "查分", "回顾", "最近", "最近游玩", "查成绩 raputa",
-                        "能力", "分析", "完成表", "未完成", "定数表", "FCAP", "FC/AP", "随机"):
+                        "能力", "分析", "完成表", "未完成", "定数表", "FCAP", "FC/AP", "随机", "随机推分"):
             result = self.text(command, unbound)
             self.assertTrue(result.get("ok"), command)
             self.assertIn("绑定", result.get("reply", ""), command)
@@ -208,11 +208,48 @@ class QQCommandsTest(unittest.TestCase):
         self.assertIn("暂不可用", failed["reply"])
         self.assertNotIn("card", failed)
 
+    def test_random_push_20_samples_and_alias(self):
+        modes = set()
+        seen = set()
+        for _ in range(20):
+            result = self.text("随机")
+            rec = result["card"]["recommendation"]
+            modes.add(rec["mode"])
+            seen.add(rec["chart_id"])
+            self.assertLess(rec["current_ach"] if rec["current_ach"] is not None else 0, 100.5)
+            self.assertTrue(rec["strong_hits"])
+            if rec["mode"] == "unplayed":
+                self.assertTrue(rec["estimated"])
+                self.assertIn("预估", result["reply"])
+            if rec["mode"] != "b50":
+                self.assertGreater(rec["target_rating"], rec["floor"])
+            self.assertIn("为什么能吃分", result["reply"])
+        self.assertIn("b50", modes)
+        self.assertTrue(any(mode in ("played_out", "unplayed") for mode in modes))
+        self.assertGreater(len(seen), 1)
+        alias = self.text("随机推分")
+        self.assertEqual(alias["card"]["type"], "random")
+        self.assertIn("全 CN 池", alias["reply"])
+
+    def test_random_push_empty_state_has_no_fallback(self):
+        with mock.patch.object(qq_commands.recommend, "recommend", return_value={
+            "ok": True, "recommendation": None, "candidate": None, "empty": True,
+            "message": "当前没有同时满足强项 + 吃分的推荐（已排除 100.5%+）。",
+        }):
+            result = self.text("随机")
+        self.assertTrue(result["ok"])
+        self.assertIn("当前没有同时满足强项 + 吃分", result["reply"])
+        self.assertNotIn("card", result)
+
     def test_random_fortune_calc_help_and_unknown(self):
         random_result = self.text("随机")
-        self.assertIn("随机（你的 B50 范围", random_result["reply"])
+        self.assertIn("随机推分（全 CN 池", random_result["reply"])
+        self.assertIn("为什么能吃分", random_result["reply"])
         self.assertEqual(random_result["card"]["type"], "random")
-        self.assertLess(float(random_result["card"]["entry"]["achievements"]), 100.5)
+        rec = random_result["card"]["recommendation"]
+        self.assertLess(rec["current_ach"] if rec["current_ach"] is not None else 0, 100.5)
+        self.assertTrue(rec["strong_hits"])
+        self.assertTrue("B50" in random_result["reply"])
         fortune = self.text("今日运势")
         self.assertIn("今日签（仅供娱乐）", fortune["reply"])
         expected = qq_commands._fortune("１＋１＝３|15289")
