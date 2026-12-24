@@ -210,8 +210,9 @@ class QQCommandsTest(unittest.TestCase):
 
     def test_random_fortune_calc_help_and_unknown(self):
         random_result = self.text("随机")
-        self.assertIn("随机（你的 B50 范围）", random_result["reply"])
+        self.assertIn("随机（你的 B50 范围", random_result["reply"])
         self.assertEqual(random_result["card"]["type"], "random")
+        self.assertLess(float(random_result["card"]["entry"]["achievements"]), 100.5)
         fortune = self.text("今日运势")
         self.assertIn("今日签（仅供娱乐）", fortune["reply"])
         expected = qq_commands._fortune("１＋１＝３|15289")

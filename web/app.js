@@ -1162,12 +1162,13 @@
       (data.b35 || []).concat(data.b15 || []).forEach(function (entry) {
         var key = String(entry.chart_id || '');
         if (!key || seen[key]) return;
+        if (Number(entry.achievements) >= 100.5) return;
         var chart = chartFromApiRef({ chart_id: entry.chart_id, song_id: entry.id, difficulty_name: entry.level_index });
         if (!chart || !regionChartAvailable(chart, regionMode())) return;
         seen[key] = true;
         pool.push(chart);
       });
-      if (!pool.length) throw new Error('B50 里没有当前区域可用的谱面');
+      if (!pool.length) throw new Error('B50 里没有低于 100.5% 的歌可随机推荐了');
       return pool;
     });
   }
@@ -1204,7 +1205,7 @@
         '<div class="library-random-row">' +
           '<button type="button" class="ghost-btn compact" id="libraryRandom">随机抽一首</button>' +
           '<button type="button" class="ghost-btn compact" id="libraryToday">今天练什么</button>' +
-          '<span class="muted">绑定 B50 后，从你的 B50 里随机推一首。</span>' +
+          '<span class="muted">绑定 B50 后，从你的 B50 里随机推一首（排除已达 100.5% 的歌）。</span>' +
         '</div>' +
       '</header>' +
       '<section class="toolbar" id="toolbar">' +

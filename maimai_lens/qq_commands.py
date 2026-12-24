@@ -497,12 +497,18 @@ def _cmd_random(bridge, openid):
             continue
         if index.get(chart_id) is None:
             continue
+        try:
+            ach = float(entry.get("achievements") or 0)
+        except (TypeError, ValueError):
+            ach = 0.0
+        if ach >= 100.5:
+            continue
         pool.append(entry)
     if not pool:
-        return _out("你的 B50 里没有当前 CN 可用的谱面。", _site("b50"))
+        return _out("你的 B50 里已经没有低于 100.5% 的歌可推荐了；去全成绩或练法找下一首。", _site("b50"))
     entry = random.choice(pool)
     chart_id = str(entry.get("chart_id") or "")
-    return _out("随机（你的 B50 范围）：%s · %s · 定数 %s" % (
+    return _out("随机（你的 B50 范围，排除已达 100.5%% 的谱）：%s · %s · 定数 %s" % (
         entry.get("title") or "—", entry.get("level_index") or "难度未知",
         _level(entry.get("level_value"))), _chart_link(index.get(chart_id)),
         card={"type": "random", "uid": uid, "entry": entry, "index": index.get(chart_id)})
