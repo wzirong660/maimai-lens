@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import arcades, chartsearch, pending_logout, player, progress, qq_bridge, regions  # noqa: E402
+from maimai_lens import arcade_queue, arcades, chartsearch, pending_logout, player, progress, qq_bridge, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -74,6 +74,12 @@ RATE_LIMITS = {
     ("GET", "/api/avatar"): (120, 60),
     ("GET", "/api/me"): (300, 60),
     ("GET", "/api/arcades"): (240, 60),
+    ("GET", "/api/queue/store"): (120, 60),
+    ("GET", "/api/queue/my"): (120, 60),
+    ("POST", "/api/queue/join"): (20, 600),
+    ("POST", "/api/queue/leave"): (30, 600),
+    ("POST", "/api/queue/complete"): (30, 600),
+    ("POST", "/api/queue/status"): (120, 60),
     ("GET", "/api/arcades/map"): (240, 60),
     ("GET", "/api/arcades/meta"): (120, 60),
     ("GET", "/api/arcades/status"): (60, 60),
@@ -409,6 +415,39 @@ def _data_meta(uid, raw_player):
     return meta
 
 
+def _queue_error_status(exc):
+    if getattr(exc, "code", "") == "not_bound":
+        return 404
+    if getattr(exc, "code", "") == "rate_limited":
+        return 429
+    if getattr(exc, "code", "") in ("already_queued", "multiple_queues", "queue_full"):
+        return 409
+    return 400
+
+
+def _queue_error_payload(exc):
+    payload = {"ok": False, "error": str(getattr(exc, "message", None) or exc),
+               "code": str(getattr(exc, "code", "queue_error"))}
+    if getattr(exc, "retry_after", None):
+        payload["retry_after"] = int(exc.retry_after)
+    if getattr(exc, "extra", None):
+        payload["extra"] = exc.extra
+    return payload
+
+
+def _queue_display_name(uid):
+    raw = player.load_raw(uid, DATA_DIR) or {}
+    user = (((raw.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {})
+    return str(user.get("userName") or "玩家")[:40]
+
+
+def _read_json_body(handler, limit=16384):
+    length = int(handler.headers.get("Content-Length") or 0)
+    if length < 0 or length > limit:
+        raise ValueError("body too large")
+    return json.loads(handler.rfile.read(length) or b"{}")
+
+
 def _chart_brief(c):
     chart_id = c.get("chart_id")
     chart_regions = c.get("regions")
@@ -618,6 +657,28 @@ class Handler(SimpleHTTPRequestHandler):
             profile = player.build_profile(raw_player, _rows())
             return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
 
+        if raw in ("/api/queue/store", "/api/queue/my"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                if raw == "/api/queue/my":
+                    uid = _uid_from_cookie(self)
+                    if not uid:
+                        return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                    return self._json(200, arcade_queue.my_entries(DATA_DIR, uid))
+                uid = _uid_from_cookie(self)
+                arcade_id = (qs.get("arcade_id") or [""])[0]
+                if not str(arcade_id).strip():
+                    return self._json(400, {"ok": False, "error": "缺少 arcade_id"})
+                out = arcade_queue.store_status(DATA_DIR, arcade_id, player_uid=uid)
+                out["bound"] = bool(uid)
+                return self._json(200, out)
+            except arcade_queue.QueueError as exc:
+                headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
+                return self._json(_queue_error_status(exc), _queue_error_payload(exc), headers=headers)
+            except Exception:
+                _log_api("queue read failed path=%s", raw)
+                return self._json(400, {"ok": False, "error": "排卡暂时读取失败，请稍后重试"})
+
         if raw == "/api/qq/status":
             uid = _uid_from_cookie(self)
             if not uid:
@@ -804,6 +865,47 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if not self._rate_limit_allowed():
             return
+        if path in ("/api/queue/join", "/api/queue/leave", "/api/queue/complete", "/api/queue/status"):
+            uid = _uid_from_cookie(self)
+            if not uid:
+                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+            try:
+                data = _read_json_body(self)
+            except Exception:
+                return self._json(400, {"ok": False, "error": "请求格式不正确"})
+            try:
+                if path.endswith("/join"):
+                    arcade_id = data.get("arcade_id")
+                    if arcade_id is None or str(arcade_id).strip() == "":
+                        return self._json(400, {"ok": False, "error": "缺少 arcade_id"})
+                    out = arcade_queue.join(
+                        DATA_DIR, arcade_id,
+                        scope=data.get("scope") or "store",
+                        machine_no=data.get("machine_no"),
+                        preference=data.get("preference") or "any",
+                        player_uid=uid, display_name=_queue_display_name(uid),
+                        channel="web",
+                    )
+                elif path.endswith("/leave"):
+                    arcade_id = data.get("arcade_id")
+                    out = arcade_queue.leave(DATA_DIR, uid, arcade_id=arcade_id)
+                elif path.endswith("/status"):
+                    arcade_id = data.get("arcade_id")
+                    if arcade_id is None or str(arcade_id).strip() == "":
+                        return self._json(400, {"ok": False, "error": "缺少 arcade_id"})
+                    out = arcade_queue.store_status(DATA_DIR, arcade_id, player_uid=uid)
+                    out["bound"] = True
+                else:
+                    arcade_id = data.get("arcade_id")
+                    out = arcade_queue.complete(DATA_DIR, uid, arcade_id=arcade_id)
+                return self._json(200, {"ok": True, **out})
+            except arcade_queue.QueueError as exc:
+                headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
+                return self._json(_queue_error_status(exc), _queue_error_payload(exc), headers=headers)
+            except Exception:
+                _log_api("queue action failed path=%s", path)
+                return self._json(400, {"ok": False, "error": "排卡暂时不可用，请稍后重试"})
+
         if path == "/api/qq/bind-code":
             uid = _uid_from_cookie(self)
             if not uid:
@@ -1958,4 +2060,5 @@ if __name__ == "__main__":
             sys.stderr.flush()
     if AUTO_REFRESH_MINUTES > 0:
         threading.Thread(target=_auto_refresh_loop, name="arcade-auto-refresh", daemon=True).start()
+    arcade_queue.start_sweeper(DATA_DIR, interval=30)
     LensHTTPServer((host, port), Handler).serve_forever()

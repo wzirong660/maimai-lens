@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from maimai_lens import qq_bridge, paths  # noqa: E402
+from maimai_lens import arcade_queue, qq_bridge, paths  # noqa: E402
 from maimai_lens.qq_bridge import QQBridgeError  # noqa: E402
 
 
@@ -171,6 +171,65 @@ def _handle(bridge, args) -> int:
     return 0
 
 
+def _notifications(args) -> int:
+    data_dir = args.data_dir
+    if args.ack is not None:
+        result = arcade_queue.ack_notification(data_dir, args.ack)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.fail is not None:
+        result = arcade_queue.fail_notification(data_dir, args.fail, args.error or "send_failed")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.export_targets:
+        result = arcade_queue.export_targets(data_dir, args.export_targets, limit=args.limit or 200)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    result = arcade_queue.notifications_pending(data_dir, limit=args.limit or 100)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _group_id_from_args(args) -> str:
+    group_id = _group_openid(args)
+    if not group_id and getattr(args, "group_file", None):
+        import json as _json
+        payload = _json.loads(Path(args.group_file).read_text(encoding="utf-8"))
+        group_id = str(payload.get("groupOpenid") or "").strip()
+    return group_id
+
+
+def _queue_admin(bridge, args) -> int:
+    if args.sweep:
+        result = arcade_queue.sweep(bridge.data_dir)
+        print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=2))
+        return 0
+    if args.clear_all or args.clear_store:
+        if args.clear_all:
+            result = arcade_queue.admin_clear(bridge.data_dir, all_stores=True)
+        else:
+            result = arcade_queue.admin_clear(bridge.data_dir, arcade_id=int(args.clear_store))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.set_default:
+        group_id = _group_id_from_args(args)
+        if not group_id:
+            print(json.dumps({"ok": False, "error": "缺少群标识；请提供 --group-file 或 QQ_GROUP_OPENID。"},
+                             ensure_ascii=False, indent=2))
+            return 0
+        if not args.store_id:
+            print(json.dumps({"ok": False, "error": "缺少 --store-id。"}, ensure_ascii=False, indent=2))
+            return 0
+        store, machines = arcade_queue.resolve_store(args.store_id)
+        result = arcade_queue.set_group_default(bridge.data_dir, bridge.group_hash(group_id), store)
+        print(json.dumps({"ok": True, "default": result, "machine_count": machines}, ensure_ascii=False,
+                         indent=2))
+        return 0
+    result = arcade_queue.admin_list(bridge.data_dir, active_only=not args.all)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=paths.DATA_DIR,
@@ -206,6 +265,27 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--openid", default="")
     command.add_argument("--nickname", default="")
     command.add_argument("--group-openid", default="")
+
+    notifications = sub.add_parser("notifications", help="list / acknowledge / export queue notifications")
+    notifications.add_argument("--list", action="store_true", help="list pending notifications (default)")
+    notifications.add_argument("--ack", type=int, default=None, help="mark notification as sent")
+    notifications.add_argument("--fail", type=int, default=None, help="record a failed send attempt")
+    notifications.add_argument("--error", default="", help="failure text to record")
+    notifications.add_argument("--export-targets", default="", metavar="PATH",
+                               help="write a local 600 target map (openids are not printed)")
+    notifications.add_argument("--limit", type=int, default=100)
+
+    admin = sub.add_parser("queue-admin", help="local queue maintenance / default-store setup")
+    admin.add_argument("--list", action="store_true", help="list active queue entries (default)")
+    admin.add_argument("--all", action="store_true", help="include closed entries in --list")
+    admin.add_argument("--sweep", action="store_true", help="expire old entries and promote next")
+    admin.add_argument("--clear-all", action="store_true", help="cancel all active entries")
+    admin.add_argument("--clear-store", type=int, default=None, metavar="ID")
+    admin.add_argument("--set-default", action="store_true", help="set a group's default store")
+    admin.add_argument("--store-id", type=int, default=None, metavar="ID")
+    admin.add_argument("--group-file", default="", metavar="PATH",
+                       help="JSON containing groupOpenid (local 600 file; identifier is never printed)")
+    admin.add_argument("--group-openid", default="", help="group identifier (or QQ_GROUP_OPENID / --group-file)")
     return parser
 
 
@@ -225,6 +305,10 @@ def main(argv=None) -> int:
             return _handle(bridge, args)
         if args.command == "command":
             return _rich_command(bridge, args)
+        if args.command == "notifications":
+            return _notifications(args)
+        if args.command == "queue-admin":
+            return _queue_admin(bridge, args)
     except Exception as exc:
         if args.json:
             _json_out({"ok": False, "error": "QQ 桥接服务暂不可用，请稍后重试"})

@@ -18,7 +18,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import qq_bridge
+from . import arcade_queue, player, qq_bridge
 from .qq_bridge import QQBridgeError
 
 MAX_BODY = 16384
@@ -73,6 +73,37 @@ class QQBridgeHandler(BaseHTTPRequestHandler):
             return self._json(code, {"ok": False, "error": exc.message, "code": exc.code}, headers=headers)
         self._json(500, {"ok": False, "error": "QQ 桥接服务暂不可用，请稍后重试"})
 
+    def _queue_error(self, exc):
+        if isinstance(exc, arcade_queue.QueueError):
+            code = 400
+            if exc.code == "not_bound":
+                code = 404
+            elif exc.code == "rate_limited":
+                code = 429
+            elif exc.code in ("already_queued", "multiple_queues", "queue_full"):
+                code = 409
+            headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
+            payload = {"ok": False, "error": exc.message, "code": exc.code}
+            if exc.retry_after:
+                payload["retry_after"] = int(exc.retry_after)
+            if exc.extra:
+                payload["extra"] = exc.extra
+            return self._json(code, payload, headers=headers)
+        return self._error(exc)
+
+    def _queue_actor(self, data):
+        openid = str(data.get("openid") or data.get("qqOpenid") or "").strip()
+        uid = self.server.bridge.uid_for_openid(openid)
+        if not uid:
+            raise QQBridgeError("not_bound", "该 QQ 尚未绑定网站账号，请先到 B50 页生成绑定码并在群里绑定。")
+        status = self.server.bridge.status_by_openid(openid)
+        name = str(data.get("nickname") or data.get("qqNickname") or status.get("nickname") or "").strip()
+        if not name:
+            raw = player.load_raw(uid, self.server.data_dir) or {}
+            user = (((raw.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {})
+            name = str(user.get("userName") or "玩家")
+        return uid, name[:40], openid
+
     def _read_json(self) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -119,8 +150,25 @@ class QQBridgeHandler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "status": snapshot})
             if path == "/api/qq/health":
                 return self._json(200, {"ok": True, "local_only": True})
+            if path == "/api/queue/status":
+                openid = str(data.get("openid") or "").strip()
+                uid = self.server.bridge.uid_for_openid(openid)
+                if not uid:
+                    raise QQBridgeError("not_bound", "该 QQ 尚未绑定网站账号，请先到 B50 页生成绑定码并在群里绑定。")
+                arcade_id = data.get("arcade_id") or ""
+                if not str(arcade_id).strip():
+                    raise QQBridgeError("bad_request", "缺少 arcade_id")
+                return self._json(200, arcade_queue.store_status(self.server.data_dir, arcade_id, player_uid=uid))
+            if path == "/api/queue/notifications":
+                try:
+                    limit = int(data.get("limit") or 100)
+                except (TypeError, ValueError):
+                    limit = 100
+                return self._json(200, arcade_queue.notifications_pending(self.server.data_dir, limit=limit))
             return self._json(404, {"ok": False, "error": "not found"})
         except Exception as exc:
+            if isinstance(exc, arcade_queue.QueueError):
+                return self._queue_error(exc)
             return self._error(exc)
 
     def do_POST(self):
@@ -150,8 +198,70 @@ class QQBridgeHandler(BaseHTTPRequestHandler):
             if path == "/api/qq/unbind-by-openid":
                 result = self.server.bridge.unbind_by_openid(data.get("openid") or data.get("qqOpenid") or "")
                 return self._json(200, result)
+            if path == "/api/queue/join":
+                uid, name, openid = self._queue_actor(data)
+                try:
+                    out = arcade_queue.join(
+                        self.server.data_dir, data.get("arcade_id"),
+                        scope=data.get("scope") or "store",
+                        machine_no=data.get("machine_no"),
+                        preference=data.get("preference") or "any",
+                        player_uid=uid, display_name=name, channel="qq", openid=openid,
+                        group_openid=data.get("groupOpenid") or data.get("group_openid") or "",
+                    )
+                    return self._json(200, {"ok": True, **out})
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
+            if path in ("/api/queue/leave", "/api/queue/complete"):
+                uid, name, openid = self._queue_actor(data)
+                arcade_id = data.get("arcade_id")
+                try:
+                    if path.endswith("/leave"):
+                        out = arcade_queue.leave(self.server.data_dir, uid, arcade_id=arcade_id)
+                    else:
+                        out = arcade_queue.complete(self.server.data_dir, uid, arcade_id=arcade_id)
+                    return self._json(200, {"ok": True, **out})
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
+            if path == "/api/queue/status":
+                uid, name, openid = self._queue_actor(data)
+                arcade_id = data.get("arcade_id") or ""
+                if not str(arcade_id).strip():
+                    raise QQBridgeError("bad_request", "缺少 arcade_id")
+                try:
+                    return self._json(200, {
+                        "ok": True,
+                        **arcade_queue.store_status(self.server.data_dir, arcade_id, player_uid=uid),
+                    })
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
+            if path == "/api/queue/default":
+                uid, name, openid = self._queue_actor(data)
+                group_id = str(data.get("groupOpenid") or data.get("group_openid") or "").strip()
+                if not group_id:
+                    raise QQBridgeError("bad_request", "缺少 groupOpenid")
+                try:
+                    store, machines = arcade_queue.resolve_store(data.get("arcade_id"))
+                    out = arcade_queue.set_group_default(
+                        self.server.data_dir, self.server.bridge.group_hash(group_id), store)
+                    return self._json(200, {"ok": True, "store": out, "machine_count": machines})
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
+            if path == "/api/queue/notifications/ack":
+                try:
+                    return self._json(200, arcade_queue.ack_notification(self.server.data_dir, int(data.get("id"))))
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
+            if path == "/api/queue/notifications/fail":
+                try:
+                    return self._json(200, arcade_queue.fail_notification(
+                        self.server.data_dir, int(data.get("id")), data.get("error") or "send_failed"))
+                except arcade_queue.QueueError as exc:
+                    return self._queue_error(exc)
             return self._json(404, {"ok": False, "error": "not found"})
         except Exception as exc:
+            if isinstance(exc, arcade_queue.QueueError):
+                return self._queue_error(exc)
             return self._error(exc)
 
 

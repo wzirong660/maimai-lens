@@ -25,7 +25,7 @@ import unicodedata
 import urllib.parse
 from datetime import datetime
 
-from . import arcades, chartsearch, player, progress, qq_bridge, regions, scores
+from . import arcade_queue, arcades, chartsearch, player, progress, qq_bridge, regions, scores
 
 B50_WORDS = ("b50", "查分")
 REVIEW_WORDS = ("回顾", "最近")
@@ -42,6 +42,7 @@ HELP_LINES = [
     "机厅 城市或店名；地图；状态/服务器；随机（需绑定 B50）；今日运势",
     "计算 定数 达成率（如 计算 14.0 100.5）",
     "猜歌、开字母：按提示回复 A/B/C/D、开字 或曲名作答",
+    "排卡：排队 [店名] [机台号] [1P/2P]；取消 [店名]；我的排队；排队情况 [店名]；完成 [店名]；默认店 [店名]",
     "账号：绑定 6位码；解绑（再发 确认解绑）；我的绑定",
     "帮助/菜单：再看这份列表；网站：%s" % (qq_bridge._public_url()),
 ]
@@ -1022,6 +1023,284 @@ def _cmd_help():
     })
 
 
+# ------------------------------------------------------------------ queue
+def _queue_name(bridge, uid, openid, nickname=""):
+    status = bridge.status_by_openid(openid) if openid else {}
+    name = (nickname or status.get("nickname") or "").strip()
+    if name:
+        return name[:40]
+    raw = _raw(uid, bridge) or {}
+    user = (((raw.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {})
+    return str(user.get("userName") or "玩家")[:40]
+
+
+def _queue_identity(bridge, openid, nickname=""):
+    uid, error = _personal(bridge, openid)
+    if error:
+        return None, None, error
+    return uid, _queue_name(bridge, uid, openid, nickname), None
+
+
+def _queue_group_key(bridge, group_openid):
+    return bridge.group_hash(group_openid) if group_openid else ""
+
+
+def _queue_default_store(bridge, group_openid):
+    key = _queue_group_key(bridge, group_openid)
+    if not key:
+        return None, None
+    row = arcade_queue.get_group_default(bridge.data_dir, key)
+    if not row:
+        return None, None
+    try:
+        store, machines = arcade_queue.resolve_store(row.get("arcade_id"))
+    except arcade_queue.QueueError:
+        return None, None
+    return store, machines
+
+
+def _queue_label_entry(entry):
+    return str(entry.get("queue_label") or "全店队列")
+
+
+def _queue_entry_line(entry):
+    pos = entry.get("position")
+    status = entry.get("status")
+    if status == "called":
+        state = "已叫号（15 分钟内有效）"
+    elif status == "waiting":
+        state = "等待中" + ((" · 第 %s 位" % pos) if pos else "")
+    else:
+        state = status or "—"
+    return "%s（%s） · %s · 标识 %s" % (
+        entry.get("arcade_name") or "—", _queue_label_entry(entry), state,
+        entry.get("display_ref") or "—")
+
+
+def _queue_member_line(entry):
+    state = "已叫号（15 分钟内有效）" if entry.get("status") == "called" else "等待中"
+    pos = entry.get("position")
+    if entry.get("status") == "waiting" and pos:
+        state += " · 第 %s 位" % pos
+    return "%s（标识 %s） · %s" % (
+        entry.get("display_name") or "玩家", entry.get("display_ref") or "—", state)
+
+
+def _queue_failure(exc):
+    if isinstance(exc, arcade_queue.QueueError):
+        if exc.code == "not_bound":
+            return _not_bound()
+        text = exc.message
+        if exc.retry_after:
+            text += "（约 %s 秒后可再试）" % int(exc.retry_after)
+        return _out(text, _site("arcades"))
+    return _out("排卡暂时不可用，请稍后重试。", _site("arcades"))
+
+
+def _parse_queue_join_args(args):
+    text = unicodedata.normalize("NFKC", str(args or "")).strip()
+    tokens = text.split()
+    preference = None
+    machine = None
+    while tokens:
+        token = tokens[-1]
+        low = token.casefold()
+        if low in ("1p", "2p") and preference is None:
+            preference = low.upper()
+            tokens.pop()
+            continue
+        match = re.fullmatch(r"(\d+)(?:号机)?", token)
+        if match and machine is None:
+            machine = token
+            tokens.pop()
+            continue
+        break
+    store_text = " ".join(tokens).strip()
+    return store_text, machine, preference
+
+
+def _cmd_queue_join(bridge, openid, nickname, group_openid, args):
+    uid, name, error = _queue_identity(bridge, openid, nickname)
+    if error:
+        return error
+    store_text, machine_text, preference = _parse_queue_join_args(args)
+    default_store = None
+    if not store_text:
+        default_store, machines = _queue_default_store(bridge, group_openid)
+        if not default_store:
+            return _out("没有默认店；发 排队 店名（如 排队 猫窝（大石店）），或先发 默认店 店名。", _site("arcades"))
+        store = default_store
+        machine_count = machines
+    else:
+        try:
+            store, machine_count = arcade_queue.resolve_store(store_text)
+        except Exception as exc:
+            return _queue_failure(exc)
+    scope = "machine" if machine_text is not None else "store"
+    try:
+        result = arcade_queue.join(
+            bridge.data_dir, store["id"], scope=scope, machine_no=machine_text,
+            preference=preference or "any", player_uid=uid, display_name=name,
+            channel="qq", openid=openid, group_openid=group_openid or "",
+        )
+    except Exception as exc:
+        return _queue_failure(exc)
+    entry = result["entry"]
+    if entry.get("status") == "called":
+        lead = "已到队首，已叫号"
+        tail = "15 分钟内有效；发 完成 或 取消。"
+    else:
+        lead = "当前第 %s 位" % (entry.get("position") or "—")
+        tail = "前面 %s 人；到队首后会提醒。" % ((entry.get("position") or 1) - 1)
+    lines = [
+        "已排队：%s（%s）。" % (entry.get("arcade_name"), entry.get("queue_label")),
+        "状态：%s；%s" % (lead, tail),
+        "标识：%s；发 我的排队 可看全部。" % entry.get("display_ref"),
+    ]
+    if default_store is not None:
+        lines.append("使用默认店。")
+    return _out("\n".join(lines), _site("arcades"))
+
+
+def _cmd_queue_leave(bridge, openid, args):
+    uid, name, error = _queue_identity(bridge, openid)
+    if error:
+        return error
+    store_text = unicodedata.normalize("NFKC", str(args or "")).strip()
+    arcade_id = None
+    if store_text:
+        try:
+            store, _ = arcade_queue.resolve_store(store_text)
+        except Exception as exc:
+            return _queue_failure(exc)
+        arcade_id = store["id"]
+    try:
+        result = arcade_queue.leave(bridge.data_dir, uid, arcade_id=arcade_id)
+    except Exception as exc:
+        return _queue_failure(exc)
+    entry = result["entry"]
+    return _out("已取消排队：%s（%s）。" % (entry.get("arcade_name"), entry.get("queue_label")),
+                _site("arcades"))
+
+
+def _cmd_queue_my(bridge, openid):
+    uid, name, error = _queue_identity(bridge, openid)
+    if error:
+        return error
+    try:
+        data = arcade_queue.my_entries(bridge.data_dir, uid)
+    except Exception as exc:
+        return _queue_failure(exc)
+    entries = data.get("entries") or []
+    if not entries:
+        return _out("你当前没有有效排队。发 排队 店名 或 排队（有默认店时）加入。", _site("arcades"))
+    lines = ["我的排队（%d 个）：" % len(entries)]
+    for pos, entry in enumerate(entries, start=1):
+        lines.append("%d. %s" % (pos, _queue_entry_line(entry)))
+    lines.append("数据为玩家自助排队，到店请以现场为准。")
+    return _out("\n".join(lines), _site("arcades"))
+
+
+def _cmd_queue_status(bridge, openid, group_openid, args):
+    uid, name, error = _queue_identity(bridge, openid)
+    if error:
+        return error
+    store_text = unicodedata.normalize("NFKC", str(args or "")).strip()
+    if store_text:
+        try:
+            store, _ = arcade_queue.resolve_store(store_text)
+        except Exception as exc:
+            return _queue_failure(exc)
+    else:
+        store, _ = _queue_default_store(bridge, group_openid)
+        if not store:
+            return _out("没有默认店；发 排队情况 店名，或先发 默认店 店名。", _site("arcades"))
+    try:
+        data = arcade_queue.store_status(bridge.data_dir, store["id"], player_uid=uid)
+    except Exception as exc:
+        return _queue_failure(exc)
+    lines = ["排卡：%s（%s · %s 台舞萌）" % (
+        data["store"]["name"], data["store"].get("city") or "—", data.get("machine_count") or "未知")]
+    sq = data["store_queue"]
+    lines.append("全店队列：%d 人" % sq.get("count", 0))
+    if sq.get("called"):
+        lines.append("  叫号中：%s" % _queue_member_line(sq["called"]))
+    for item in sq.get("next") or []:
+        lines.append("  等待：%s" % _queue_member_line(item))
+    if not sq.get("called") and not sq.get("next"):
+        lines.append("  当前无人排队")
+    mqs = data.get("machine_queues") or []
+    if mqs:
+        lines.append("机台队列：")
+        for mq in mqs:
+            if mq.get("count"):
+                bits = ["%s号机：%d 人" % (mq.get("machine_no"), mq.get("count"))]
+                if mq.get("called"):
+                    bits.append("叫号中 %s（%s）" % (
+                        mq["called"].get("display_name") or "玩家", mq["called"].get("display_ref") or "—"))
+                if mq.get("next"):
+                    bits.append("等待 %s（%s）" % (
+                        mq["next"][0].get("display_name") or "玩家", mq["next"][0].get("display_ref") or "—"))
+                lines.append("  " + " · ".join(bits))
+        if not any(mq.get("count") for mq in mqs):
+            lines.append("  各机台当前无人排队")
+    my = data.get("my") or []
+    if my:
+        lines.append("你的排队：")
+        for entry in my:
+            lines.append("  " + _queue_entry_line(entry))
+    lines.append("数据为玩家自助排队，不代表机厅官方；到店请以现场为准。")
+    return _out("\n".join(lines), _site("arcades"))
+
+
+def _cmd_queue_complete(bridge, openid, args):
+    uid, name, error = _queue_identity(bridge, openid)
+    if error:
+        return error
+    store_text = unicodedata.normalize("NFKC", str(args or "")).strip()
+    arcade_id = None
+    if store_text:
+        try:
+            store, _ = arcade_queue.resolve_store(store_text)
+        except Exception as exc:
+            return _queue_failure(exc)
+        arcade_id = store["id"]
+    try:
+        result = arcade_queue.complete(bridge.data_dir, uid, arcade_id=arcade_id)
+    except Exception as exc:
+        return _queue_failure(exc)
+    entry = result["entry"]
+    return _out("已完成：%s（%s）；下一位会按顺序叫号。" % (
+        entry.get("arcade_name"), entry.get("queue_label")), _site("arcades"))
+
+
+def _cmd_queue_default(bridge, openid, nickname, group_openid, args):
+    uid, name, error = _queue_identity(bridge, openid, nickname)
+    if error:
+        return error
+    key = _queue_group_key(bridge, group_openid)
+    if not key:
+        return _out("默认店只能在 QQ 群里设置。", _site("arcades"))
+    store_text = unicodedata.normalize("NFKC", str(args or "")).strip()
+    if not store_text:
+        row = arcade_queue.get_group_default(bridge.data_dir, key)
+        if not row:
+            return _out("本群还没有默认店；发 默认店 店名 设置。", _site("arcades"))
+        try:
+            store, machines = arcade_queue.resolve_store(row.get("arcade_id"))
+        except Exception as exc:
+            return _queue_failure(exc)
+        return _out("本群默认店：%s（%s · %s 台舞萌）。" % (
+            store["name"], store.get("city") or "—", machines or "未知"), _site("arcades"))
+    try:
+        store, machines = arcade_queue.resolve_store(store_text)
+        arcade_queue.set_group_default(bridge.data_dir, key, store)
+    except Exception as exc:
+        return _queue_failure(exc)
+    return _out("默认店已设置：%s（%s · %s 台舞萌）。之后直接发 排队 即可。" % (
+        store["name"], store.get("city") or "—", machines or "未知"), _site("arcades"))
+
+
 # ---------------------------------------------------------------- dispatch
 def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
     """Parse one QQ message and return {ok, reply, link?}."""
@@ -1049,6 +1328,23 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
             return _cmd_completion(bridge, openid, "constant")
         if lower in ("fcap", "fc/ap"):
             return _cmd_completion(bridge, openid, "fc")
+        match = re.fullmatch(r"排队情况(?:\s+(.*))?", raw, re.S)
+        if match:
+            return _cmd_queue_status(bridge, openid, group_openid, match.group(1) or "")
+        match = re.fullmatch(r"排队(?:\s+(.*))?", raw, re.S)
+        if match:
+            return _cmd_queue_join(bridge, openid, nickname, group_openid, match.group(1) or "")
+        match = re.fullmatch(r"取消(?:\s+(.*))?", raw, re.S)
+        if match:
+            return _cmd_queue_leave(bridge, openid, match.group(1) or "")
+        if lower == "我的排队":
+            return _cmd_queue_my(bridge, openid)
+        match = re.fullmatch(r"完成(?:\s+(.*))?", raw, re.S)
+        if match:
+            return _cmd_queue_complete(bridge, openid, match.group(1) or "")
+        match = re.fullmatch(r"默认店(?:\s+(.*))?", raw, re.S)
+        if match:
+            return _cmd_queue_default(bridge, openid, nickname, group_openid, match.group(1) or "")
         if lower in ("帮助", "菜单"):
             return _cmd_help()
         if lower == "地图":

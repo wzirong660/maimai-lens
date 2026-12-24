@@ -18,6 +18,8 @@
     statusHtml: '',
     detailEl: null,
     keyHandler: null,
+    queueTimer: null,
+    queueStoreId: null,
     tool: 'rating'
   };
 
@@ -42,6 +44,13 @@
     return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
   }
 
+  function fmtClock(value) {
+    if (!value) return '—';
+    var d = new Date(value);
+    if (!Number.isFinite(d.getTime())) return String(value);
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  }
+
   function api(url) {
     return fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(function (response) {
@@ -54,6 +63,25 @@
           return data;
         });
       });
+  }
+
+  function postApi(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data || data.ok !== true) {
+          var err = new Error((data && data.error) || ('HTTP ' + response.status));
+          err.status = response.status;
+          err.code = data && data.code;
+          throw err;
+        }
+        return data;
+      });
+    });
   }
 
   function queryUrl(path, extra) {
@@ -130,9 +158,12 @@
               '</div>' +
               '<div class="arcade-calc-result" id="calcResult" aria-live="polite"></div>' +
             '</article>' +
-            '<article class="arcade-tool-card"><h3>排卡</h3>' +
-              '<p>当前开放数据没有排卡/排队信息；页面不伪造排队数据。实现方式（站内约卡 / 外链 / QQ 群）待确认。</p>' +
-              '<span class="pending-tag">待确认</span></article>' +
+            '<article class="arcade-tool-card arcade-queue-card">' +
+              '<h3>排卡</h3>' +
+              '<p>在机厅列表点「排卡」或打开门店详情；支持全店队列、指定机台、1P/2P 偏好。QQ 群里 @机器人 可直接发 排队 / 取消 / 我的排队 / 排队情况 / 完成。</p>' +
+              '<p class="queue-note">数据为玩家自助排队，不代表机厅官方；到店请以现场为准。</p>' +
+              '<div id="arcadeMyQueue" class="arcade-my-queue"><div class="loading-inline"><span class="spinner"></span>正在读取我的排队…</div></div>' +
+            '</article>' +
             '<article class="arcade-tool-card"><h3>好友对比</h3>' +
               '<p>需要双方授权或分享码；当前未开放好友成绩读取，不展示未经授权的好友数据。</p>' +
               '<span class="pending-tag">下一批</span></article>' +
@@ -140,8 +171,8 @@
               '<p>需要 simai / 社区渲染支持；当前先保留入口，谱面细节仍在谱面详情页。</p>' +
               '<span class="pending-tag">下一批</span></article>' +
             '<article class="arcade-tool-card"><h3>试听</h3>' +
-              '<p>暂无授权音频源，不编造、不接盗版外链。曲库详情的试听按钮明确显示“暂不可用”。</p>' +
-              '<span class="pending-tag">暂无音频源</span></article>' +
+              '<p>曲库详情已接入 LXNS 落雪咖啡屋公开音源，仅在线播放、不存音频；源失败时显示暂不可用。未绑定也能播。</p>' +
+              '<span class="mini-tag hot">已接入</span></article>' +
           '</div>' +
         '</section>' +
         '<section class="arcade-attribution" id="arcadeAttribution"></section>' +
@@ -248,7 +279,7 @@
     (item.machine_groups || []).slice(0, 3).forEach(function (name) {
       if (name !== 'maimai') tags.push('<span class="mini-tag">' + esc(name.replace(/^exact:/, '')) + '</span>');
     });
-    return '<button type="button" class="arcade-row" data-arcade-id="' + esc(item.id) + '">' +
+    return '<div class="arcade-row" role="button" tabindex="0" data-arcade-id="' + esc(item.id) + '">' +
       '<span class="arcade-row-main"><strong>' + esc(item.name) + '</strong>' +
         '<span class="arcade-row-sub">' + esc(item.province || '') + ' · ' + esc(item.city || '') +
           (item.county ? ' · ' + esc(item.county) : '') + '</span>' +
@@ -257,7 +288,8 @@
       '</span>' +
       '<span class="arcade-row-side"><b>' + fmtNumber(item.arcade_count) + '</b><small>机台数</small>' +
         (item.map_eligible ? '<small class="map-yes">可地图</small>' : '<small class="map-no">仅列表</small>') +
-      '</span></button>';
+        (item.maimai ? '<button type="button" class="ghost-btn compact arcade-row-queue" data-arcade-queue="' + esc(item.id) + '">排卡</button>' : '') +
+      '</span></div>';
   }
 
   function loadMap() {
@@ -397,7 +429,258 @@
     return links.join(' · ');
   }
 
+  // --------------------------------------------------------------- queue
+  function queueStateText(entry) {
+    if (!entry) return '—';
+    if (entry.status === 'called') return '已叫号（15 分钟内有效）';
+    if (entry.status === 'waiting') {
+      return '等待中' + (entry.position ? ' · 第 ' + entry.position + ' 位' : '');
+    }
+    return entry.status || '—';
+  }
+
+  function queueMemberHtml(entry) {
+    if (!entry) return '';
+    return '<span class="queue-member"><b>' + esc(entry.display_name || '玩家') + '</b>' +
+      '<small>标识 ' + esc(entry.display_ref || '—') + '</small></span>' +
+      '<span class="queue-state">' + esc(queueStateText(entry)) + '</span>';
+  }
+
+  function queueMyHtml(entry) {
+    return '<div class="queue-my-card">' +
+      '<div class="queue-my-head"><strong>我的排队</strong>' +
+        '<span class="queue-badge">' + esc(queueStateText(entry)) + '</span></div>' +
+      '<p>' + esc(entry.queue_label || '全店队列') + (entry.expires_at ? ' · 截止 ' + esc(fmtClock(entry.expires_at)) : '') + '</p>' +
+      '<p class="queue-note">同一门店同时只能有一个有效排队；换队列请先取消。</p>' +
+      '<div class="queue-actions">' +
+        '<button type="button" class="ghost-btn compact" data-queue-action="leave">取消排队</button>' +
+        (entry.status === 'called' ? '<button type="button" class="ghost-btn compact queue-primary" data-queue-action="complete">完成</button>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function queueFormHtml(data) {
+    var machines = Number(data.machine_count || 0);
+    var machineOptions = '';
+    for (var i = 1; i <= machines; i++) {
+      machineOptions += '<option value="' + i + '">' + i + '号机</option>';
+    }
+    return '<div class="queue-form">' +
+      '<div class="queue-form-grid">' +
+        '<label class="field"><span class="field-label">队列</span><select id="queueScope">' +
+          '<option value="store">全店队列</option>' +
+          (machines ? '<option value="machine">指定机台</option>' : '') +
+        '</select></label>' +
+        '<label class="field queue-machine-field" id="queueMachineField"><span class="field-label">机台</span>' +
+          '<select id="queueMachine">' + machineOptions + '</select></label>' +
+        '<label class="field"><span class="field-label">1P/2P 偏好</span><select id="queuePref">' +
+          '<option value="any">不限</option><option value="1P">1P</option><option value="2P">2P</option>' +
+        '</select></label>' +
+      '</div>' +
+      '<div class="queue-form-actions"><button type="button" class="primary-btn queue-join-btn" data-queue-action="join">加入排队</button>' +
+        '<span class="queue-note">全店队列先到先排；指定机台按机台号各自 FIFO。队首会立刻叫号，15 分钟内有效。</span></div>' +
+      (machines ? '' : '<p class="queue-note">这家店未收录可确认的舞萌机台数量，只支持全店队列。</p>') +
+    '</div>';
+  }
+
+  function queueBindPrompt() {
+    return '<div class="queue-bind-prompt"><strong>未绑定</strong>' +
+      '<p>排队、取消和完成需要先绑定玩家二维码。</p>' +
+      '<a class="ghost-btn compact" href="#/b50">去 B50 绑定</a></div>';
+  }
+
+  function queueOverviewHtml(data) {
+    var sq = data.store_queue || {};
+    var html = '<div class="queue-overview">' +
+      '<div class="queue-overview-head"><strong>当前队列</strong><span>' +
+        fmtNumber(sq.count || 0) + ' 人 · 等待 ' + fmtNumber(sq.waiting_count || 0) + '</span></div>' +
+      '<div class="queue-block"><div class="queue-block-head"><strong>全店队列</strong><span>' +
+        fmtNumber(sq.count || 0) + ' 人</span></div>';
+    if (sq.called) html += '<div class="queue-line"><span class="queue-tag called">叫号中</span>' + queueMemberHtml(sq.called) + '</div>';
+    (sq.next || []).forEach(function (entry) {
+      html += '<div class="queue-line"><span class="queue-tag">等待</span>' + queueMemberHtml(entry) + '</div>';
+    });
+    if (!sq.called && !(sq.next || []).length) html += '<p class="queue-note">全店队列当前无人排队。</p>';
+    html += '</div>';
+    if (Number(data.machine_count || 0) > 0) {
+      html += '<div class="queue-block"><div class="queue-block-head"><strong>机台队列</strong><span>' +
+        fmtNumber(data.machine_count) + ' 台舞萌</span></div><div class="queue-machine-grid">';
+      (data.machine_queues || []).forEach(function (mq) {
+        var called = mq.called;
+        var first = (mq.next || [])[0];
+        html += '<div class="queue-machine-card"><div class="queue-machine-head"><b>' +
+          esc(mq.machine_no) + '号机</b><span>' + fmtNumber(mq.count || 0) + ' 人</span></div>' +
+          (called ? '<div class="queue-line"><span class="queue-tag called">叫号</span>' + queueMemberHtml(called) + '</div>' :
+            (first ? '<div class="queue-line"><span class="queue-tag">等待</span>' + queueMemberHtml(first) + '</div>' :
+              '<p class="queue-note">暂无人排队</p>')) +
+        '</div>';
+      });
+      html += '</div></div>';
+    } else {
+      html += '<p class="queue-note">这家店未收录机台数量，只支持全店队列。</p>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderQueuePanel(data, preserve) {
+    var body = document.getElementById('arcadeQueueBody');
+    if (!body) return;
+    var oldScope = null, oldMachine = null, oldPref = null;
+    if (preserve) {
+      var s = document.getElementById('queueScope'); var m = document.getElementById('queueMachine'); var p = document.getElementById('queuePref');
+      if (s) oldScope = s.value;
+      if (m) oldMachine = m.value;
+      if (p) oldPref = p.value;
+    }
+    var my = data.my || [];
+    var html = '';
+    if (my.length) {
+      html += queueMyHtml(my[0]);
+      html += '<p class="queue-note">已在这家店排队；先取消才能换全店/机台队列。</p>';
+    } else if (!data.bound) {
+      html += queueBindPrompt();
+    } else {
+      html += queueFormHtml(data);
+    }
+    html += queueOverviewHtml(data);
+    html += '<p class="queue-foot-note">数据为玩家自助排队，不代表机厅官方；到店请以现场为准。' +
+      ' QQ 群也可 @机器人 发 排队 / 我的排队 / 排队情况。</p>';
+    html += '<div class="queue-message" id="arcadeQueueMessage" role="status"></div>';
+    body.innerHTML = html;
+    if (preserve) {
+      var s2 = document.getElementById('queueScope'); var m2 = document.getElementById('queueMachine'); var p2 = document.getElementById('queuePref');
+      if (s2 && oldScope !== null) s2.value = oldScope;
+      if (m2 && oldMachine !== null) m2.value = oldMachine;
+      if (p2 && oldPref !== null) p2.value = oldPref;
+    }
+    syncQueueMachineField();
+  }
+
+  function syncQueueMachineField() {
+    var scope = document.getElementById('queueScope');
+    var field = document.getElementById('queueMachineField');
+    if (!scope || !field) return;
+    var machine = scope.value === 'machine';
+    field.hidden = !machine;
+    if (machine) {
+      var select = document.getElementById('queueMachine');
+      if (select && !select.value) select.value = '1';
+    }
+  }
+
+  function queueMessage(text, isError) {
+    var el = document.getElementById('arcadeQueueMessage');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'queue-message' + (isError ? ' is-error' : '');
+  }
+
+  function loadQueuePanel(storeId, silent) {
+    var body = document.getElementById('arcadeQueueBody');
+    if (!body) return Promise.resolve();
+    if (!silent) body.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在读取排队…</div>';
+    return api('/api/queue/store?arcade_id=' + encodeURIComponent(storeId)).then(function (data) {
+      if (!document.getElementById('arcadeQueueBody')) return;
+      renderQueuePanel(data, !!silent);
+    }).catch(function (err) {
+      if (silent) return;
+      body.innerHTML = '<div class="arcade-empty"><strong>排卡暂不可用</strong><p>' +
+        esc(err.message || '请稍后重试') + '</p></div>';
+    });
+  }
+
+  function setupQueuePanel(store, focusQueue) {
+    var panel = document.getElementById('arcadeQueuePanel');
+    if (!panel) return;
+    if (state.queueTimer) { clearInterval(state.queueTimer); state.queueTimer = null; }
+    state.queueStoreId = store.id;
+    panel.addEventListener('change', function (event) {
+      if (event.target && event.target.id === 'queueScope') syncQueueMachineField();
+    });
+    panel.addEventListener('click', function (event) {
+      var button = event.target.closest ? event.target.closest('[data-queue-action]') : null;
+      if (!button) return;
+      var action = button.getAttribute('data-queue-action');
+      if (action === 'refresh') {
+        loadQueuePanel(store.id, false);
+        return;
+      }
+      if (action === 'join') {
+        var scopeEl = document.getElementById('queueScope');
+        var machineEl = document.getElementById('queueMachine');
+        var prefEl = document.getElementById('queuePref');
+        postApi('/api/queue/join', {
+          arcade_id: store.id,
+          scope: scopeEl ? scopeEl.value : 'store',
+          machine_no: scopeEl && scopeEl.value === 'machine' && machineEl ? Number(machineEl.value) : null,
+          preference: prefEl ? prefEl.value : 'any'
+        }).then(function () {
+          return loadQueuePanel(store.id, true);
+        }).then(loadMyQueue).catch(function (err) {
+          queueMessage(err.message || '加入排队失败', true);
+        });
+        return;
+      }
+      if (action === 'leave' || action === 'complete') {
+        postApi('/api/queue/' + action, { arcade_id: store.id }).then(function () {
+          return loadQueuePanel(store.id, true);
+        }).then(loadMyQueue).catch(function (err) {
+          queueMessage(err.message || '操作失败', true);
+        });
+      }
+    });
+    loadQueuePanel(store.id, false).then(function () {
+      if (focusQueue && panel && document.body.contains(panel)) {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    state.queueTimer = setInterval(function () {
+      if (!document.body.contains(panel)) {
+        clearInterval(state.queueTimer);
+        state.queueTimer = null;
+        return;
+      }
+      loadQueuePanel(store.id, true);
+    }, 20000);
+  }
+
+  function loadMyQueue() {
+    var el = document.getElementById('arcadeMyQueue');
+    if (!el) return Promise.resolve();
+    return api('/api/queue/my').then(function (data) {
+      var entries = data.entries || [];
+      if (!entries.length) {
+        el.innerHTML = '<p class="queue-note">当前没有有效排队；在机厅列表点「排卡」或打开门店详情。</p>';
+        return;
+      }
+      el.innerHTML = '<div class="queue-my-list">' + entries.map(function (entry) {
+        return '<button type="button" class="queue-my-row" data-queue-open-store="' + esc(entry.arcade_id) + '">' +
+          '<strong>' + esc(entry.arcade_name) + '</strong>' +
+          '<span>' + esc(entry.queue_label || '全店队列') + ' · ' + esc(queueStateText(entry)) + '</span>' +
+          '<small>点击打开门店排卡</small></button>';
+      }).join('') + '</div>';
+    }).catch(function (err) {
+      if (err && err.status === 404) {
+        el.innerHTML = '<p class="queue-note">未绑定：请先到 <a href="#/b50">B50 页</a>绑定二维码。</p>';
+      } else {
+        el.innerHTML = '<p class="queue-note">我的排队暂不可用。</p>';
+      }
+    });
+  }
+
+  function bindMyQueue() {
+    var el = document.getElementById('arcadeMyQueue');
+    if (!el) return;
+    el.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('[data-queue-open-store]') : null;
+      if (!btn) return;
+      openDetail(btn.getAttribute('data-queue-open-store'), { queue: true });
+    });
+  }
+
   function closeDetail() {
+    if (state.queueTimer) { clearInterval(state.queueTimer); state.queueTimer = null; }
     if (state.detailEl && state.detailEl.parentNode) state.detailEl.parentNode.removeChild(state.detailEl);
     state.detailEl = null;
     document.body.classList.remove('arcade-detail-open');
@@ -407,7 +690,8 @@
     }
   }
 
-  function openDetail(id) {
+  function openDetail(id, options) {
+    options = options || {};
     closeDetail();
     var overlay = document.createElement('div');
     overlay.className = 'arcade-detail-overlay';
@@ -443,6 +727,12 @@
           '<p>' + (store.transport ? esc(store.transport) : '交通未收录') + '</p></div>' +
         '<div class="arcade-detail-actions">' + coordLink +
           '<span class="mini-tag">' + esc(store.coord_label || store.coord_system || '无坐标') + '</span></div>' +
+        '<section class="arcade-queue-panel" id="arcadeQueuePanel">' +
+          '<div class="arcade-queue-head"><div><p class="eyebrow">QUEUE</p><h3>排卡</h3></div>' +
+            '<button type="button" class="ghost-btn compact" data-queue-action="refresh">刷新</button></div>' +
+          '<p class="queue-note">数据为玩家自助排队，不代表机厅官方；到店请以现场为准。</p>' +
+          '<div id="arcadeQueueBody"><div class="loading-inline"><span class="spinner"></span>正在读取排队…</div></div>' +
+        '</section>' +
         (store.map_eligible ? '' : '<p class="arcade-map-note">该门店坐标不是 GCJ-02，未叠加到高德地图；列表和详情仍可查看。</p>') +
         '<div class="arcade-detail-grid">' +
           '<section><h3>营业时间</h3>' + hoursHtml(store) + '</section>' +
@@ -456,6 +746,7 @@
           ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.manifest) || '/api/arcades/manifest') + '" target="_blank" rel="noopener">数据 manifest</a>' +
           ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.license_file) || '/api/arcades/license') + '" target="_blank" rel="noopener">MPL-2.0</a></p>';
       overlay.querySelector('[data-arcade-detail-close]').addEventListener('click', closeDetail);
+      setupQueuePanel(store, !!options.queue);
       if (store.map_eligible && state.storeMarkers[String(store.id)]) {
         state.map.panTo([Number(store.latitude), Number(store.longitude)], { animate: true, duration: 0.25 });
       }
@@ -629,12 +920,26 @@
     });
     var list = document.getElementById('arcadeList');
     if (list) list.addEventListener('click', function (event) {
+      var queueBtn = event.target.closest ? event.target.closest('[data-arcade-queue]') : null;
+      if (queueBtn) {
+        event.stopPropagation();
+        openDetail(queueBtn.getAttribute('data-arcade-queue'), { queue: true });
+        return;
+      }
       var row = event.target.closest ? event.target.closest('[data-arcade-id]') : null;
       if (!row) return;
       var id = row.getAttribute('data-arcade-id');
-      openDetail(id);
+      openDetail(id, {});
       var marker = state.storeMarkers[String(id)];
       if (marker && state.map) state.map.panTo(marker.getLatLng(), { animate: true, duration: 0.25 });
+    });
+    if (list) list.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (!event.target || event.target.getAttribute('role') !== 'button') return;
+      if (event.target.closest && event.target.closest('[data-arcade-queue]')) return;
+      event.preventDefault();
+      var id = event.target.getAttribute('data-arcade-id');
+      if (id) openDetail(id, {});
     });
     var refresh = document.getElementById('arcadeStatusRefresh');
     if (refresh) refresh.addEventListener('click', loadStatus);
@@ -655,6 +960,8 @@
     initMap();
     bindFilters();
     initTools();
+    bindMyQueue();
+    loadMyQueue();
     loadStatus();
     api('/api/arcades/meta').then(function (meta) {
       if (!document.body.contains(container)) return;

@@ -73,7 +73,14 @@ data.example/             # 提交到仓库的 schema 与合成示例（不含�
 - 图片卡由本地 Chromium headless + `web/qqcards.css` 生成（普通卡 1080 宽）；B50/能力默认同一张 `b50poster.js` renderFull 1200×3458 完整玩家能力画像，数据来自当前玩家 raw/解析，不写死旧海报名字/旧值；不再发单独紧凑 B50/能力卡。HTML 只含当前玩家显示数据，不含 openid/UID/内部路径。图片写到 `~/.dsh-qqbot/workspace/qq-outbox/`（白名单目录）；缓存按玩家+数据 mtime+模板（画像 `portrait-v1`，其他 `qqcards-v4`），文件名 HMAC，不含 UID/openid；旧图 7 天清理。
 - “最近游玩”接口最多 15 条；117/106 过滤非游玩并按时间/曲目/难度去重后均为 9 条，卡片注明不是逐局历史。缺 features 的 12025 在查成绩中显示定数未知/不参与 Rating，不伪造数值。
 - 内部 HTTP 桥只在主服务进程内的 `127.0.0.1:8766`，要求 `X-QQ-Bridge-Token`（token 文件 600），提供 `/api/qq/command` 等。公网网站 8765 没有 `/api/qq/bind`、`/api/qq/command` 路由；公网 8766 不可达。桥接请求日志只记方法与路径，不记 query/body；网站 API 日志也不记 query。
-- 绑定关系数据库、secret、token 都不进 Git；`data/` 已被 `.gitignore` 忽略。`pipeline/qq_group.json` 测试群标识保持本地 600，未写入仓库/报告。
+- 绑定关系数据库、secret、token 都不进 Git；`data/` 已被 `.gitignore` 忽略。`pipeline/qq_group.json` 测试群标识保持本地 600，未写入仓库/报告。排卡默认店由本地 `queue-admin --group-file` 一次性读取该文件，只把群标识 HMAC 存入 `data/queue/`，不输出、不改文件。
+
+## 排卡数据
+
+- 站内/QQ 共用的自助排卡在 `data/queue/queue.sqlite`（600，目录 700）；只存队列条目、通知 outbox、群默认店（群标识 HMAC）、限流事件；不写成绩/凭据。
+- 通知表为了美咕噜能实际发送，包含目标 `openid` / `group_openid` 原文；CLI `notifications --list` 只显示内部 id、脱敏目标和文本，完整映射只允许通过 `--export-targets PATH` 写入本地 600 文件；公开 API、报告、日志不输出这些值。`data/queue/secret` 600，用于目标脱敏。
+- 当前测试群默认店由本地配置写入为 `猫窝（大石店）`（10014418，广州，5 台舞萌）；当前数据快照没有“广州 AKIBAGO 6 台”，AKIBAGO 上海为 7 台。默认店允许已绑定群成员修改，未加管理员白名单（测试群边界）。
+- 队列状态：waiting 6h、called 15m 自动过期；完成/取消/过期推进下一位；服务重启从未过期 SQLite 行恢复；后台 30 秒 sweeper。页面不伪造队列数据。
 
 ## 机厅地图数据
 

@@ -5792,6 +5792,252 @@ body.access-gated .topnav a:not(.nav-aux) {
   color: var(--blue);
   text-decoration: underline;
 }
+
+.arcade-row-queue {
+  min-height: 30px;
+  padding: 0 9px;
+  margin-top: 4px;
+  font-size: 10px;
+}
+.arcade-queue-card .queue-note {
+  margin: 5px 0;
+}
+.arcade-my-queue {
+  margin-top: 8px;
+}
+.queue-my-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.queue-my-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.48);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.queue-my-row:hover {
+  background: rgba(255, 255, 255, 0.74);
+}
+.queue-my-row strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.queue-my-row span,
+.queue-my-row small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.queue-my-row small {
+  color: var(--faint);
+}
+.arcade-queue-panel {
+  margin: 12px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.48);
+}
+.arcade-queue-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.arcade-queue-head h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.arcade-queue-panel .queue-note,
+.queue-foot-note {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.queue-bind-prompt {
+  padding: 10px 12px;
+  border: 1px dashed rgba(225, 58, 120, 0.3);
+  border-radius: 12px;
+  background: rgba(225, 58, 120, 0.045);
+}
+.queue-bind-prompt strong {
+  display: block;
+  font-size: 13px;
+}
+.queue-bind-prompt p {
+  margin: 3px 0 7px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.queue-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.queue-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.queue-join-btn {
+  min-height: 42px;
+  padding: 0 16px;
+}
+.queue-my-card {
+  padding: 10px 12px;
+  border: 1px solid rgba(34, 146, 105, 0.22);
+  border-radius: 12px;
+  background: rgba(34, 146, 105, 0.05);
+}
+.queue-my-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.queue-my-card p {
+  margin: 3px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.queue-badge {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(34, 146, 105, 0.12);
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+}
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.queue-primary {
+  border-color: rgba(225, 58, 120, 0.34);
+  color: var(--pink);
+}
+.queue-overview {
+  margin-top: 12px;
+}
+.queue-overview-head,
+.queue-block-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.queue-overview-head {
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+.queue-overview-head span,
+.queue-block-head span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.queue-block {
+  padding: 9px 10px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.36);
+}
+.queue-block-head strong {
+  font-size: 12px;
+}
+.queue-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+}
+.queue-line:first-of-type {
+  border-top: 0;
+}
+.queue-member {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.queue-member b {
+  font-size: 11px;
+}
+.queue-member small {
+  color: var(--faint);
+  font-size: 9px;
+}
+.queue-state {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.queue-tag {
+  display: inline-flex;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(73, 60, 108, 0.07);
+  color: var(--muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.queue-tag.called {
+  background: rgba(225, 58, 120, 0.11);
+  color: var(--pink);
+}
+.queue-machine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 5px;
+}
+.queue-machine-card {
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.38);
+}
+.queue-machine-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.queue-machine-head span {
+  color: var(--muted);
+  font-size: 9px;
+}
+.queue-message {
+  min-height: 0;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.queue-message.is-error {
+  color: var(--pink);
+}
 body.arcade-detail-open {
   overflow: hidden;
 }
@@ -6068,6 +6314,12 @@ body.access-gated .topnav {
   }
   .arcade-detail-grid,
   .arcade-machines {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .queue-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .queue-machine-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .arcade-detail-overlay {
