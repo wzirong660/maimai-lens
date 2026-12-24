@@ -266,6 +266,10 @@ class QQCommandsTest(unittest.TestCase):
             code = bridge.generate_code("11753521")["code"]
             bound = qq_commands.dispatch(bridge, openid, "绑定 " + code, nickname="命令绑定")
             self.assertIn("绑定成功", bound["reply"])
+            # QQ 群里用户可能不打空格；绑定码前空格可选
+            code2 = bridge.generate_code("10667199")["code"]
+            bound2 = qq_commands.dispatch(bridge, "fake-nospace-openid", "绑定" + code2, nickname="无空格绑定")
+            self.assertIn("绑定成功", bound2["reply"])
             mine = qq_commands.dispatch(bridge, openid, "我的绑定")
             self.assertIn("我的绑定：命令绑定", mine["reply"])
             self.assertIn("命令绑定", mine["reply"])

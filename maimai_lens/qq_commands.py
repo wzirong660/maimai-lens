@@ -1069,7 +1069,7 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
         match = re.fullmatch(r"机厅(?:\s+(.*))?", raw, re.S)
         if match:
             return _cmd_arcade(match.group(1) or "")
-        match = re.fullmatch(r"绑定(?:\s+(.*))?", raw, re.S)
+        match = re.fullmatch(r"绑定\s*(.*)", raw, re.S)
         if match:
             code = (match.group(1) or "").strip()
             return _cmd_bind(bridge, openid, code, nickname, group_openid)
