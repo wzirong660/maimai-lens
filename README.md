@@ -203,10 +203,12 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - **当前账号**：顶部显示当前账号的玩家名和「当前账号」标识；未绑定/无数据时给空态，读取不到名字时显示“玩家名未读取”。
 - **统计范围分开**：明确显示“全成绩 2058 条”（分析可用、已匹配特征；115 原始 2081 条中 23 条缺特征不参与）与“定数 ≥14.0 292 条（用于四象限）”；四象限合计 292。117 为 1593/250，106 为 2250/271。标签范围默认与四象限一致，也可切到全成绩；切到全成绩时四象限仍只算定数 ≥14.0，页面会同时标明两个范围。
-- **弱项/强项与能力页同口径**：使用相对全服同谱面平均的差值（与能力页同高低口径），不再把原始平均最低/最高叫弱项/强项；默认只统计定数 ≥下限的谱面，可切全成绩。每行同时显示相对值、加权平均达成率、权重、样本数；标签少于 5 首样本不参与硬排，不足时显示样本不足。默认 Top 8，其余可展开。
+- **弱项/强项与能力页同口径**：使用相对全服同谱面平均的差值（与能力页同高低口径），不再把原始平均最低/最高叫弱项/强项；默认只统计定数 ≥下限的谱面，可切全成绩。每行同时显示相对值、加权平均达成率、权重、样本数；标签少于 5 首样本不参与硬排，不足时显示样本不足。默认不再铺完整表，完整弱项/强项表折叠到「查看全部标签」。
 - **四象限**：真卡点/没练/强项/已掌握按现有的达成率×PC 参考公式分桶，算法未改；每项和整体都可点 `?` 看玩家向解释。说明统一放到帮助弹层/术语列表，不占首屏，不出现残差/KNN/NPS/Δ/rel_ach 等内部分析词。
-- **接口**：`GET /api/analysis?level_min=14&tag_scope=filtered|all`（`tag_scope` 默认 `filtered`）；保留 `count`/`weak`/`strong`/`quadrants`/`stuck`/`level_min`，新增 `user`、`count_total`、`count_filtered`、`quadrants_total`、`tag_scope`、`tag_scope_count`、`tag_eligible`、`tag_low_sample`、`tag_min_samples`、`weak_total`、`strong_total`；标签行带 `tag/res/avg/weight/count`。只改分析页展示/口径说明，不改四象限算法、评分或旧 B 数据。
-- **验收**：`tests/test_analysis.py` 覆盖 115/117/106 的 2058/292、1593/250、2250/271 与四象限合计、范围切换、13991443 空范围样本不足、未绑定/缺玩家；CDP 1280/390 实际验证 9 个 `?`、总入口、hover/点击/Enter/Esc/空白关闭、14 张术语卡、Top 8 展开、无横向溢出/JS 错误。截图 `分析口径_*`；报告 `分析页口径修正_20261224.md`。
+- **接口**：`GET /api/analysis?level_min=14&tag_scope=filtered|all`（`tag_scope` 默认 `filtered`）；保留 `count`/`weak`/`strong`/`quadrants`/`stuck`/`level_min`，新增 `user`、`count_total`、`count_filtered`、`quadrants_total`、`tag_scope`、`tag_scope_count`、`tag_eligible`、`tag_low_sample`、`tag_min_samples`、`weak_total`、`strong_total`、`no_practice`、`weak_configs`；标签行带 `tag/res/avg/weight/count`。只改分析页展示/口径说明，不改四象限算法、评分或旧 B 数据。
+- **真卡点 / 没练 → 下位练习**：四象限下方新增两个可跳转的练习区，默认各显示 5 首目标谱；每首目标按现有 `chain_v2.build_single_v2` 的能力带与候选池选出 2–3 首更低的 CN 同配置谱，标出目标主要配置、同配置标签和定数差。最多 25 首/区，其余用「查看全部」展开；目标不在 CN 或池不足时显示中文说明；不推 100.5%+，不写 B50，不承诺分数。API 新增 `stuck`/`no_practice` 的 `practice`、`practice_note`、`top_tags` 字段。
+- **弱项标签 → 弱项配置**：默认不再铺 16 行 avg/weight；按当前标签范围的最负相对标签归并成最多 3 个配置（保留同组标签、当前相对值和说明），每个配置给 2–3 首匹配该配置的 CN 练习谱（来自同一 chain-V2 下位池，优先不重复）。完整弱项/强项表折叠到「查看全部标签」，保留原始平均/权重/样本。115 因全部标签高于全服平均没有弱项配置（空态）；117 需切全成绩才出现 变速/纵连/长滑；106 默认出现 折返楼梯/Swing/跳跃。
+- **验收**：`tests/test_analysis.py` 覆盖 115/117/106 的 2058/292、1593/250、2250/271 与四象限合计、范围切换、2–3 首下位练习、CN/低于目标/非 100.5+/共享配置、弱项配置归并与空态、13991443 空范围、未绑定/缺玩家；CDP 1280/390 验证问号/术语卡、5 首默认+查看全部、下位帮助、弱项空态、全标签折叠、目标/练习链接、跳转、无横向溢出/JS 错误。测试 **236 个 Python 测试**；截图 `分析练习指南_*`；报告 `分析页练习指南_20261224.md`。
 
 ### 链条页（#/path）：默认 10 首 + 高级分析
 
@@ -251,7 +253,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 默认（未填起点 / `min_level=0`）：有会话玩家仍用 B50 最低定数作能力带下沿（当前 117 13.2、106 13.1），默认不会从 9.1 起；不再把它解释成所有人的统一门槛。`probe` 预览能力带/建议回退结果；`min_level > 目标` 仍返回中文错误。
   - 返回新增 `ability_band`、`min_level_mode`（ability/suggested/locked）、`min_level_suggestion`、`suggestion_fallback`、`suggestion_honored`、`floor_used`、`comfort_count`、`challenge_count`、`lock_min_level` 等；锁定/建议/能力的语义在 API、UI、报告里一致。
   - 旧模型 `model=legacy` 仍是旧硬起点 5×10 链，保留作对比；旧简单分享图、技术树图、B50/能力/回顾/全成绩不回归。
-  - 全量 **232 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
+  - 全量 **236 个 Python 测试** 与 `node web/test_path.js` 通过；含 4 目标（8/11/13/14.9）×4 能力（7/9/12/14）×3 模式（默认/建议/锁定）×3 体力（轻/标准/重）共 144 例矩阵；`region=cn`、自动更新 A、旧 B50/能力/自动更新 A 回归通过。
 - 高级结果保留：多条原始难点段、逐首表（顺序、难度/定数、比上一首难多少、离目标差多少、匹配程度、练的是哪一段）、折叠的「高级数据」（NPS/2 秒峰值/目标段）、可复制的文本、`.md` 导出和「下载原始数据」JSON。技术树按实际难点段数量生成（raputa 5 分支，Re:MASTER 6 分支）。
 - 曲绘：目标头部在练法页为 128px（桌面）/ 96px（手机），目标详情页为 180px；默认步骤卡覆盖为 88px/72px；高级多链表、回退整谱表和焦点表为 44px。链条交互页的封面全部只读本地 `web/covers/`，本地缺失时直接显示首字渐变占位，不再为封面发外链请求。简单分享图与技术树图的每个节点都使用本地封面/首字占位；图片加载有 4 秒超时。默认 10 首的简单分享图按内容动态变高（raputa 1200×2642）。
 - 数据结果：默认 `/api/chains` 走 V2，`model=legacy` 保留旧模型；`test_chain_v2.py` 覆盖体力代价、画像、命中门槛、缩短低命中路线、拆课、手动体力、probe、窄高段和整谱回退；`test_chain_relax.py` 保留旧模型的保底/放宽回归。
@@ -274,7 +276,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
   - 文字/卡片摘要都不返回 UID、完整 openid、其他玩家数据；B50/最近/查成绩等图片内容也不显示这些值。
 - 内部 HTTP：主服务启动时另起 `127.0.0.1:8766`，只接受 `X-QQ-Bridge-Token`（token 在 `data/qq_bridge/token`，600）；提供 `POST /api/qq/bind`、`GET /api/qq/b50`、`GET /api/qq/status-by-openid`、`POST /api/qq/unbind-by-openid`、`POST /api/qq/command`（图片优先结构化）与 `/api/qq/health`。公网 8765 的 `/api/qq/bind`、`/api/qq/command` 为 404，公网 8766 不可达。请求日志只记方法/路径，不记 query/body。
 - 存储：`data/qq_bridge/` 700；SQLite/secret/token 600。码用 `HMAC-SHA256(secret, "code:"+code)`，openid 用 HMAC("openid:", ...)，不存明文；昵称可选显示。测试群 `pipeline/qq_group.json` 保持本地 600；QQ 绑定代码不读取它，排卡默认店由本地 `queue-admin --group-file` 显式读取后只把群标识 HMAC 存入 `data/queue/`，不输出、不改文件。
-- 测试：`tests/test_qq_bridge.py`（生命周期/过期/一次性/限流/冲突/隐私/B50 摘要）、`tests/test_qq_bridge_api.py`（站内会话隔离/公网无内部路由/内部 token/回环/command 图片）、`tests/test_qq_bridge_cli.py`（文本兼容/结构化 JSON/无 openid/UID/token 泄露）、`tests/test_qq_commands.py`（全功能路由/个人与公开分流/游戏/解绑确认）、`tests/test_qq_images.py`（B50/能力同图完整画像、117/106 当前数据、最近/查成绩、缓存与失败回退）；排卡另见 `tests/test_arcade_queue.py`、`tests/test_queue_api.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；共 232 个 Python 测试。真实 QQ 群发图由美咕噜用测试群验证；排卡真实群 4–6 人和“轮到你”实际发送仍待美咕噜验收（本地已做 5 个真实玩家账号 + 模拟 openid 流程）。
+- 测试：`tests/test_qq_bridge.py`（生命周期/过期/一次性/限流/冲突/隐私/B50 摘要）、`tests/test_qq_bridge_api.py`（站内会话隔离/公网无内部路由/内部 token/回环/command 图片）、`tests/test_qq_bridge_cli.py`（文本兼容/结构化 JSON/无 openid/UID/token 泄露）、`tests/test_qq_commands.py`（全功能路由/个人与公开分流/游戏/解绑确认）、`tests/test_qq_images.py`（B50/能力同图完整画像、117/106 当前数据、最近/查成绩、缓存与失败回退）；排卡另见 `tests/test_arcade_queue.py`、`tests/test_queue_api.py`、`tests/test_qq_queue_commands.py`、`tests/test_queue_cli.py`；共 236 个 Python 测试。真实 QQ 群发图由美咕噜用测试群验证；排卡真实群 4–6 人和“轮到你”实际发送仍待美咕噜验收（本地已做 5 个真实玩家账号 + 模拟 openid 流程）。
 
 ### 机厅 / 工具与娱乐入口（2026-12-24）
 
@@ -297,7 +299,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 通知：叫号时写本地通知表，group（`@昵称 轮到你排的 …`）与 private 各一条，唯一键防重；`notifications --list` 只返回内部 id/脱敏目标/类型/文本；`--ack` 回执、`--fail` 记失败重试、`--export-targets <600文件>` 给美咕噜本地发送映射。完整 openid/群 openid 只存在 700 目录的 600 SQLite 和 600 导出文件，不打印/不进公开响应/不进报告；群与私聊的实际发送由美咕噜拉取，本轮不冒充已发。
 - 数据：`data/queue/queue.sqlite`（600，目录 700），只存队列/通知/群默认店/限流事件，不写成绩/凭据；群默认店用群标识 HMAC。
 - UI：列表每行「排卡」、详情队列面板（我的排队、队列切换/机台/偏好、当前叫号与等待、机台队列、完成/取消/刷新）、工具栏我的排队；20 秒轮询仅在详情打开时；390/1280 无横向溢出、无 JS 错误（截图见 `舞萌/分析输出/排卡_*.png`）。
-- 测试与验收：`tests/test_arcade_queue.py` 12 项（状态机/重复/跨店/机台/偏好/过期/推进/重启/TTL/通知去重/ex-ack/限流/队列上限/脱敏）、`tests/test_queue_api.py` 5 项（公开读/会话隔离/站内写入/机台校验/内部桥/通知回执）、`tests/test_qq_queue_commands.py` 7 项（默认店/群命令/机台/冲突/错误/通知）、`tests/test_queue_cli.py` 2 项（通知/管理员/默认店 seed）。全量 232 个 Python 测试通过；本地 5 个真实玩家账号 + 模拟 openid 的 4–6 人流程见 `排卡_五人流程_模拟_20261224.txt`；真实测试群 4–6 人与群通知实际发送待美咕噜。
+- 测试与验收：`tests/test_arcade_queue.py` 12 项（状态机/重复/跨店/机台/偏好/过期/推进/重启/TTL/通知去重/ex-ack/限流/队列上限/脱敏）、`tests/test_queue_api.py` 5 项（公开读/会话隔离/站内写入/机台校验/内部桥/通知回执）、`tests/test_qq_queue_commands.py` 7 项（默认店/群命令/机台/冲突/错误/通知）、`tests/test_queue_cli.py` 2 项（通知/管理员/默认店 seed）。全量 236 个 Python 测试通过；本地 5 个真实玩家账号 + 模拟 openid 的 4–6 人流程见 `排卡_五人流程_模拟_20261224.txt`；真实测试群 4–6 人与群通知实际发送待美咕噜。
 - 明确未做：真实机台在线/占用状态、店长/店家后台、强制实名、跨店代排、付费/预留/预约、排卡票据图片卡、群公告自动发布。数据是玩家自助排队，不代表机厅官方；到店以现场为准。
 
 ### 随机推分 V2（全 CN 曲池，2026-12-24）
@@ -314,7 +316,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 排序与随机：合格池先按 0.65×强项分 + 0.35×吃分空间归一化排序；按状态分层 `B50 内 / B50 外已游玩 / 未游玩`（权重 35% / 40% / 25%，无候选的层自动重分配），每层取优先级前 12，再随机抽 1 首；可再抽。分层是为了同时保留 B50 内可推曲、B50 外可进线曲和未游玩预估曲，避免永远同一类/同一首。
 - 回报：QQ 文本与 `random` 图卡（`qqcards-v6`）都显示曲名/难度/定数、B50 内/外/未游玩预估、命中强项、能力组、弱项提示、为什么能吃分（当前/下一档或预估 Rating、对应档末位、增量）和口径；站内弹层显示同一套信息，并提供「查看谱面」/「开始练法」与「再抽一首」。
 - 验收（2026-12-24）：117 候选 133（B50 内 21 / B50 外 108 / 未游玩 4），106 候选 120（9 / 102 / 9）。各抽 20 次：117 为 4/10/6、106 为 9/9/2；两次均 0 条当前 ≥100.5%、0 条预估 ≥100.5%，20/20 条有强项理由；B50 外合计 16/11 条，均有对应档末位与增量依据。构造/裁剪测试（全部 B50 改为 100.5% 且候选池只留 B50 谱）返回空态。样见 `舞萌/分析输出/随机推分_20次样本_20261224.json`。
-- 测试：`tests/test_recommend.py`（5：双玩家 20 次、强项示例、种子复现、全 B50 满 100.5 空态、无 B50 错误）、`tests/test_qq_bridge_api.py`（2：会话门禁 + 20 次 API 样本、106 门槛）、`tests/test_qq_commands.py`（2：20 次 QQ 命令/别名、空态无 card）、`tests/test_qq_images.py`（1：新随机卡）；全量 **232 个 Python 测试**通过。CDP 390/1280 无横向溢出、无 JS 错误；截图 `随机推分_390.png`、`随机推分_1280.png`、`随机推分_390_练法入口.png`、`随机推分_390_未游玩.png`。
+- 测试：`tests/test_recommend.py`（5：双玩家 20 次、强项示例、种子复现、全 B50 满 100.5 空态、无 B50 错误）、`tests/test_qq_bridge_api.py`（2：会话门禁 + 20 次 API 样本、106 门槛）、`tests/test_qq_commands.py`（2：20 次 QQ 命令/别名、空态无 card）、`tests/test_qq_images.py`（1：新随机卡）；全量 **236 个 Python 测试**通过。CDP 390/1280 无横向溢出、无 JS 错误；截图 `随机推分_390.png`、`随机推分_1280.png`、`随机推分_390_练法入口.png`、`随机推分_390_未游玩.png`。
 - 边界：未游玩是统计预估，不是已知成绩；B50 外“预计进 B50”按下一档阈值，实际仍受同分排序/版本变化影响；没有跨玩家数据、没有自动写入 B50/成绩，旧 B 不自动回写；没有改排卡、试听、地图、链条、B50/能力口径。未做多首候选页；QQ/站内每次 1 首 + 再抽。
 
 ### Re:MASTER 目标回归（2026-12-23）
@@ -322,7 +324,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 修复：`chart_id` 目标不再被默认 `Master` 过滤，且 **chart_id 优先于任何显式 difficulty**；`_api_chains` / `_api_breakdown` / `_api_focus` 统一走 `chain.resolve_target`。只有没有 chart_id、按曲名搜索时才应用 difficulty 过滤（未指定时默认 Master）。
 - 验证：`11778-6`（シリウスの輝きのように[DX] / Re:MASTER 14.0）的 chains（10 首）、breakdown（8 段）、focus（默认 3 首）全部 200 可用；`11662-5`（raputa / Master）链内容与 5 条结果不变（响应新增了放宽/实际元数据）；默认查询 raputa 仍取 Master。
 - 错误文案：目标定位失败不再返回 `no matching chart... difficulty='Master'`；改为「这首歌是 Re:MASTER，没有 Master 难度数据；请换一个难度，或先按整首练法。」这类玩家可读中文（breakdown/focus 也不带 `ValueError:` 前缀）。
-- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 232 个通过。
+- 防回归：`tests/test_re_master_targets.py` 覆盖 11778-6 的 chains/breakdown/focus、正常 Master 路径、query=None、错误文案；完整 Python 236 个通过。
 
 ### 全难度目标解析（2026-12-23）
 
@@ -345,7 +347,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 
 - 结论：**没有“只支持 Master”**；`11778-6` 正常返回 6 条链，不是靠降级。`宴` 的 128 张谱因 CN 数据库不能验证国服可用性，默认国服模式一律不出链；JP/全部模式按元数据可用性支持（`100018-7` 为 JP 示例；`100772-7` 是元数据/CN 库都查不到的未知宴谱，只能全部模式）。切换到国服以外区域时，目标页会给出明确提示和按钮。
 - 附加修正：焦点链默认起点原为固定 13.0，Basic/Advanced/低 Expert 目标只能返回目标自己；现在按目标定数自适应（高档仍是 13.0/13.5/12.5，低档自动降到目标附近），因此 Basic/Advanced 的 focus 也能给出多首练习（含目标）。Re:MASTER 14.0 等高档行为不变。
-- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **232 个 Python 测试**通过。
+- 测试：`tests/test_all_difficulties.py` 覆盖 7095 个 chart_id 解析（区域全部模式）、六种难度分布、各难度至少一个目标的 chains/breakdown/focus（宴使用 JP 区域）、chart_id 优先于错误 difficulty、query-only difficulty 过滤；`tests/test_chain_relax.py` 的 16 组参数矩阵与非法参数矩阵验证通用放宽/中文说明。全量 **236 个 Python 测试**通过。
 
 ### 国服白名单与谱面区域（2026-12-23）
 
@@ -355,7 +357,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 服务端入口：`/api/chains`（多链/整谱 fallback）、`/api/breakdown`、`/api/focus`、`/api/ability` 紫谱链与吃分推荐；CLI `chain`/`segment`/`greedy`/`weak_chain` 全部带 `--region`，默认 `cn`。客户端离线的备用链路也使用 `regionFilteredCharts()`，不会绕过。
 - 用户提示：国服模式看到 JP-only 目标时，目标页/练法页显示“这首歌国服没有（日服可用）”并给出切日服/全部按钮，不生成国服链；候选不足时链 feedback 显示“当前仅使用国服谱面...”，并提供切区域/放宽按钮，不静默少歌。
 - 不改范围：B50 / 能力页中**玩家自己的成绩、B50 评价**不按区域过滤；B50 图片保留全部成绩。关联谱面显示区域标签。能力页的吃分推荐与紫谱练习顺序按区域过滤，避免继续推荐国服打不了的歌。
-- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 232 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
+- 验收：`tests/test_regions.py` 覆盖统计/来源、每张谱面区域记录、全部 5645 个 CN chart_id 目标、CN 链节点/20 条抽检/整谱 fallback/焦点链、JP-only/unknown/宴拦截、同歌 CN Master 不生成非 CN Re:MASTER、能力链、B50 自有成绩、区域不足提示；全量 236 个 Python 测试通过。UI 用 Chromium CDP + WKWebView 实测：谱面库默认国服 5653 条、切日服搜索 10560 回レ得到 4 条、全部 7095 条；目标页/练法页警告与切换；链页/树图/简单分享图/焦点表/B50/能力页均有区域标签，390px 无横向溢出。截图见 `舞萌/分析输出/区域过滤验收_20261223*.png`。
 
 ### B50 完整版玩家画像（#/b50）
 

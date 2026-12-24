@@ -2006,7 +2006,7 @@ def _api_review(uid):
 
 
 def _api_analysis(qs, uid=None):
-    from maimai_lens import ability, b50
+    from maimai_lens import ability, b50, chain_v2, practice_guide
     rows = _rows()
     if not uid:
         return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
@@ -2039,8 +2039,36 @@ def _api_analysis(qs, uid=None):
         key = "真卡点" if low and hi else "没练" if low else "已掌握" if hi else "强项"
         buckets[key].append(r)
     buckets["真卡点"].sort(key=lambda r: r["rel_ach"])
+    buckets["没练"].sort(key=lambda r: (r["rel_ach"], -float(r.get("level") or 0.0)))
     quadrants = {k: len(v) for k, v in buckets.items()}
     user_data = ((raw_player.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {}
+
+    by_id = {str(row.get("chart_id")): row for row in rows}
+    cn_rows = [row for row in rows if "cn" in (row.get("regions") or [])]
+    profile = chain_v2.build_player_profile(uid, raw_player, rows, stats)
+    practice_cache = {}
+
+    def target_guide(record, kind):
+        chart = by_id.get(str(record.get("chart_id") or ""))
+        chart_id = str(record.get("chart_id") or "")
+        if chart is None:
+            guide = {"practice": [], "practice_note": "找不到目标谱面"}
+        else:
+            if chart_id not in practice_cache:
+                practice_cache[chart_id] = practice_guide.lower_practice(
+                    chart, profile, cn_rows, by_id, stats, kind=kind
+                )
+            guide = practice_cache[chart_id]
+        row = {
+            "title": record["title"], "difficulty": record["difficulty"], "level": record["level"],
+            "ach": round(record["ach"], 4), "rel_ach": round(record["rel_ach"], 2),
+            "pc": record["pc"], "nbr_pc": round(record["nbr_pc"], 1),
+            "chart_id": record.get("chart_id"), "song_id": record.get("song_id"),
+            "top_tags": list((chart or {}).get("top_fine_tags") or [])[:5],
+            "practice": guide.get("practice") or [],
+            "practice_note": guide.get("practice_note") or "",
+        }
+        return row
 
     def tag_payload(row):
         return {
@@ -2069,11 +2097,11 @@ def _api_analysis(qs, uid=None):
         "strong": [tag_payload(row) for row in strong],
         "weak_total": len(weak),
         "strong_total": len(strong),
-        "stuck": [{"title": r["title"], "difficulty": r["difficulty"], "level": r["level"],
-                   "ach": round(r["ach"], 4), "rel_ach": round(r["rel_ach"], 2),
-                   "pc": r["pc"], "nbr_pc": round(r["nbr_pc"], 1),
-                   "chart_id": r.get("chart_id"), "song_id": r.get("song_id")}
-                  for r in buckets["真卡点"][:25]],
+        "stuck": [target_guide(r, "true") for r in buckets["真卡点"][:25]],
+        "no_practice": [target_guide(r, "no_practice") for r in buckets["没练"][:25]],
+        "weak_configs": practice_guide.build_weak_configs(
+            weak, q, by_id, cn_rows, profile, stats, practice_cache, limit=3
+        ),
         "level_min": level_min,
     }
 

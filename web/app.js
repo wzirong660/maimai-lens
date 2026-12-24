@@ -35,6 +35,7 @@
     { key: 'quadrant_nopractice', label: '没练', desc: '达成率低于同谱面参考，PC（游玩次数）也低于参考：还没投入或还不熟。' },
     { key: 'quadrant_strong', label: '强项（四象限）', desc: '达成率高于同谱面参考，PC（游玩次数）低于参考：少练就高。' },
     { key: 'quadrant_mastered', label: '已掌握', desc: '达成率高于同谱面参考，PC（游玩次数）也高于参考：已经练到位。' },
+    { key: 'lower_practice', label: '下位练习', desc: '比目标低约 0.5–1.5 定数的同配置 CN 可玩谱面；由现有练法 V2 的能力范围与同配置优先级选出，不保证分数。', note: '只推荐 CN 谱面；不把 100.5% 以上的成绩当练习，不写入 B50。' },
     { key: 'weak', label: '弱项标签', desc: '相对全服同谱面平均偏低的标签；与能力页同一高低口径。默认只统计定数达到下限的谱面，能力页用的是全成绩。' },
     { key: 'strong', label: '强项标签', desc: '相对全服同谱面平均偏高的标签；与能力页同一高低口径。' },
     { key: 'tag_table', label: '弱项/强项、平均和权重', desc: '弱项/强项看的是相对全服同谱面平均的差值，负值偏低、正值偏高，不是原始平均最低/最高。平均是当前范围里按标签强度加权的平均达成率；权重是标签强度×样本权重，不是游玩次数；样本是参与统计的谱面首数，少于 5 首不参与排序。', note: '当前范围的标签列表和四象限可以切换；能力页用全成绩，这里默认与四象限同范围，切到全成绩即可对照。高低口径与能力页一致。' },
@@ -3681,6 +3682,201 @@
     '</button>';
   }
 
+  function analysisPracticeLinksHtml(chart) {
+    if (!chart) return '';
+    return '<a class="practice-link" href="' + chartLink(chart.index) + '">曲库</a>' +
+      '<a class="practice-link" href="#/path/' + chart.index + '">练法</a>';
+  }
+
+  function analysisPracticeChartHtml(item, mode) {
+    var chart = chartFromApiRef({
+      chart_id: item.chart_id,
+      song_id: item.song_id,
+      difficulty_name: item.difficulty_name,
+      difficulty: item.difficulty
+    });
+    var title = chart
+      ? '<a href="' + chartLink(chart.index) + '">' + esc(item.title) + '</a>'
+      : esc(item.title);
+    var shared = Array.isArray(item.shared_tags) ? item.shared_tags : [];
+    var sharedText = shared.length ? shared.slice(0, 3).join(' / ') : '相近配置';
+    var reason = (mode === 'config' ? '匹配配置：' : '同配置：') + sharedText;
+    if (mode !== 'config' && item.level_gap !== undefined && item.level_gap !== null) {
+      reason += '；低 ' + fmtFixed(item.level_gap, 1) + ' 定数';
+    }
+    var links = analysisPracticeLinksHtml(chart);
+    return '<div class="practice-chart-row">' +
+      '<div class="practice-chart-main">' +
+        '<div class="practice-chart-title">' + title + '</div>' +
+        '<div class="practice-chart-meta">' +
+          difficultyBadgeHtml(item.difficulty_name || item.difficulty) +
+          '<span class="stuck-level">' + fmtFixed(item.level_num !== undefined ? item.level_num : item.level, 1) + '</span>' +
+          '<span class="practice-why">' + esc(reason) + '</span>' +
+        '</div>' +
+      '</div>' +
+      (links ? '<div class="practice-chart-links">' + links + '</div>' : '') +
+    '</div>';
+  }
+
+  function analysisTargetGuideCardHtml(row) {
+    var chart = chartFromApiRef({
+      chart_id: row.chart_id,
+      song_id: row.song_id,
+      difficulty: row.difficulty
+    });
+    var title = chart
+      ? '<a href="' + chartLink(chart.index) + '">' + esc(row.title) + '</a>'
+      : esc(row.title);
+    var topTags = Array.isArray(row.top_tags) ? row.top_tags.slice(0, 5) : [];
+    var practice = Array.isArray(row.practice) ? row.practice : [];
+    var practiceHtml = practice.map(function (item) {
+      return analysisPracticeChartHtml(item, 'target');
+    }).join('');
+    var note = row.practice_note || (practice.length ? '' : '暂无合适下位');
+    var achText = row.ach === null || row.ach === undefined ? '—' : fmtFixed(row.ach, 2) + '%';
+    var relText = row.rel_ach === null || row.rel_ach === undefined ? '—' : signedFixed(row.rel_ach, 2);
+    return '<article class="practice-target-card">' +
+      '<div class="practice-target-head">' +
+        '<div class="practice-target-title-wrap">' +
+          '<strong class="practice-target-title">' + title + '</strong>' +
+          '<div class="practice-target-meta">' +
+            difficultyBadgeHtml(row.difficulty) +
+            '<span class="stuck-level">' + fmtFixed(row.level, 1) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="practice-target-metrics">达成 ' + esc(achText) +
+          ' · 相对参考 ' + esc(relText) + ' · PC ' + esc(dashValue(row.pc)) + '</div>' +
+      '</div>' +
+      (topTags.length
+        ? '<div class="practice-target-config"><span>目标主要配置</span>' +
+            topTags.map(function (tag) { return '<em>' + esc(tag) + '</em>'; }).join('') +
+          '</div>'
+        : '') +
+      (practiceHtml ? '<div class="practice-target-list">' + practiceHtml + '</div>' : '') +
+      (note ? '<p class="practice-note">' + esc(note) + '</p>' : '') +
+    '</article>';
+  }
+
+  function analysisPracticeSectionHtml(kind, rows, totalCount) {
+    var list = Array.isArray(rows) ? rows : [];
+    var top = list.slice(0, 5);
+    var rest = list.slice(5);
+    var total = Number(totalCount) || 0;
+    var title = kind === 'true' ? '真卡点 · 下位练习' : '没练 · 下位练习';
+    var anchor = kind === 'true' ? 'analysisGuideTrue' : 'analysisGuideNoPractice';
+    var subtitle = kind === 'true'
+      ? '达成低于同谱面参考、PC 高于参考。先补目标主要配置的下位 CN 谱面；由现有练法 V2 选出，不承诺分数。'
+      : '达成和 PC 都低于同谱面参考。先用同配置、低一档的 CN 谱面建立手感；由现有练法 V2 选出，不承诺分数。';
+    var countText = '共 ' + fmtInt(total) + ' 首';
+    if (list.length > 5) countText += ' · 先看 5 首';
+    if (total > list.length) countText += ' · 当前展示前 ' + fmtInt(list.length) + ' 首';
+    var cards = top.map(analysisTargetGuideCardHtml).join('');
+    var restCards = rest.map(analysisTargetGuideCardHtml).join('');
+    var details = '';
+    if (rest.length) {
+      var summary = list.length < total
+        ? '展开其余 ' + fmtInt(rest.length) + ' 首（共 ' + fmtInt(total) + ' 首，取前 ' + fmtInt(list.length) + ' 首）'
+        : '查看全部 ' + fmtInt(list.length) + ' 首';
+      details = '<details class="analysis-guide-more"><summary>' + esc(summary) + '</summary>' +
+        '<div class="analysis-guide-grid">' + restCards + '</div></details>';
+    }
+    return '<section class="panel analysis-panel analysis-guide-section" id="' + anchor + '">' +
+      '<div class="analysis-section-head analysis-guide-head">' +
+        '<div class="analysis-panel-title">' +
+          '<h2 class="section-title">' + title + '</h2>' +
+          '<button type="button" class="analysis-term-help" data-analysis-term="lower_practice" ' +
+            'aria-label="解释：下位练习" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+        '</div>' +
+        '<span class="analysis-count">' + esc(countText) + '</span>' +
+      '</div>' +
+      '<p class="analysis-panel-sub">' + esc(subtitle) + '</p>' +
+      (cards ? '<div class="analysis-guide-grid">' + cards + '</div>' : '<p class="muted analysis-empty">当前没有' +
+        (kind === 'true' ? '真卡点' : '没练') + '谱面。</p>') +
+      details +
+    '</section>';
+  }
+
+  function analysisWeakConfigCardHtml(config) {
+    var practice = Array.isArray(config.practice) ? config.practice : [];
+    var tags = Array.isArray(config.tags) ? config.tags.slice(0, 4) : [];
+    var practiceHtml = practice.map(function (item) {
+      return analysisPracticeChartHtml(item, 'config');
+    }).join('');
+    return '<article class="weak-config-card">' +
+      '<div class="weak-config-head">' +
+        '<div class="weak-config-title">' +
+          '<span class="weak-config-label">' + esc(config.label) + '</span>' +
+          '<span class="weak-config-group">' + esc(config.group) + '</span>' +
+        '</div>' +
+        '<span class="weak-config-res">相对 ' + signedFixed(config.res, 2) + '</span>' +
+      '</div>' +
+      '<p class="weak-config-summary">' + esc(config.summary || '') + '</p>' +
+      (tags.length
+        ? '<div class="weak-config-tags">' + tags.map(function (item) {
+            return '<span>' + esc(item.tag) + ' <b>' + signedFixed(item.res, 2) + '</b></span>';
+          }).join('') + '</div>'
+        : '') +
+      '<div class="weak-config-practice-title">对应练习</div>' +
+      (practiceHtml || '<p class="practice-empty">' + esc(config.practice_note || '暂无合适练习谱面') + '</p>') +
+      (practiceHtml && config.practice_note
+        ? '<p class="practice-note">' + esc(config.practice_note) + '</p>' : '') +
+    '</article>';
+  }
+
+  function analysisWeakConfigsHtml(data) {
+    var configs = Array.isArray(data.weak_configs) ? data.weak_configs : [];
+    var scopeLabel = analysisScopeLabel(data);
+    var tagCount = Number(data.tag_scope_count) || 0;
+    var body = '';
+    if (configs.length) {
+      body = '<div class="analysis-weak-grid">' + configs.map(analysisWeakConfigCardHtml).join('') + '</div>';
+    } else {
+      var empty = analysisTagEmptyText(data, 'weak');
+      if (empty.indexOf('没有相对偏低') >= 0) {
+        empty = '当前范围没有相对偏低的配置；可切到全成绩对照，或先看上面的真卡点/没练下位练习。';
+      }
+      body = '<p class="muted analysis-empty">' + esc(empty) + '</p>';
+    }
+    return '<section class="panel analysis-panel analysis-weak-panel">' +
+      '<div class="analysis-section-head">' +
+        '<div class="analysis-panel-title">' +
+          '<h2 class="section-title">弱项配置</h2>' +
+          '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
+            'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+        '</div>' +
+        '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
+      '</div>' +
+      '<p class="analysis-panel-sub">按相对全服同谱面平均的差值归并；最多 3 个配置</p>' +
+      body +
+    '</section>';
+  }
+
+  function analysisTagFullListHtml(list, emptyText) {
+    if (!list || !list.length) return '<p class="muted analysis-empty">' + esc(emptyText) + '</p>';
+    return '<div class="tag-stat-list">' + list.map(analysisTagRowHtml).join('') + '</div>';
+  }
+
+  function analysisAllTagsHtml(data) {
+    var weak = Array.isArray(data.weak) ? data.weak : [];
+    var strong = Array.isArray(data.strong) ? data.strong : [];
+    var emptyWeak = analysisTagEmptyText(data, 'weak');
+    var emptyStrong = analysisTagEmptyText(data, 'strong');
+    return '<section class="panel analysis-panel analysis-all-tags-panel">' +
+      '<details class="analysis-all-tags">' +
+        '<summary><span>查看全部标签</span><span class="analysis-count">弱项 ' +
+          fmtInt(weak.length) + ' / 强项 ' + fmtInt(strong.length) + '</span></summary>' +
+        '<div class="analysis-columns">' +
+          '<section class="analysis-tag-detail">' +
+            '<h3>弱项标签</h3>' + analysisTagFullListHtml(weak, emptyWeak) +
+          '</section>' +
+          '<section class="analysis-tag-detail">' +
+            '<h3>强项标签</h3>' + analysisTagFullListHtml(strong, emptyStrong) +
+          '</section>' +
+        '</div>' +
+      '</details>' +
+    '</section>';
+  }
+
   function analysisHtml(data) {
     if (!Number(data.count_total) && !Number(data.count)) {
       return analysisAccountHtml(data) + analysisScopeHtml(data) +
@@ -3697,6 +3893,12 @@
       ? data.quadrants_total
       : quadrantDefs.reduce(function (sum, def) { return sum + (Number(quadrants[def[0]]) || 0); }, 0);
     var quadrantHtml = quadrantDefs.map(function (def) {
+      var count = Number(quadrants[def[0]]) || 0;
+      var guide = '';
+      if ((def[0] === '真卡点' || def[0] === '没练') && count > 0) {
+        guide = '<button type="button" class="quadrant-guide-link" data-guide-jump="' +
+          (def[0] === '真卡点' ? 'true' : 'no_practice') + '">看下位练习 ↓</button>';
+      }
       return '<div class="quadrant-card ' + def[1] + '">' +
         '<div class="quadrant-head">' +
           '<span class="quadrant-label">' + def[0] + '</span>' +
@@ -3705,28 +3907,9 @@
         '</div>' +
         '<b class="quadrant-value">' + esc(dashValue(quadrants[def[0]])) + '</b>' +
         '<span class="quadrant-sub">' + def[2] + '</span>' +
+        guide +
       '</div>';
     }).join('');
-    var weak = Array.isArray(data.weak) ? data.weak : [];
-    var strong = Array.isArray(data.strong) ? data.strong : [];
-    var emptyWeak = analysisTagEmptyText(data, 'weak');
-    var emptyStrong = analysisTagEmptyText(data, 'strong');
-    var scopeLabel = analysisScopeLabel(data);
-    var tagCount = Number(data.tag_scope_count) || 0;
-    var stuck = Array.isArray(data.stuck) ? data.stuck.slice(0, 20) : [];
-    var stuckHtml = stuck.length
-      ? stuck.map(analysisStuckRowHtml).join('')
-      : '<p class="muted">当前没有真卡点。</p>';
-    var tagHeadWeak = '<div class="analysis-panel-title">' +
-        '<h2 class="section-title">弱项标签</h2>' +
-        '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
-          'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
-      '</div>';
-    var tagHeadStrong = '<div class="analysis-panel-title">' +
-        '<h2 class="section-title">强项标签</h2>' +
-        '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
-          'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
-      '</div>';
     return analysisAccountHtml(data) +
       analysisScopeHtml(data) +
       '<div class="analysis-section-head analysis-quadrant-head">' +
@@ -3739,34 +3922,10 @@
           ' · 合计 ' + fmtInt(quadrantTotal) + ' 首</span>' +
       '</div>' +
       '<div class="quadrant-grid">' + quadrantHtml + '</div>' +
-      '<div class="analysis-columns">' +
-        '<section class="panel analysis-panel">' +
-          '<div class="analysis-section-head">' +
-            tagHeadWeak +
-            '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
-          '</div>' +
-          '<p class="analysis-panel-sub">相对全服同谱面平均偏低</p>' +
-          (weak.length ? analysisTagListHtml(weak)
-            : '<p class="muted analysis-empty">' + esc(emptyWeak) + '</p>') +
-        '</section>' +
-        '<section class="panel analysis-panel">' +
-          '<div class="analysis-section-head">' +
-            tagHeadStrong +
-            '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
-          '</div>' +
-          '<p class="analysis-panel-sub">相对全服同谱面平均偏高</p>' +
-          (strong.length ? analysisTagListHtml(strong)
-            : '<p class="muted analysis-empty">' + esc(emptyStrong) + '</p>') +
-        '</section>' +
-      '</div>' +
-      '<section class="panel analysis-panel">' +
-        '<div class="analysis-section-head">' +
-          '<h2 class="section-title">真卡点 Top 20</h2>' +
-          '<span class="analysis-count">共 ' + esc(dashValue(quadrants['真卡点'])) +
-            ' 个 · 展示 ' + stuck.length + ' 行</span>' +
-        '</div>' +
-        '<div class="stuck-list">' + stuckHtml + '</div>' +
-      '</section>';
+      analysisPracticeSectionHtml('true', data.stuck, quadrants['真卡点']) +
+      analysisPracticeSectionHtml('no_practice', data.no_practice, quadrants['没练']) +
+      analysisWeakConfigsHtml(data) +
+      analysisAllTagsHtml(data);
   }
 
   function handleAnalysisGet(body, result) {
@@ -3863,6 +4022,14 @@
           state.analysis.scope = nextScope;
           loadAnalysis(page);
         }
+        return;
+      }
+      var jumpButton = event.target.closest ? event.target.closest('[data-guide-jump]') : null;
+      if (jumpButton) {
+        var anchor = jumpButton.getAttribute('data-guide-jump') === 'true'
+          ? 'analysisGuideTrue' : 'analysisGuideNoPractice';
+        var target = document.getElementById(anchor);
+        if (target) target.scrollIntoView({ block: 'start' });
         return;
       }
     });
