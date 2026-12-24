@@ -162,6 +162,48 @@ def ability_summary(records, chart_stats, min_ach: float = 0.0, min_weight: floa
     }
 
 
+def tag_residual_table(records, chart_stats, min_weight: float = 3.0,
+                       min_samples: int = 5) -> dict:
+    """Fine-tag table for the analysis page.
+
+    Each row keeps the ability-page residual (relative to the population
+    average), plus the raw weighted average, weight and number of charts that
+    actually contain the tag.  Tags with fewer than ``min_samples`` charts are
+    counted as low-sample and are not ranked.
+    """
+    from . import b50 as b50_module
+
+    summary = ability_summary(records, chart_stats, min_weight=min_weight)
+    raw = {
+        tag: (avg, weight)
+        for tag, avg, weight in b50_module.weak_tag_table(records, min_weight=0.0)
+    }
+    counts = defaultdict(int)
+    for record in records:
+        for tag, value in (record["chart"].get("fine_tags") or {}).items():
+            if value > 0.05:
+                counts[tag] += 1
+
+    rows = []
+    low_sample = 0
+    for item in summary["tags"]:
+        tag = item["tag"]
+        count = counts.get(tag, 0)
+        if count < min_samples:
+            low_sample += 1
+            continue
+        avg, _raw_weight = raw.get(tag, (None, 0.0))
+        rows.append({
+            "tag": tag,
+            "res": item["res"],
+            "avg": avg,
+            "weight": item["weight"],
+            "count": count,
+        })
+    rows.sort(key=lambda row: row["res"])
+    return {"rows": rows, "low_sample": low_sample, "min_samples": min_samples}
+
+
 def b50_evaluation(b50: dict) -> dict:
     """Compact B50 statistics used by the evaluation card."""
     entries = []

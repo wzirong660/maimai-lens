@@ -58,6 +58,33 @@ class AbilitySummaryTest(unittest.TestCase):
         self.assertNotIn("体能", summary["groups"])
         self.assertAlmostEqual(summary["groups"]["耐力"], (0.4 * -1.0 + 0.5 * 0.5) / 0.9, places=3)
 
+    def test_tag_residual_table_uses_relative_residual_and_samples(self):
+        stats = {
+            "1": [None, None, None, {"avg": 100.0}],
+            "2": [None, None, None, {"avg": 90.0}],
+        }
+        records = [
+            {"song_id": "1", "difficulty": 4, "achievement": 99.0, "play_count": 1,
+             "chart": chart(1, 4, 14.0, "Alpha", "DX", {"变速": 1.0})},
+            {"song_id": "2", "difficulty": 4, "achievement": 95.0, "play_count": 1,
+             "chart": chart(2, 4, 14.0, "Beta", "DX", {"BPM突变": 1.0})},
+        ]
+        table = ability.tag_residual_table(records, stats, min_weight=0, min_samples=1)
+        rows = {row["tag"]: row for row in table["rows"]}
+        self.assertEqual(rows["变速"]["res"], -1.0)
+        self.assertEqual(rows["变速"]["avg"], 99.0)
+        self.assertEqual(rows["BPM突变"]["res"], 5.0)
+        self.assertEqual(rows["BPM突变"]["avg"], 95.0)
+        self.assertEqual(rows["BPM突变"]["count"], 1)
+        # The lower raw average (BPM突变) is not the weak tag: it is above
+        # its own chart reference.  This is the exact failure mode the
+        # analysis page used to have.
+        self.assertLess(rows["变速"]["res"], 0)
+        self.assertGreater(rows["BPM突变"]["res"], 0)
+        low = ability.tag_residual_table(records, stats, min_weight=0, min_samples=2)
+        self.assertEqual(low["rows"], [])
+        self.assertEqual(low["low_sample"], 2)
+
     def test_display_group_label_keeps_data_key(self):
         self.assertIn("手", ability.ABILITY_GROUPS)
         self.assertNotIn("手序", ability.ABILITY_GROUPS)

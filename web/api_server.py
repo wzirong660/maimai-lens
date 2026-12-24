@@ -2006,7 +2006,7 @@ def _api_review(uid):
 
 
 def _api_analysis(qs, uid=None):
-    from maimai_lens import b50
+    from maimai_lens import ability, b50
     rows = _rows()
     if not uid:
         return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
@@ -2016,7 +2016,21 @@ def _api_analysis(qs, uid=None):
     recs = player.load_analysis_records(uid, rows, DATA_DIR)
     stats = _chart_stats()
     level_min = float(_qs(qs, "level_min", 14.0))
-    weak = b50.weak_tag_table(recs)
+    tag_scope = _qs(qs, "tag_scope", "filtered")
+    if tag_scope not in ("filtered", "all"):
+        tag_scope = "filtered"
+
+    # The four-quadrant view has always used the level floor.  The tag lists
+    # now default to the same scope so the denominator can be reconciled; the
+    # page can switch them to all analysis records explicitly.
+    scoped_recs = recs if tag_scope == "all" else [
+        r for r in recs if r["chart"]["level_num"] >= level_min
+    ]
+    table = ability.tag_residual_table(scoped_recs, stats)
+    tag_rows = table["rows"]
+    weak = [row for row in tag_rows if row["res"] < 0]
+    strong = [row for row in reversed(tag_rows) if row["res"] > 0]
+
     q = b50.quadrants(recs, rows, stats, level_min=level_min)
     buckets = {"真卡点": [], "没练": [], "强项": [], "已掌握": []}
     for r in q:
@@ -2025,12 +2039,36 @@ def _api_analysis(qs, uid=None):
         key = "真卡点" if low and hi else "没练" if low else "已掌握" if hi else "强项"
         buckets[key].append(r)
     buckets["真卡点"].sort(key=lambda r: r["rel_ach"])
+    quadrants = {k: len(v) for k, v in buckets.items()}
+    user_data = ((raw_player.get("api") or {}).get("GetUserDataApi") or {}).get("userData") or {}
+
+    def tag_payload(row):
+        return {
+            "tag": row["tag"],
+            "res": round(row["res"], 3),
+            "avg": None if row["avg"] is None else round(row["avg"], 2),
+            "weight": round(row["weight"], 1),
+            "count": row["count"],
+        }
+
     return {
         "ok": True,
+        "user": {"name": str(user_data.get("userName") or "")},
         "count": len(recs),
-        "weak": [{"tag": t, "avg": round(a, 2), "weight": round(w, 1)} for t, a, w in weak[:15]],
-        "strong": [{"tag": t, "avg": round(a, 2), "weight": round(w, 1)} for t, a, w in weak[-10:]],
-        "quadrants": {k: len(v) for k, v in buckets.items()},
+        "count_total": len(recs),
+        "count_filtered": sum(1 for r in recs if r["chart"]["level_num"] >= level_min),
+        "quadrants": quadrants,
+        "quadrants_total": sum(quadrants.values()),
+        "tag_scope": tag_scope,
+        "tag_scope_count": len(scoped_recs),
+        "tag_scope_default": "filtered",
+        "tag_eligible": len(tag_rows),
+        "tag_low_sample": table["low_sample"],
+        "tag_min_samples": table["min_samples"],
+        "weak": [tag_payload(row) for row in weak],
+        "strong": [tag_payload(row) for row in strong],
+        "weak_total": len(weak),
+        "strong_total": len(strong),
         "stuck": [{"title": r["title"], "difficulty": r["difficulty"], "level": r["level"],
                    "ach": round(r["ach"], 4), "rel_ach": round(r["rel_ach"], 2),
                    "pc": r["pc"], "nbr_pc": round(r["nbr_pc"], 1),

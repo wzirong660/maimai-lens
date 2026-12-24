@@ -29,6 +29,23 @@
     { key: '手', label: '手序', old: '手', desc: '手部安排：单手、跨手、反手、换手、跳跃等。为了更好懂，页面显示为「手序」；旧称「手」，统计里的数据键仍是「手」。' }
   ];
   var ABILITY_TERMS_NOTE = '这些是用谱面特征做的玩家向解释，不是官方定义；每个能力组的分数仍是相对全服同谱面平均的差值，数值和排序不会因为改叫法而变化。';
+  var ANALYSIS_TERMS = [
+    { key: 'quadrants', label: '四象限', desc: '按达成率和 PC（游玩次数）把谱面分成四类。参考是相似谱面的平均：达成率低于参考且 PC 高于参考是“真卡点”；达成率低于参考且 PC 也低于参考是“没练”；达成率高于参考且 PC 低于参考是“强项”；达成率高于参考且 PC 也高于参考是“已掌握”。' },
+    { key: 'quadrant_true', label: '真卡点', desc: '达成率低于同谱面参考，PC（游玩次数）高于参考：打得多，但还没涨。' },
+    { key: 'quadrant_nopractice', label: '没练', desc: '达成率低于同谱面参考，PC（游玩次数）也低于参考：还没投入或还不熟。' },
+    { key: 'quadrant_strong', label: '强项（四象限）', desc: '达成率高于同谱面参考，PC（游玩次数）低于参考：少练就高。' },
+    { key: 'quadrant_mastered', label: '已掌握', desc: '达成率高于同谱面参考，PC（游玩次数）也高于参考：已经练到位。' },
+    { key: 'weak', label: '弱项标签', desc: '相对全服同谱面平均偏低的标签；与能力页同一高低口径。默认只统计定数达到下限的谱面，能力页用的是全成绩。' },
+    { key: 'strong', label: '强项标签', desc: '相对全服同谱面平均偏高的标签；与能力页同一高低口径。' },
+    { key: 'tag_table', label: '弱项/强项、平均和权重', desc: '弱项/强项看的是相对全服同谱面平均的差值，负值偏低、正值偏高，不是原始平均最低/最高。平均是当前范围里按标签强度加权的平均达成率；权重是标签强度×样本权重，不是游玩次数；样本是参与统计的谱面首数，少于 5 首不参与排序。', note: '当前范围的标签列表和四象限可以切换；能力页用全成绩，这里默认与四象限同范围，切到全成绩即可对照。高低口径与能力页一致。' },
+    { key: 'avg', label: '平均（avg）', desc: '当前范围内，有这个标签的谱面按标签强度加权的平均达成率，不是简单算术平均。' },
+    { key: 'weight', label: '权重（weight）', desc: '标签强度×样本权重（标签在这些谱面里有多强、出现得多不多），不是游玩次数。' },
+    { key: 'sample', label: '样本', desc: '参与这个标签统计的谱面首数；少于 5 首的标签不参与排序，不会硬排。' },
+    { key: 'pc', label: 'PC', desc: '游玩次数，用来表示投入；不是 Rating，也不是本次分析里的分数。' },
+    { key: 'level_min', label: '定数下限', desc: '四象限只统计定数达到这个值的谱面；全成绩总数不会因此变少。' },
+    { key: 'tag_scope', label: '标签范围', desc: '弱项/强项使用的范围。默认和四象限一致（定数达到下限）；也可以切到全成绩。切换只影响标签列表，不影响四象限。' }
+  ];
+  var ANALYSIS_TERMS_NOTE = '这些是用玩家话做的页面说明，不是官方定义；四象限、弱项/强项和明细仍按当前接口计算，不改变数值和计算口径。';
   var abilityHelpState = { popover: null, button: null, term: null, pinned: false, timer: null };
   var abilityTermsOverlay = null;
   var abilityTermsPreviousFocus = null;
@@ -64,7 +81,7 @@
     charts: { query: '', difficulty: '', page: 0, bpmMin: '', bpmMax: '', artist: '', charter: '', version: '', category: '', levelMin: '', levelMax: '' },
     pathSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
     pathSimpleSettings: { steps: 10, minLevel: 0, minGap: 0.45, maxGap: 1.10 },
-    analysis: { level: '14' },
+    analysis: { level: '14', scope: 'filtered' },
     ability: { floor: '' },
     scores: { view: 'all', query: '', difficulty: '', rank: '', combo: '', sync: '', sort: 'rating', levelMin: '', levelMax: '', page: 1, table: { query: '', difficulty: '', levelMin: '', levelMax: '', combo: '', sync: '', rank: '', page: 1 } },
     guess: null
@@ -3523,15 +3540,113 @@
     '</div>';
   }
 
-  function analysisTagStatsHtml(list, emptyText) {
-    if (!list || !list.length) return '<p class="muted">' + esc(emptyText) + '</p>';
-    return '<div class="tag-stat-list">' + list.map(function (item) {
-      return '<div class="tag-stat-row">' +
+  function analysisEmptyCardHtml(message) {
+    return '<div class="analysis-account-row">' +
+        '<span class="analysis-account-badge">当前账号</span>' +
+        '<span class="analysis-player-name missing">暂无玩家数据</span>' +
+      '</div>' +
+      '<div class="service-need-card">' +
+      '<h2>暂无分析数据</h2>' +
+      '<p class="b50-notice">' + esc(message) + '</p>' +
+      '<p class="muted">请先在 B50 页绑定当前账号并同步成绩，再回来查看分析。</p>' +
+      '<p><a class="ghost-btn compact" href="#/b50">去 B50 绑定</a></p>' +
+    '</div>';
+  }
+
+  function analysisTagEmptyText(data, kind) {
+    var scopeCount = Number(data.tag_scope_count) || 0;
+    var eligible = Number(data.tag_eligible) || 0;
+    var minSamples = Number(data.tag_min_samples) || 5;
+    if (!scopeCount) return '样本不足：当前范围内没有可统计的谱面。';
+    if (!eligible) return '样本不足：当前范围内没有标签达到 ' + fmtInt(minSamples) + ' 首样本。';
+    if (kind === 'weak') return '当前范围内没有相对偏低的标签；所有标签都高于或等于全服同谱面平均。';
+    return '当前范围内没有相对偏高的标签；所有标签都低于或等于全服同谱面平均。';
+  }
+
+  function analysisTagRowHtml(item) {
+    var res = Number(item.res);
+    var tone = res < 0 ? 'negative' : res > 0 ? 'positive' : '';
+    var avgText = item.avg === null || item.avg === undefined ? '—' : fmtFixed(item.avg, 2) + '%';
+    return '<div class="tag-stat-row">' +
+      '<div class="tag-stat-head">' +
         '<span class="tag-stat-name">' + esc(item.tag) + '</span>' +
-        '<span class="tag-stat-avg">avg ' + fmtFixed(item.avg, 2) + '%</span>' +
-        '<span class="tag-stat-weight">weight ' + fmtFixed(item.weight, 1) + '</span>' +
-      '</div>';
-    }).join('') + '</div>';
+        '<span class="tag-stat-res ' + tone + '">相对 ' + signedFixed(item.res, 2) + '</span>' +
+      '</div>' +
+      '<div class="tag-stat-detail">' +
+        '<span>平均 ' + esc(avgText) + '</span>' +
+        '<span>权重 ' + fmtFixed(item.weight, 1) + '</span>' +
+        '<span>样本 ' + fmtInt(item.count) + ' 首</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function analysisTagListHtml(list) {
+    if (!list || !list.length) return '';
+    var top = list.slice(0, 8);
+    var rest = list.slice(8);
+    var html = '<div class="tag-stat-list">' + top.map(analysisTagRowHtml).join('') + '</div>';
+    if (rest.length) {
+      html += '<details class="analysis-tag-more"><summary>展开其余 ' + fmtInt(rest.length) + ' 个标签</summary>' +
+        '<div class="tag-stat-list">' + rest.map(analysisTagRowHtml).join('') + '</div></details>';
+    }
+    return html;
+  }
+
+  function analysisScopeLabel(data) {
+    return data.tag_scope === 'all' ? '全成绩' : '定数 ≥' + fmtFixed(data.level_min, 1);
+  }
+
+  function analysisAccountHtml(data) {
+    var name = data.user && data.user.name ? String(data.user.name) : '';
+    return '<div class="analysis-account-row">' +
+      '<span class="analysis-account-badge">当前账号</span>' +
+      (name
+        ? '<strong class="analysis-player-name">' + esc(name) + '</strong>'
+        : '<span class="analysis-player-name missing">玩家名未读取</span>') +
+      '<span class="analysis-account-note">以下数字只来自这个账号</span>' +
+    '</div>';
+  }
+
+  function analysisScopeHtml(data) {
+    var total = data.count_total !== undefined ? data.count_total : data.count;
+    var filtered = Number(data.count_filtered) || 0;
+    var level = fmtFixed(data.level_min, 1);
+    var tagScope = data.tag_scope === 'all' ? 'all' : 'filtered';
+    var tagCount = Number(data.tag_scope_count) || 0;
+    var minSamples = Number(data.tag_min_samples) || 5;
+    var lowSample = Number(data.tag_low_sample) || 0;
+    var lowText = lowSample ? '；本次有 ' + fmtInt(lowSample) + ' 个标签样本不足，未参与排序' : '';
+    return '<div class="analysis-scope-grid">' +
+      '<div class="analysis-scope-card">' +
+        '<span class="analysis-scope-kicker">全成绩</span>' +
+        '<b>' + fmtInt(total) + ' 条</b>' +
+        '<small>分析可用成绩</small>' +
+      '</div>' +
+      '<div class="analysis-scope-card">' +
+        '<span class="analysis-scope-kicker">定数 ≥' + esc(level) + '</span>' +
+        '<b>' + fmtInt(filtered) + ' 条</b>' +
+        '<small>用于四象限</small>' +
+      '</div>' +
+      '<div class="analysis-scope-card analysis-scope-card-switch">' +
+        '<span class="analysis-scope-kicker">标签范围 ' +
+          '<button type="button" class="analysis-term-help" data-analysis-term="tag_scope" ' +
+            'aria-label="解释：标签范围" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
+        '<div class="analysis-scope-toggle" role="group" aria-label="弱项和强项的统计范围">' +
+          '<button type="button" class="analysis-scope-btn' + (tagScope === 'filtered' ? ' active' : '') +
+            '" data-analysis-tag-scope="filtered" aria-pressed="' + (tagScope === 'filtered' ? 'true' : 'false') +
+            '">与四象限一致</button>' +
+          '<button type="button" class="analysis-scope-btn' + (tagScope === 'all' ? ' active' : '') +
+            '" data-analysis-tag-scope="all" aria-pressed="' + (tagScope === 'all' ? 'true' : 'false') +
+            '">全成绩</button>' +
+        '</div>' +
+        '<small>弱项/强项当前：' + esc(analysisScopeLabel(data)) + ' · ' + fmtInt(tagCount) + ' 首</small>' +
+      '</div>' +
+    '</div>' +
+    '<div class="analysis-scope-note">' +
+      '<span>每个标签至少 ' + fmtInt(minSamples) + ' 首样本才参与排序' + esc(lowText) + '。</span>' +
+      '<button type="button" class="ghost-btn compact analysis-terms-btn" data-analysis-terms ' +
+        'aria-haspopup="dialog">这些词是什么意思？</button>' +
+    '</div>';
   }
 
   function analysisStuckRowHtml(row) {
@@ -3559,7 +3674,7 @@
         '</span>' +
         '<span class="stuck-metrics">' +
           '<span class="stuck-metric">达成 <b>' + esc(achText) + '</b></span>' +
-          '<span class="stuck-metric' + relClass + '">rel_ach <b>' + esc(relText) + '</b></span>' +
+          '<span class="stuck-metric' + relClass + '">相对参考 <b>' + esc(relText) + '</b></span>' +
           '<span class="stuck-metric">PC <b>' + esc(dashValue(row.pc)) + '</b></span>' +
         '</span>' +
       '</span>' +
@@ -3567,44 +3682,81 @@
   }
 
   function analysisHtml(data) {
+    if (!Number(data.count_total) && !Number(data.count)) {
+      return analysisAccountHtml(data) + analysisScopeHtml(data) +
+        analysisEmptyCardHtml('这个账号还没有可分析的成绩。');
+    }
     var quadrantDefs = [
-      ['真卡点', 'quadrant-true', '低达成 · 高PC'],
-      ['没练', 'quadrant-nopractice', '低达成 · 低PC'],
-      ['强项', 'quadrant-strong', '高达成 · 低PC'],
-      ['已掌握', 'quadrant-mastered', '高达成 · 高PC']
+      ['真卡点', 'quadrant-true', '低达成 · 高PC', 'quadrant_true'],
+      ['没练', 'quadrant-nopractice', '低达成 · 低PC', 'quadrant_nopractice'],
+      ['强项', 'quadrant-strong', '高达成 · 低PC', 'quadrant_strong'],
+      ['已掌握', 'quadrant-mastered', '高达成 · 高PC', 'quadrant_mastered']
     ];
     var quadrants = data.quadrants || {};
+    var quadrantTotal = data.quadrants_total !== undefined
+      ? data.quadrants_total
+      : quadrantDefs.reduce(function (sum, def) { return sum + (Number(quadrants[def[0]]) || 0); }, 0);
     var quadrantHtml = quadrantDefs.map(function (def) {
       return '<div class="quadrant-card ' + def[1] + '">' +
-        '<span class="quadrant-label">' + def[0] + '</span>' +
+        '<div class="quadrant-head">' +
+          '<span class="quadrant-label">' + def[0] + '</span>' +
+          '<button type="button" class="analysis-term-help" data-analysis-term="' + def[3] + '" ' +
+            'aria-label="解释：' + def[0] + '" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+        '</div>' +
         '<b class="quadrant-value">' + esc(dashValue(quadrants[def[0]])) + '</b>' +
         '<span class="quadrant-sub">' + def[2] + '</span>' +
       '</div>';
     }).join('');
-    var strongList = Array.isArray(data.strong) ? data.strong.slice().sort(function (a, b) {
-      return Number(b.avg) - Number(a.avg);
-    }) : [];
+    var weak = Array.isArray(data.weak) ? data.weak : [];
+    var strong = Array.isArray(data.strong) ? data.strong : [];
+    var emptyWeak = analysisTagEmptyText(data, 'weak');
+    var emptyStrong = analysisTagEmptyText(data, 'strong');
+    var scopeLabel = analysisScopeLabel(data);
+    var tagCount = Number(data.tag_scope_count) || 0;
     var stuck = Array.isArray(data.stuck) ? data.stuck.slice(0, 20) : [];
     var stuckHtml = stuck.length
       ? stuck.map(analysisStuckRowHtml).join('')
       : '<p class="muted">当前没有真卡点。</p>';
-    return '<p class="analysis-summary">基于 ' + esc(dashValue(data.count)) +
-        ' 条成绩记录 · 定数下限 ' + fmtFixed(data.level_min, 1) + '</p>' +
+    var tagHeadWeak = '<div class="analysis-panel-title">' +
+        '<h2 class="section-title">弱项标签</h2>' +
+        '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
+          'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+      '</div>';
+    var tagHeadStrong = '<div class="analysis-panel-title">' +
+        '<h2 class="section-title">强项标签</h2>' +
+        '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
+          'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+      '</div>';
+    return analysisAccountHtml(data) +
+      analysisScopeHtml(data) +
+      '<div class="analysis-section-head analysis-quadrant-head">' +
+        '<div class="analysis-panel-title">' +
+          '<h2 class="section-title">四象限</h2>' +
+          '<button type="button" class="analysis-term-help" data-analysis-term="quadrants" ' +
+            'aria-label="解释：四象限" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+        '</div>' +
+        '<span class="analysis-count">定数 ≥' + fmtFixed(data.level_min, 1) +
+          ' · 合计 ' + fmtInt(quadrantTotal) + ' 首</span>' +
+      '</div>' +
       '<div class="quadrant-grid">' + quadrantHtml + '</div>' +
       '<div class="analysis-columns">' +
         '<section class="panel analysis-panel">' +
           '<div class="analysis-section-head">' +
-            '<h2 class="section-title">弱项标签</h2>' +
-            '<span class="analysis-count">avg 越低越弱</span>' +
+            tagHeadWeak +
+            '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
           '</div>' +
-          analysisTagStatsHtml(data.weak, '暂无弱项标签数据。') +
+          '<p class="analysis-panel-sub">相对全服同谱面平均偏低</p>' +
+          (weak.length ? analysisTagListHtml(weak)
+            : '<p class="muted analysis-empty">' + esc(emptyWeak) + '</p>') +
         '</section>' +
         '<section class="panel analysis-panel">' +
           '<div class="analysis-section-head">' +
-            '<h2 class="section-title">强项</h2>' +
-            '<span class="analysis-count">avg 越高越强</span>' +
+            tagHeadStrong +
+            '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
           '</div>' +
-          analysisTagStatsHtml(strongList, '暂无强项标签数据。') +
+          '<p class="analysis-panel-sub">相对全服同谱面平均偏高</p>' +
+          (strong.length ? analysisTagListHtml(strong)
+            : '<p class="muted analysis-empty">' + esc(emptyStrong) + '</p>') +
         '</section>' +
       '</div>' +
       '<section class="panel analysis-panel">' +
@@ -3625,7 +3777,13 @@
       return;
     }
     if (data && data.ok === false) {
-      body.innerHTML = apiErrorCardHtml(data.error || ('HTTP ' + response.status));
+      var message = data.error || ('HTTP ' + response.status);
+      if (message.indexOf('未绑定') >= 0 || message.indexOf('找不到玩家数据') >= 0 ||
+          message.indexOf('暂无') >= 0) {
+        body.innerHTML = analysisEmptyCardHtml(message);
+        return;
+      }
+      body.innerHTML = apiErrorCardHtml(message);
       return;
     }
     body.innerHTML = localServiceCardHtml();
@@ -3638,7 +3796,9 @@
     var seq = ++analysisRequestSeq;
     body.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在读取分析…</div>';
     var level = state.analysis.level;
-    fetchJsonApi('/api/analysis?level_min=' + encodeURIComponent(level))
+    var scope = state.analysis.scope === 'all' ? 'all' : 'filtered';
+    fetchJsonApi('/api/analysis?level_min=' + encodeURIComponent(level) +
+        '&tag_scope=' + encodeURIComponent(scope))
       .then(function (result) {
         if (!pageAlive(page) || seq !== analysisRequestSeq) return;
         handleAnalysisGet(body, result);
@@ -3663,12 +3823,14 @@
           '<div class="analysis-head-row">' +
             '<div>' +
               '<h1 class="analysis-title">分析</h1>' +
-              '<p class="analysis-sub">用 B50 / PC 记录找出真正的卡点、没练和强项。</p>' +
+              '<p class="analysis-sub">用全成绩和定数筛选找出真正的卡点、没练和强项。</p>' +
             '</div>' +
-            '<label class="analysis-level">' +
-              '<span class="field-label">定数下限</span>' +
-              '<select id="analysisLevel">' + options + '</select>' +
-            '</label>' +
+            '<div class="analysis-level">' +
+              '<span class="field-label analysis-field-label" id="analysisLevelLabel">定数下限 ' +
+                '<button type="button" class="analysis-term-help" data-analysis-term="level_min" ' +
+                  'aria-label="解释：定数下限" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
+              '<select id="analysisLevel" aria-labelledby="analysisLevelLabel">' + options + '</select>' +
+            '</div>' +
           '</div>' +
         '</header>' +
         '<div id="analysisBody" class="analysis-body"></div>' +
@@ -3680,6 +3842,49 @@
     select.addEventListener('change', function () {
       state.analysis.level = select.value;
       loadAnalysis(page);
+    });
+    page.addEventListener('click', function (event) {
+      var helpButton = event.target.closest ? event.target.closest('.analysis-term-help') : null;
+      if (helpButton) {
+        event.preventDefault();
+        toggleAnalysisHelp(helpButton);
+        return;
+      }
+      var termsButton = event.target.closest ? event.target.closest('[data-analysis-terms]') : null;
+      if (termsButton) {
+        event.preventDefault();
+        openAnalysisTermsModal();
+        return;
+      }
+      var scopeButton = event.target.closest ? event.target.closest('[data-analysis-tag-scope]') : null;
+      if (scopeButton) {
+        var nextScope = scopeButton.getAttribute('data-analysis-tag-scope');
+        if (nextScope && nextScope !== state.analysis.scope) {
+          state.analysis.scope = nextScope;
+          loadAnalysis(page);
+        }
+        return;
+      }
+    });
+    page.addEventListener('mouseover', function (event) {
+      if (abilityHelpState.pinned) return;
+      var button = event.target.closest ? event.target.closest('.analysis-term-help') : null;
+      if (!button) return;
+      showAnalysisHelp(button.getAttribute('data-analysis-term'), button, false);
+    });
+    page.addEventListener('mouseout', function (event) {
+      var button = event.target.closest ? event.target.closest('.analysis-term-help') : null;
+      if (!button) return;
+      if (event.relatedTarget && button.contains(event.relatedTarget)) return;
+      if (abilityHelpState.pinned) return;
+      scheduleAbilityHelpHide();
+    });
+    page.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      var button = event.target.closest ? event.target.closest('.analysis-term-help') : null;
+      if (!button || event.repeat) return;
+      event.preventDefault();
+      toggleAnalysisHelp(button);
     });
     body.addEventListener('click', function (event) {
       var row = event.target.closest('button.stuck-row');
@@ -3703,6 +3908,13 @@
   function abilityTerm(key) {
     for (var i = 0; i < ABILITY_TERMS.length; i++) {
       if (ABILITY_TERMS[i].key === key) return ABILITY_TERMS[i];
+    }
+    return null;
+  }
+
+  function analysisTerm(key) {
+    for (var i = 0; i < ANALYSIS_TERMS.length; i++) {
+      if (ANALYSIS_TERMS[i].key === key) return ANALYSIS_TERMS[i];
     }
     return null;
   }
@@ -3734,18 +3946,19 @@
     if (top + height > window.innerHeight - margin) {
       top = Math.max(margin, window.innerHeight - height - margin);
     }
+    top = Math.max(margin, top);
     pop.style.left = Math.round(left) + 'px';
     pop.style.top = Math.round(top) + 'px';
   }
 
-  function abilityHelpText(term) {
+  function termHelpText(term) {
     var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
-    var note = term.key === '手' ? '<p class="ability-help-key">数据键仍为「手」，只改显示名；统计不变。</p>' : '';
+    var noteText = term.note || (term.key === '手' ? '数据键仍为「手」，只改显示名；统计不变。' : '');
+    var note = noteText ? '<p class="ability-help-key">' + esc(noteText) + '</p>' : '';
     return '<h3>' + esc(term.label) + old + '</h3><p>' + esc(term.desc) + '</p>' + note;
   }
 
-  function showAbilityHelp(key, button, pinned) {
-    var term = abilityTerm(key);
+  function showTermHelp(term, key, button, pinned) {
     if (!term || !button) return;
     if (abilityHelpState.pinned && !pinned) return;
     clearTimeout(abilityHelpState.timer);
@@ -3757,11 +3970,19 @@
     abilityHelpState.term = key;
     abilityHelpState.pinned = !!pinned;
     button.setAttribute('aria-expanded', 'true');
-    pop.innerHTML = abilityHelpText(term);
+    pop.innerHTML = termHelpText(term);
     pop.hidden = false;
     pop.style.visibility = 'hidden';
     positionAbilityHelp(button, pop);
     pop.style.visibility = '';
+  }
+
+  function showAbilityHelp(key, button, pinned) {
+    showTermHelp(abilityTerm(key), key, button, pinned);
+  }
+
+  function showAnalysisHelp(key, button, pinned) {
+    showTermHelp(analysisTerm(key), key, button, pinned);
   }
 
   function hideAbilityHelp() {
@@ -3790,6 +4011,15 @@
     showAbilityHelp(key, button, true);
   }
 
+  function toggleAnalysisHelp(button) {
+    var key = button.getAttribute('data-analysis-term');
+    if (abilityHelpState.pinned && abilityHelpState.button === button) {
+      hideAbilityHelp();
+      return;
+    }
+    showAnalysisHelp(key, button, true);
+  }
+
   function closeAbilityTermsModal() {
     if (!abilityTermsOverlay) return;
     abilityTermsOverlay.remove();
@@ -3801,39 +4031,52 @@
     abilityTermsPreviousFocus = null;
   }
 
-  function openAbilityTermsModal() {
+  function openTermListModal(terms, title, subtitle, eyebrow, noteText) {
     hideAbilityHelp();
     if (abilityTermsOverlay) return;
     abilityTermsPreviousFocus = document.activeElement;
-    var rows = ABILITY_TERMS.map(function (term) {
+    var rows = terms.map(function (term) {
       var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
-      var key = term.key === '手' ? '<p class="ability-term-key">数据键仍为「手」，只改显示名；统计不变。</p>' : '';
+      var note = term.note ? '<p class="ability-term-key">' + esc(term.note) + '</p>' : '';
+      if (!note && term.key === '手') {
+        note = '<p class="ability-term-key">数据键仍为「手」，只改显示名；统计不变。</p>';
+      }
       return '<article class="ability-term-card">' +
         '<h3>' + esc(term.label) + old + '</h3>' +
-        '<p>' + esc(term.desc) + '</p>' + key +
+        '<p>' + esc(term.desc) + '</p>' + note +
       '</article>';
     }).join('');
     abilityTermsOverlay = document.createElement('div');
     abilityTermsOverlay.className = 'ability-terms-overlay';
     abilityTermsOverlay.innerHTML = '<div class="ability-terms-modal" role="dialog" aria-modal="true" aria-labelledby="abilityTermsTitle">' +
       '<div class="ability-terms-head">' +
-        '<div><p class="eyebrow">ABILITY TERMS</p><h2 id="abilityTermsTitle">这些词是什么意思？</h2>' +
-          '<p class="ability-terms-sub">用玩家话解释 8 个能力组；旧称「手」只改显示。</p></div>' +
-        '<button type="button" class="ghost-btn compact" data-ability-terms-close>关闭</button>' +
+        '<div><p class="eyebrow">' + esc(eyebrow) + '</p><h2 id="abilityTermsTitle">' + esc(title) + '</h2>' +
+          '<p class="ability-terms-sub">' + esc(subtitle) + '</p></div>' +
+        '<button type="button" class="ghost-btn compact" data-ability-terms-close data-term-list-close>关闭</button>' +
       '</div>' +
       '<div class="ability-terms-list">' + rows + '</div>' +
-      '<p class="ability-terms-note">' + esc(ABILITY_TERMS_NOTE) + '</p>' +
+      '<p class="ability-terms-note">' + esc(noteText) + '</p>' +
     '</div>';
     document.body.appendChild(abilityTermsOverlay);
     document.body.classList.add('ability-terms-open');
     abilityTermsOverlay.addEventListener('click', function (event) {
       if (event.target === abilityTermsOverlay ||
-          (event.target.closest && event.target.closest('[data-ability-terms-close]'))) {
+          (event.target.closest && event.target.closest('[data-term-list-close]'))) {
         closeAbilityTermsModal();
       }
     });
-    var closeButton = abilityTermsOverlay.querySelector('[data-ability-terms-close]');
+    var closeButton = abilityTermsOverlay.querySelector('[data-term-list-close]');
     if (closeButton) setTimeout(function () { closeButton.focus(); }, 0);
+  }
+
+  function openAbilityTermsModal() {
+    openTermListModal(ABILITY_TERMS, '这些词是什么意思？',
+      '用玩家话解释 8 个能力组；旧称「手」只改显示。', 'ABILITY TERMS', ABILITY_TERMS_NOTE);
+  }
+
+  function openAnalysisTermsModal() {
+    openTermListModal(ANALYSIS_TERMS, '这些词是什么意思？',
+      '用玩家话解释分析页的四象限、标签和统计范围。', 'ANALYSIS TERMS', ANALYSIS_TERMS_NOTE);
   }
 
   function abilityRadarSvg(groups) {
@@ -6648,8 +6891,10 @@
         var target = event.target;
         if (target && target.closest && (
             target.closest('.ability-term-help') ||
+            target.closest('.analysis-term-help') ||
             target.closest('#abilityHelpPopover') ||
-            target.closest('[data-ability-terms]'))) return;
+            target.closest('[data-ability-terms]') ||
+            target.closest('[data-analysis-terms]'))) return;
         hideAbilityHelp();
       });
       document.addEventListener('change', function (event) {
