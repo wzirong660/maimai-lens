@@ -40,7 +40,7 @@ class QQCommandsTest(unittest.TestCase):
             result = self.text(command, unbound)
             self.assertTrue(result.get("ok"), command)
             self.assertIn("绑定", result.get("reply", ""), command)
-            self.assertNotIn("15289", result.get("reply", ""), command)
+            self.assertNotIn("15296", result.get("reply", ""), command)
             self.assertNotIn(unbound, result.get("reply", ""), command)
 
     def test_public_commands_work_when_unbound(self):
@@ -74,8 +74,8 @@ class QQCommandsTest(unittest.TestCase):
     def test_b50_review_ability_real_117(self):
         b50 = self.text("B50")
         self.assertIn("玩家：", b50["reply"])
-        self.assertIn("Rating：15289", b50["reply"])
-        self.assertIn("B35 10762 / B15 4527", b50["reply"])
+        self.assertIn("Rating：15296", b50["reply"])
+        self.assertIn("B35 10762 / B15 4534", b50["reply"])
         self.assertIn("完整 B50：", b50["reply"])
         self.assertEqual(b50.get("card", {}).get("type"), "portrait")
         for value in (self.openid117, "11753521"):
@@ -90,7 +90,7 @@ class QQCommandsTest(unittest.TestCase):
         self.assertIn("十段", review["reply"])
         ability = self.text("能力")
         self.assertEqual(ability.get("card", {}).get("type"), "portrait")
-        self.assertIn("覆盖：纳入 1593/1613", ability["reply"])
+        self.assertIn("覆盖：纳入 1596/1616", ability["reply"])
         self.assertIn("强项：", ability["reply"])
         self.assertIn("弱项：", ability["reply"])
         self.assertNotIn("11753521", ability["reply"])
@@ -108,9 +108,9 @@ class QQCommandsTest(unittest.TestCase):
 
     def test_completion_and_fcap(self):
         done = self.text("完成表")
-        self.assertIn("完成 1552", done["reply"])
+        self.assertIn("完成 1555", done["reply"])
         self.assertIn("未完成 23", done["reply"])
-        self.assertIn("未游玩 4070", done["reply"])
+        self.assertIn("未游玩 4067", done["reply"])
         self.assertEqual(done["card"]["kind"], "complete")
         incomplete = self.text("未完成")
         self.assertIn("未完成（有成绩但达成率 <80%）", incomplete["reply"])
@@ -270,7 +270,7 @@ class QQCommandsTest(unittest.TestCase):
         self.assertTrue("B50" in random_result["reply"])
         fortune = self.text("今日运势")
         self.assertIn("今日签（仅供娱乐）", fortune["reply"])
-        expected = qq_commands._fortune("１＋１＝３|15289")
+        expected = qq_commands._fortune("１＋１＝３|15296")
         self.assertIn(expected["name"], fortune["reply"])
         calc = self.text("计算 14.0 100.5")
         self.assertIn("315", calc["reply"])

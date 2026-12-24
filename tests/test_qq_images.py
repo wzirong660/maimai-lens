@@ -114,8 +114,8 @@ class QQImagesTest(unittest.TestCase):
         ability = qq_commands.dispatch_rich(self.bridge, self.openid117, "能力")
         self.assertEqual(b50["images"], ability["images"])
         self.assertEqual(len(b50["images"]), 1)
-        self.assertEqual(b50["caption"], "B50 · １＋１＝３ · Rating 15289")
-        self.assertEqual(ability["caption"], "能力 · １＋１＝３ · Rating 15289")
+        self.assertEqual(b50["caption"], "B50 · １＋１＝３ · Rating 15296")
+        self.assertEqual(ability["caption"], "能力 · １＋１＝３ · Rating 15296")
         self.assertIn("#/b50", b50["link"])
         self.assertIn("#/ability", ability["link"])
         width, height = png_size(b50["images"][0])
@@ -127,8 +127,8 @@ class QQImagesTest(unittest.TestCase):
         payload = qq_portrait.build_payload("11753521", self.root)
         data = payload["data"]
         self.assertEqual(data["user"]["name"], "１＋１＝３")
-        self.assertEqual(data["rating"], 15289)
-        self.assertEqual(data["score_count"], 1613)
+        self.assertEqual(data["rating"], 15296)
+        self.assertEqual(data["score_count"], 1616)
         self.assertEqual(data["total_pc"], 6929)
         self.assertEqual(len(data["b35"]), 35)
         self.assertEqual(len(data["b15"]), 15)
@@ -182,7 +182,7 @@ class QQImagesTest(unittest.TestCase):
             failed = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         self.assertEqual(failed["images"], [])
         self.assertEqual(failed["caption"], failed["fallback_text"])
-        self.assertIn("Rating：15289", failed["fallback_text"])
+        self.assertIn("Rating：15296", failed["fallback_text"])
 
 
 if __name__ == "__main__":

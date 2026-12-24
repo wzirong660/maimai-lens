@@ -44,8 +44,8 @@ class QQBridgeCliTest(unittest.TestCase):
         result = self.cli("handle", "--openid", openid, "--text", "B50")
         self.assertEqual(result.returncode, 0)
         self.assertIn("舞萌 B50 摘要", result.stdout)
-        self.assertIn("Rating：15289", result.stdout)
-        self.assertIn("B35 10762 / B15 4527", result.stdout)
+        self.assertIn("Rating：15296", result.stdout)
+        self.assertIn("B35 10762 / B15 4534", result.stdout)
         self.assertIn("完整 B50：", result.stdout)
         for private in (openid, "11753521", code, str(self.root)):
             self.assertNotIn(private, result.stdout)
@@ -85,7 +85,7 @@ class QQBridgeCliTest(unittest.TestCase):
             self.assertTrue(Path(payload["images"][0]).is_file())
             self.assertTrue(Path(payload["images"][0]).resolve().is_relative_to(Path(outbox).resolve()))
             self.assertIn("B50", payload["caption"])
-            self.assertIn("Rating：15289", payload["fallback_text"])
+            self.assertIn("Rating：15296", payload["fallback_text"])
             self.assertTrue(payload["link"].endswith("#/b50"))
             ability = self.cli("command", "--openid", openid, "--text", "能力",
                                env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
@@ -112,7 +112,7 @@ class QQBridgeCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         payload = json.loads(result.stdout)
         self.assertTrue(payload["ok"])
-        self.assertEqual(payload["summary"]["rating"], 15289)
+        self.assertEqual(payload["summary"]["rating"], 15296)
         self.assertIn("舞萌 B50 摘要", payload["text"])
         self.assertNotIn(openid, result.stdout)
         self.assertNotIn("11753521", result.stdout)

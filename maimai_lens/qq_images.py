@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -37,7 +38,8 @@ CARD_VERSION = "qqcards-v6"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
-BROWSER_CACHE = Path.home() / "Library" / "Caches" / "ms-playwright"
+BROWSER_CACHE = (Path.home() / "Library" / "Caches" / "ms-playwright" if sys.platform == "darwin"
+                else Path.home() / ".cache" / "ms-playwright")
 
 
 def _e(value):
@@ -585,8 +587,11 @@ def _browser():
         candidates.append(explicit)
     candidates.extend(glob.glob(str(BROWSER_CACHE / "chromium_headless_shell-*" /
                                     "chrome-headless-shell-mac-arm64" / "chrome-headless-shell")))
+    candidates.extend(glob.glob(str(BROWSER_CACHE / "chromium_headless_shell-*" /
+                                    "chrome-headless-shell-linux64" / "chrome-headless-shell")))
     candidates.extend(glob.glob(str(BROWSER_CACHE / "chromium-*" / "chrome-mac" / "Google Chrome for Testing.app" /
                                     "Contents" / "MacOS" / "Google Chrome for Testing")))
+    candidates.extend(glob.glob(str(BROWSER_CACHE / "chromium-*" / "chrome-linux*" / "chrome")))
     for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
         found = shutil.which(name)
         if found:
@@ -646,7 +651,8 @@ def render_card(card, bridge):
         png_path = temp_dir / "card.png"
         html_path.write_text(html_text, encoding="utf-8")
         uri = html_path.resolve().as_uri()
-        common = [browser, "--headless=old", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+        headless_flag = os.environ.get("MAIMAI_LENS_HEADLESS", "--headless=new")
+        common = [browser, headless_flag, "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
                   "--allow-file-access-from-files", "--virtual-time-budget=3500"]
         measure = subprocess.run(common + ["--dump-dom", uri], capture_output=True, timeout=40)
         dom = measure.stdout.decode("utf-8", "replace")

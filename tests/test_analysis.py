@@ -8,10 +8,10 @@ class AnalysisApiTest(unittest.TestCase):
         data = api_server._api_analysis({"level_min": ["14.0"]}, "11591140")
         self.assertTrue(data["ok"])
         self.assertEqual(data["user"]["name"], "ё＿γθ．")
-        self.assertEqual(data["count"], 2058)
-        self.assertEqual(data["count_total"], 2058)
+        self.assertEqual(data["count"], 2060)
+        self.assertEqual(data["count_total"], 2060)
         self.assertEqual(data["count_filtered"], 292)
-        self.assertEqual(data["quadrants"], {"真卡点": 2, "没练": 7, "强项": 145, "已掌握": 138})
+        self.assertEqual(data["quadrants"], {"真卡点": 1, "没练": 7, "强项": 145, "已掌握": 139})
         self.assertEqual(data["quadrants_total"], 292)
         self.assertEqual(data["tag_scope"], "filtered")
         self.assertEqual(data["tag_scope_count"], 292)
@@ -35,7 +35,7 @@ class AnalysisApiTest(unittest.TestCase):
             {"level_min": ["14"], "tag_scope": ["all"]}, "11591140"
         )
         self.assertEqual(data["tag_scope"], "all")
-        self.assertEqual(data["tag_scope_count"], 2058)
+        self.assertEqual(data["tag_scope_count"], 2060)
         self.assertEqual(data["count_filtered"], 292)
         self.assertEqual(data["quadrants_total"], 292)
         self.assertEqual(data["weak"], [])
@@ -45,18 +45,18 @@ class AnalysisApiTest(unittest.TestCase):
     def test_117_and_106_counts_and_scope(self):
         data117 = api_server._api_analysis({"level_min": ["14"]}, "11753521")
         self.assertEqual(data117["user"]["name"], "１＋１＝３")
-        self.assertEqual(data117["count_total"], 1593)
-        self.assertEqual(data117["count_filtered"], 250)
-        self.assertEqual(data117["quadrants"], {"真卡点": 24, "没练": 45, "强项": 87, "已掌握": 94})
-        self.assertEqual(data117["quadrants_total"], 250)
+        self.assertEqual(data117["count_total"], 1596)
+        self.assertEqual(data117["count_filtered"], 252)
+        self.assertEqual(data117["quadrants"], {"真卡点": 24, "没练": 44, "强项": 90, "已掌握": 94})
+        self.assertEqual(data117["quadrants_total"], 252)
         self.assertEqual(data117["weak_total"], 0)
         self.assertEqual(data117["strong_total"], 37)
 
         data117_all = api_server._api_analysis(
             {"level_min": ["14"], "tag_scope": ["all"]}, "11753521"
         )
-        self.assertEqual(data117_all["tag_scope_count"], 1593)
-        self.assertEqual(data117_all["count_filtered"], 250)
+        self.assertEqual(data117_all["tag_scope_count"], 1596)
+        self.assertEqual(data117_all["count_filtered"], 252)
         self.assertEqual(data117_all["weak_total"], 8)
         self.assertEqual(data117_all["strong_total"], 29)
 
@@ -71,7 +71,7 @@ class AnalysisApiTest(unittest.TestCase):
 
     def test_115_true_and_no_practice_guides(self):
         data = api_server._api_analysis({"level_min": ["14"]}, "11591140")
-        self.assertEqual(len(data["stuck"]), 2)
+        self.assertEqual(len(data["stuck"]), 1)
         self.assertEqual(len(data["no_practice"]), 7)
         for bucket in ("stuck", "no_practice"):
             for row in data[bucket]:
