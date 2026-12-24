@@ -126,6 +126,17 @@ class QQQueueCommandsTest(unittest.TestCase):
         no_queue = self.cmd("取消", openid=self.openid106, name="乙")
         self.assertIn("没有有效排队", no_queue["reply"])
 
+    def test_2p_machine_alias_and_explicit_store_preference(self):
+        result = self.cmd("排队 猫窝（大石店） 2P")
+        self.assertIn("2号机/2P", result["reply"])
+        self.cmd("取消")
+        result2 = self.cmd("排队 全店 1P")
+        self.assertIn("全店队列/1P", result2["reply"])
+        self.cmd("取消")
+        result3 = self.cmd("排队 2P 1P")
+        self.assertIn("2号机/1P", result3["reply"])
+        self.cmd("取消")
+
     def test_notifications_have_group_and_private_targets(self):
         self.cmd("排队")
         pending = arcade_queue.notifications_pending(self.root)

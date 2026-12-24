@@ -1098,32 +1098,70 @@ def _queue_failure(exc):
 
 
 def _parse_queue_join_args(args):
+    """Parse 排队 [店名] [机台] [偏好] with an explicit 全店 marker.
+
+    A lone 1P/2P in the machine slot is treated as "that machine + that
+    preference" (so 2P means 2 号机/2P); a store-level preference is written
+    explicitly as 全店 1P/2P.  This resolves the 1P/2P ambiguity while keeping
+    the machine-number aliases 1/1号机/2P.
+    """
     text = unicodedata.normalize("NFKC", str(args or "")).strip()
     tokens = text.split()
     preference = None
     machine = None
-    while tokens:
-        token = tokens[-1]
-        low = token.casefold()
-        if low in ("1p", "2p") and preference is None:
-            preference = low.upper()
-            tokens.pop()
-            continue
-        match = re.fullmatch(r"(\d+)(?:号机)?", token)
-        if match and machine is None:
-            machine = token
-            tokens.pop()
-            continue
-        break
-    store_text = " ".join(tokens).strip()
-    return store_text, machine, preference
+    store_scope = False
+
+    def is_pref(token):
+        return token.casefold() in ("1p", "2p")
+
+    def is_machine(token):
+        return bool(re.fullmatch(r"\d+(?:号机)?", token))
+
+    def machine_value(token):
+        return token[:-1] if is_pref(token) else token
+
+    # 全店 [1P|2P] can appear after a store name or use the default store.
+    if len(tokens) >= 2 and tokens[-2] == "全店" and is_pref(tokens[-1]):
+        preference = tokens.pop().upper()
+        tokens.pop()
+        store_scope = True
+    elif tokens and tokens[-1] == "全店":
+        tokens.pop()
+        store_scope = True
+    elif len(tokens) >= 2 and is_pref(tokens[-1]) and (is_pref(tokens[-2]) or is_machine(tokens[-2])):
+        preference = tokens.pop().upper()
+        machine = machine_value(tokens.pop())
+    elif tokens and is_pref(tokens[-1]):
+        preference = tokens[-1].upper()
+        machine = machine_value(tokens.pop())
+    elif tokens and is_machine(tokens[-1]):
+        machine = tokens.pop()
+        if tokens and is_pref(tokens[-1]):
+            preference = tokens.pop().upper()
+
+    # A marker that survived (e.g. 全店 2P 1P) is ambiguous; reject it.
+    if tokens and tokens[-1] == "全店":
+        if machine is not None:
+            raise arcade_queue.QueueError("bad_scope", "全店队列和机台号不能同时写。")
+        tokens.pop()
+        store_scope = True
+        if tokens and is_pref(tokens[-1]):
+            if preference is not None:
+                raise arcade_queue.QueueError("bad_scope", "偏好只能写一次。")
+            preference = tokens.pop().upper()
+    if store_scope and machine is not None:
+        raise arcade_queue.QueueError("bad_scope", "全店队列和机台号不能同时写。")
+    return " ".join(tokens).strip(), machine, preference, store_scope
 
 
 def _cmd_queue_join(bridge, openid, nickname, group_openid, args):
     uid, name, error = _queue_identity(bridge, openid, nickname)
     if error:
         return error
-    store_text, machine_text, preference = _parse_queue_join_args(args)
+    try:
+        store_text, machine_text, preference, store_scope = _parse_queue_join_args(args)
+    except Exception as exc:
+        return _queue_failure(exc)
     default_store = None
     if not store_text:
         default_store, machines = _queue_default_store(bridge, group_openid)
@@ -1136,7 +1174,7 @@ def _cmd_queue_join(bridge, openid, nickname, group_openid, args):
             store, machine_count = arcade_queue.resolve_store(store_text)
         except Exception as exc:
             return _queue_failure(exc)
-    scope = "machine" if machine_text is not None else "store"
+    scope = "store" if store_scope or machine_text is None else "machine"
     try:
         result = arcade_queue.join(
             bridge.data_dir, store["id"], scope=scope, machine_no=machine_text,
