@@ -220,8 +220,9 @@ def _cmd_b50(bridge, openid):
         text = qq_bridge.format_b50_text(summary)
     except qq_bridge.QQBridgeError as exc:
         return _out(exc.message, _site("b50"))
+    caption = "B50 · %s · Rating %s" % (summary.get("player_name") or "当前玩家", summary.get("rating", "—"))
     return _out(text, _site("b50"),
-                card={"type": "b50", "uid": uid, "summary": summary} if uid else None)
+                card={"type": "portrait", "uid": uid, "caption": caption} if uid else None)
 
 
 def _unique_activities(activities):
@@ -299,8 +300,10 @@ def _cmd_ability(bridge, openid):
         "强项：%s" % (_list(strong) or "暂无"),
         "弱项：%s" % (_list(weak) or "暂无"),
     ]
+    name = (data.get("user") or {}).get("name") or "当前玩家"
+    caption = "能力 · %s · Rating %s" % (name, data.get("rating") or data.get("rating_b35") or "—")
     return _out("\n".join(lines), _site("ability"),
-                card={"type": "ability", "uid": uid, "data": data})
+                card={"type": "portrait", "uid": uid, "caption": caption})
 
 
 # --------------------------------------------------------- completion/FCAP

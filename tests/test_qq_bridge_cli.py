@@ -87,6 +87,13 @@ class QQBridgeCliTest(unittest.TestCase):
             self.assertIn("B50", payload["caption"])
             self.assertIn("Rating：15289", payload["fallback_text"])
             self.assertTrue(payload["link"].endswith("#/b50"))
+            ability = self.cli("command", "--openid", openid, "--text", "能力",
+                               env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
+            self.assertEqual(ability.returncode, 0, ability.stderr)
+            ability_payload = json.loads(ability.stdout)
+            self.assertEqual(ability_payload["images"], payload["images"])
+            self.assertIn("能力", ability_payload["caption"])
+            self.assertTrue(ability_payload["link"].endswith("#/ability"))
             for value in (openid, "11753521", self.bridge.internal_token()):
                 self.assertNotIn(value, result.stdout)
                 self.assertNotIn(value, result.stderr)

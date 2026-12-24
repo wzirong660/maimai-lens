@@ -161,8 +161,14 @@ class QQBridgeApiTest(unittest.TestCase):
         self.assertIn("B50", data["caption"])
         self.assertIn("Rating：15289", data["fallback_text"])
         self.assertTrue(data["link"].endswith("#/b50"))
+        status2, data2, raw2 = self.call("POST", "/api/qq/command", port=self.internal_port,
+                                         headers=headers, body={"openid": openid, "text": "能力"})
+        self.assertEqual(status2, 200)
+        self.assertEqual(data2["images"], data["images"])
+        self.assertIn("能力", data2["caption"])
         for value in (openid, "11753521", self.token):
             self.assertNotIn(value, raw)
+            self.assertNotIn(value, raw2)
         status, data, _ = self.call("GET", "/api/qq/status-by-openid?openid=" + openid,
                                     port=self.internal_port, headers=headers)
         self.assertEqual(status, 200)

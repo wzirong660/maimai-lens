@@ -77,7 +77,7 @@ class QQCommandsTest(unittest.TestCase):
         self.assertIn("Rating：15289", b50["reply"])
         self.assertIn("B35 10762 / B15 4527", b50["reply"])
         self.assertIn("完整 B50：", b50["reply"])
-        self.assertEqual(b50.get("card", {}).get("type"), "b50")
+        self.assertEqual(b50.get("card", {}).get("type"), "portrait")
         for value in (self.openid117, "11753521"):
             self.assertNotIn(value, b50["reply"])
         recent = self.text("最近")
@@ -89,7 +89,7 @@ class QQCommandsTest(unittest.TestCase):
         self.assertEqual(review.get("card", {}).get("type"), "review")
         self.assertIn("十段", review["reply"])
         ability = self.text("能力")
-        self.assertEqual(ability.get("card", {}).get("type"), "ability")
+        self.assertEqual(ability.get("card", {}).get("type"), "portrait")
         self.assertIn("覆盖：纳入 1593/1613", ability["reply"])
         self.assertIn("强项：", ability["reply"])
         self.assertIn("弱项：", ability["reply"])
@@ -98,7 +98,7 @@ class QQCommandsTest(unittest.TestCase):
     def test_second_player_and_score_106(self):
         b50 = self.text("B50", self.openid106)
         self.assertIn("Rating：15249", b50["reply"])
-        self.assertEqual(b50.get("card", {}).get("type"), "b50")
+        self.assertEqual(b50.get("card", {}).get("type"), "portrait")
         score = self.text("查成绩 弱虫モンブラン", self.openid106)
         self.assertIn("达成率 101.0000%", score["reply"])
         self.assertEqual(score.get("card", {}).get("type"), "score")

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from maimai_lens import qq_bridge, qq_commands, qq_images
+from maimai_lens import qq_bridge, qq_commands, qq_images, qq_portrait
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -44,14 +45,14 @@ class QQImagesTest(unittest.TestCase):
         cls.patch_outbox.stop()
         cls.tmp.cleanup()
 
-    def assert_card(self, result, openid, uid, expected_link):
+    def assert_card(self, result, openid, uid, expected_link, width=1080):
         self.assertTrue(result["ok"])
         self.assertEqual(len(result["images"]), 1)
         image = Path(result["images"][0])
         self.assertTrue(image.is_file())
         self.assertTrue(str(image.resolve()).startswith(str(self.outbox.resolve())))
-        width, height = png_size(image)
-        self.assertEqual(width, 1080)
+        actual_width, height = png_size(image)
+        self.assertEqual(actual_width, width)
         self.assertGreaterEqual(height, 300)
         self.assertLessEqual(height, 4096)
         self.assertGreater(image.stat().st_size, 10000)
@@ -66,26 +67,26 @@ class QQImagesTest(unittest.TestCase):
 
     def test_priority_cards_117(self):
         expectations = [
-            ("B50", "#/b50"),
-            ("最近", "#/review"),
-            ("查成绩 raputa", "#/chart/1975"),
-            ("回顾", "#/review"),
-            ("能力", "#/ability"),
-            ("练法 raputa", "#/path/1975"),
-            ("完成表", "#/scores"),
-            ("FCAP", "#/scores"),
+            ("B50", "#/b50", 1200),
+            ("最近", "#/review", 1080),
+            ("查成绩 raputa", "#/chart/1975", 1080),
+            ("回顾", "#/review", 1080),
+            ("能力", "#/ability", 1200),
+            ("练法 raputa", "#/path/1975", 1080),
+            ("完成表", "#/scores", 1080),
+            ("FCAP", "#/scores", 1080),
         ]
-        for command, link in expectations:
+        for command, link, width in expectations:
             result = qq_commands.dispatch_rich(self.bridge, self.openid117, command)
-            self.assert_card(result, self.openid117, "11753521", link)
+            self.assert_card(result, self.openid117, "11753521", link, width=width)
         recent = qq_commands.dispatch_rich(self.bridge, self.openid117, "最近")
         self.assertIn("9 条", recent["caption"])
 
     def test_b50_recent_score_106(self):
-        for command, link in (("B50", "#/b50"), ("最近", "#/review"),
-                              ("查成绩 弱虫モンブラン", "#/chart/3955")):
+        for command, link, width in (("B50", "#/b50", 1200), ("最近", "#/review", 1080),
+                                     ("查成绩 弱虫モンブラン", "#/chart/3955", 1080)):
             result = qq_commands.dispatch_rich(self.bridge, self.openid106, command)
-            self.assert_card(result, self.openid106, "10667199", link)
+            self.assert_card(result, self.openid106, "10667199", link, width=width)
 
     def test_generic_cards_and_links(self):
         expectations = [
@@ -107,6 +108,45 @@ class QQImagesTest(unittest.TestCase):
         unplayed = qq_commands.dispatch_rich(self.bridge, self.openid117, "查成绩 火炎地獄")
         self.assertIn("未游玩", unplayed["caption"] + unplayed["fallback_text"])
         self.assertEqual(len(unplayed["images"]), 1)
+
+    def test_b50_and_ability_share_same_full_portrait(self):
+        b50 = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
+        ability = qq_commands.dispatch_rich(self.bridge, self.openid117, "能力")
+        self.assertEqual(b50["images"], ability["images"])
+        self.assertEqual(len(b50["images"]), 1)
+        self.assertEqual(b50["caption"], "B50 · １＋１＝３ · Rating 15289")
+        self.assertEqual(ability["caption"], "能力 · １＋１＝３ · Rating 15289")
+        self.assertIn("#/b50", b50["link"])
+        self.assertIn("#/ability", ability["link"])
+        width, height = png_size(b50["images"][0])
+        self.assertEqual(width, 1200)
+        self.assertEqual(height, 3458)
+        self.assertGreater(Path(b50["images"][0]).stat().st_size, 1000000)
+
+    def test_portrait_payload_uses_current_player_data(self):
+        payload = qq_portrait.build_payload("11753521", self.root)
+        data = payload["data"]
+        self.assertEqual(data["user"]["name"], "１＋１＝３")
+        self.assertEqual(data["rating"], 15289)
+        self.assertEqual(data["score_count"], 1613)
+        self.assertEqual(data["total_pc"], 6929)
+        self.assertEqual(len(data["b35"]), 35)
+        self.assertEqual(len(data["b15"]), 15)
+        self.assertIn("１＋１＝３", json.dumps(payload, ensure_ascii=False))
+        self.assertNotIn("咕咕嘎嘎", json.dumps(payload, ensure_ascii=False))
+        self.assertNotIn("咕咕嘎嘎", (ROOT / "maimai_lens" / "qq_portrait.py").read_text(encoding="utf-8"))
+        self.assertNotIn("咕咕嘎嘎", (ROOT / "web" / "b50poster.js").read_text(encoding="utf-8"))
+
+    def test_portrait_106_generates_full_image(self):
+        result = qq_commands.dispatch_rich(self.bridge, self.openid106, "能力")
+        self.assertTrue(result["images"][0].split("/")[-1].startswith("qq-portrait-"))
+        self.assertIn("能力 · ＳＣｌｕＴｅｒ† · Rating 15249", result["caption"])
+        width, height = png_size(result["images"][0])
+        self.assertEqual(width, 1200)
+        self.assertEqual(height, 3458)
+        payload = qq_portrait.build_payload("10667199", self.root)
+        self.assertEqual(payload["data"]["score_count"], 2277)
+        self.assertEqual(payload["data"]["total_pc"], 11008)
 
     def test_cache_and_render_failure_fallback(self):
         first = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")

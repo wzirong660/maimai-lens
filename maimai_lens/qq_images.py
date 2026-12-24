@@ -495,6 +495,8 @@ def build_html(card, bridge):
 
 def caption(card):
     kind = card.get("type")
+    if kind == "portrait":
+        return card.get("caption") or "玩家能力画像"
     if kind == "b50":
         summary = card.get("summary") or {}
         return "B50 · %s · Rating %s" % (summary.get("player_name") or "当前玩家", summary.get("rating", "—"))
@@ -580,6 +582,9 @@ def render_card(card, bridge):
     """Render one card; return [absolute png path]."""
     if not card:
         return []
+    if card.get("type") == "portrait":
+        from . import qq_portrait
+        return qq_portrait.render(card, bridge)
     browser = _browser()
     OUTBOX.mkdir(parents=True, exist_ok=True)
     try:
