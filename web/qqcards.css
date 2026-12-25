@@ -159,3 +159,27 @@ h1.title { margin: 4px 0 0; font-size: 58px; line-height: 1.04; letter-spacing: 
 .footer { display: flex; justify-content: space-between; gap: 18px; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(73,60,108,0.11); color: var(--faint); font-size: 11px; line-height: 1.45; }
 .footer span:last-child { text-align: right; max-width: 520px; overflow-wrap: anywhere; }
 .small-note { color: var(--faint); font-size: 11px; }
+/* song search + difficulty rings */
+.ring-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin: 2px 0 14px; padding: 10px 16px; border-radius: 16px; background: rgba(255,255,255,0.58); border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.ring-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ring-legend i { font-style: normal; width: 24px; height: 24px; font-size: 12px; }
+.ring-legend em { margin-left: auto; font-style: normal; color: var(--faint); font-size: 13px; }
+.song-list { display: flex; flex-direction: column; gap: 12px; }
+.song-row { display: grid; grid-template-columns: 66px minmax(0,1fr) auto; gap: 16px; align-items: center; padding: 14px 18px; border-radius: 20px; background: var(--panel); border: 1px solid rgba(255,255,255,0.78); box-shadow: 0 8px 26px rgba(82,62,145,0.06), inset 0 1px 0 rgba(255,255,255,0.7); }
+.song-cover { display: block; width: 60px; height: 60px; border-radius: 14px; object-fit: cover; background: linear-gradient(135deg, #f5c7da, #c9d8ff); }
+.song-cover.fallback { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 24px; font-weight: 850; }
+.song-title { font-size: 23px; line-height: 1.25; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-artist { margin-top: 4px; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diff-rings { display: inline-flex; align-items: center; gap: 13px; flex-wrap: nowrap; }
+.diff-pair { display: inline-flex; align-items: center; gap: 6px; }
+.diff-circle { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; color: #fff; font-size: 16px; font-weight: 850; line-height: 1; box-shadow: 0 5px 12px rgba(73,60,108,0.15); }
+.diff-circle.basic { background: #2f8fd6; }
+.diff-circle.advanced { background: #23a06d; }
+.diff-circle.expert { background: #e58920; }
+.diff-circle.master { background: #e13a78; }
+.diff-circle.remaster { background: #7e4fc8; }
+.diff-const { min-width: 34px; color: var(--muted); font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.diff-pair.selected .diff-circle { box-shadow: 0 0 0 4px rgba(225,58,120,0.22), 0 8px 16px rgba(73,60,108,0.18); transform: scale(1.06); }
+.diff-pair.selected .diff-const { color: var(--text); font-weight: 900; }
+.score-diffs { margin-top: 12px; padding: 14px 18px; }
+.score-ring-label { margin-bottom: 9px; color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: 0.03em; }

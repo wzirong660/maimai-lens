@@ -47,7 +47,7 @@ class QQCommandsTest(unittest.TestCase):
         unbound = "fake-cmd-public"
         search = self.text("搜歌 曲师 Kai", unbound)
         self.assertIn("共 8 条", search["reply"])
-        self.assertEqual(search.get("card", {}).get("type"), "generic")
+        self.assertEqual(search.get("card", {}).get("type"), "search")
         calc = self.text("计算 14.0 100.5", unbound)
         self.assertIn("单曲 Rating：315", calc["reply"])
         help_result = self.text("帮助", unbound)
@@ -161,7 +161,8 @@ class QQCommandsTest(unittest.TestCase):
             result = self.text(command)
             self.assertIn(expected, result["reply"], command)
             self.assertIn(link_part, result["link"], command)
-            self.assertEqual(result.get("card", {}).get("type"), "generic", command)
+            expected_type = "generic" if expected == "未收录谱面" else "search"
+            self.assertEqual(result.get("card", {}).get("type"), expected_type, command)
         self.assertIn("未收录谱面", self.text("搜歌 魔法仕掛け")["reply"])
         bad = self.text("搜歌 曲师")
         self.assertIn("需要参数", bad["reply"])

@@ -482,6 +482,27 @@ def _cmd_search(args):
             lines.append("%d. %s · %s %s · 曲师 %s" % (
                 pos, item.get("title") or "—", difficulty, level, item.get("artist") or "未知"))
     reply = "\n".join(lines)
+    songs = []
+    by_song = {}
+    for item in (result.get("items") or [])[:5]:
+        if item.get("kind") != "chart":
+            continue
+        sid = str(item.get("song_id") or "")
+        if not sid:
+            continue
+        song = by_song.get(sid)
+        if song is None:
+            song = {"song_id": sid, "title": item.get("title") or "—",
+                    "artist": item.get("artist") or "", "selected_chart_ids": []}
+            by_song[sid] = song
+            songs.append(song)
+        if item.get("chart_id"):
+            song["selected_chart_ids"].append(item.get("chart_id"))
+    if songs:
+        return _out(reply, link, card={
+            "type": "search", "query": args.strip(), "total": total, "songs": songs,
+            "caption": "搜歌 · %d 条 · %d 首" % (total, len(songs)),
+        })
     return _out(reply, link, card={
         "type": "generic", "title": "搜歌", "subtitle": "前 5 条 · 缺字段不会猜值",
         "caption": "搜歌 · %d 条" % total, "text": reply, "link": link,

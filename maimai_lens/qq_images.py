@@ -34,7 +34,7 @@ from . import ability, player, qq_bridge
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v7"
+CARD_VERSION = "qqcards-v9"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -126,6 +126,47 @@ def _recent_cover(item):
 
 def _cover_row(candidates, title, style="", cls="cover"):
     return _cover(candidates, title, cls=cls, style=style)
+
+
+_DIFF_STYLES = {
+    1: ("B", "basic", "Basic"),
+    2: ("A", "advanced", "Advanced"),
+    3: ("E", "expert", "Expert"),
+    4: ("M", "master", "Master"),
+    5: ("R", "remaster", "Re:Master"),
+}
+
+
+def _song_rows(chart_id=None, song_id=None):
+    """Return every CN difficulty row for one song, ordered Basic -> Re:Master."""
+    sid = str(song_id or _chart_prefix(chart_id) or "")
+    rows = [r for r in _rows()
+            if str(r.get("song_id") or _chart_prefix(r.get("chart_id"))) == sid]
+    return sorted(rows, key=lambda r: (int(r.get("difficulty") or 0), str(r.get("chart_id") or "")))
+
+
+def _difficulty_rings(rows, selected_chart_ids=None):
+    """Four/five colored difficulty circles, each with its constant beside it."""
+    selected = {str(x) for x in (selected_chart_ids or []) if x}
+    parts = []
+    for row in rows or []:
+        try:
+            number = int(row.get("difficulty") or 0)
+        except (TypeError, ValueError):
+            continue
+        label, cls, name = _DIFF_STYLES.get(number, (None, None, None))
+        if not label:
+            continue
+        chosen = " selected" if str(row.get("chart_id") or "") in selected else ""
+        level = _level(row.get("level_num"))
+        parts.append(
+            '<span class="diff-pair%s" title="%s %s">'
+            '<span class="diff-circle %s">%s</span>'
+            '<span class="diff-const">%s</span></span>' % (
+                chosen, _e(name), _e(level), cls, label, _e(level)))
+    if not parts:
+        return ""
+    return '<div class="diff-rings">%s</div>' % "".join(parts)
 
 
 def _footer(note, link, generated_at=None):
@@ -305,6 +346,10 @@ def _score_card(card, bridge):
             _e(_num(score.get("play_count"))), _e(score.get("fc") or "—"), _e(score.get("fs") or "—"))
     if card.get("missing_features"):
         body += '<p class="note">features 未收录：定数、BPM 等字段未知，不伪造；该曲不参与单曲 Rating。</p>'
+    rings = _difficulty_rings(_song_rows(target.get("chart_id")), [target.get("chart_id")])
+    if rings:
+        body += ('<section class="panel score-diffs"><div class="score-ring-label">这首歌的全难度定数</div>%s</section>'
+                 % rings)
     note = "单曲成绩来自当前全成绩；PC/FC/FS 来自最近完整扫码，自动更新可能陈旧"
     return _page(body, _footer(note, _site("chart/%s" % card.get("index")) if card.get("index") is not None
                               else _site("charts?" + urllib.parse.urlencode({"q": target.get("title", "")}))))
@@ -390,6 +435,9 @@ def _chain_card(card, bridge):
                 '<div class="top-right"><span class="rating-label">能力带</span><span class="rating-big" style="font-size:34px">%s–%s</span><div class="sub-stats">%s</div></div>' % (
                     _e(_level(band.get("comfort_low"))), _e(_level(band.get("comfort_high"))),
                     _e("建议拆 %d 次" % sessions if sessions > 1 else "建议 1 次完成")))
+    rings = _difficulty_rings(_song_rows(target.get("chart_id")), [target.get("chart_id")])
+    if rings:
+        body += '<div class="panel" style="padding:11px 18px;margin-bottom:12px">%s</div>' % rings
     rows = []
     for i, step in enumerate(path, start=1):
         role = step.get("role") or "练习"
@@ -466,6 +514,9 @@ def _random_card(card, bridge):
         entry = card.get("entry") or {}
         title = entry.get("title") or "—"
         body = _top("RANDOM", "随机推分", "全 CN 曲池")
+        entry_rings = _difficulty_rings(_song_rows(entry.get("chart_id")), [entry.get("chart_id")])
+        if entry_rings:
+            body += '<div class="panel" style="padding:11px 18px;margin-bottom:12px">%s</div>' % entry_rings
         body += ('<section class="panel random-card"><div>%s</div><div>'
                  '<h2 class="random-title">%s</h2>'
                  '<p class="random-meta">%s · 定数 %s</p>'
@@ -489,6 +540,9 @@ def _random_card(card, bridge):
                        for hit in (rec.get("group_hits") or [])[:3])
     weak = "、".join(hit.get("tag") for hit in (rec.get("weak_hits") or [])[:3])
     body = _top("RANDOM PUSH", "随机推分", "全 CN 曲池 · 强项匹配 + 吃分门槛")
+    rec_rings = _difficulty_rings(_song_rows(rec.get("chart_id")), [rec.get("chart_id")])
+    if rec_rings:
+        body += '<div class="panel" style="padding:11px 18px;margin-bottom:12px">%s</div>' % rec_rings
     body += ('<section class="panel random-card"><div>%s</div>'
              '<div class="random-main">'
              '<div class="random-badges"><span class="random-badge">%s</span>'
@@ -523,6 +577,40 @@ def _generic_card(card, bridge):
     return _page(body, _footer(note, card.get("link") or _site()))
 
 
+def _search_card(card, bridge):
+    songs = card.get("songs") or []
+    total = card.get("total", len(songs))
+    body = _top("SONG SEARCH", "搜歌",
+                "%s · 匹配 %s 条谱面 · %d 首歌" % (
+                    card.get("query") or "关键词", total, len(songs)))
+    body += ('<div class="ring-legend">'
+             '<span><i class="diff-circle basic">B</i>Basic</span>'
+             '<span><i class="diff-circle advanced">A</i>Advanced</span>'
+             '<span><i class="diff-circle expert">E</i>Expert</span>'
+             '<span><i class="diff-circle master">M</i>Master</span>'
+             '<span><i class="diff-circle remaster">R</i>Re:Master</span>'
+             '<em>圈旁数字 = 定数</em></div>')
+    rows_html = []
+    for song in songs:
+        sid = song.get("song_id")
+        title = song.get("title") or "—"
+        rings = _difficulty_rings(_song_rows(song_id=sid), song.get("selected_chart_ids"))
+        if not rings:
+            continue
+        rows_html.append(
+            '<div class="song-row">%s'
+            '<div class="song-info"><div class="song-title">%s</div>'
+            '<div class="song-artist">%s</div></div>'
+            '%s</div>' % (
+                _cover([sid], title, cls="song-cover"),
+                _e(title), _e(song.get("artist") or "曲师未知"), rings))
+    if not rows_html:
+        raise RuntimeError("search card has no chart rows")
+    body += '<div class="song-list">%s</div>' % "".join(rows_html)
+    note = "定数来自当前 CN 曲库；圈内字母按 B/A/E/M/R 对应五种难度，圈旁是定数。"
+    return _page(body, _footer(note, _site("charts")))
+
+
 def build_html(card, bridge):
     kind = card.get("type")
     if kind == "b50":
@@ -543,6 +631,8 @@ def build_html(card, bridge):
         return _random_card(card, bridge)
     if kind == "generic":
         return _generic_card(card, bridge)
+    if kind == "search":
+        return _search_card(card, bridge)
     raise ValueError("unknown card type: %s" % kind)
 
 
@@ -596,6 +686,8 @@ def caption(card):
                 rec.get("title") or "—", rec.get("difficulty_name") or "难度未知", status)
         entry = card.get("entry") or {}
         return "随机 · %s · %s" % (entry.get("title") or "—", entry.get("level_index") or "难度未知")
+    if kind == "search":
+        return "搜歌 · %s 条 · %s 首" % (card.get("total", "—"), len(card.get("songs") or []))
     return card.get("caption") or card.get("title") or "查询结果"
 
 
@@ -641,6 +733,11 @@ def _cache_parts(card, bridge):
     if card.get("type") == "generic":
         parts.append("text:%s" % hashlib.sha256(str(card.get("text") or "").encode("utf-8")).hexdigest())
         parts.append("title:%s" % str(card.get("title") or ""))
+    if card.get("type") == "search":
+        parts.append("search:%s" % hashlib.sha256(str((
+            card.get("query"), card.get("total"),
+            [(s.get("song_id"), tuple(s.get("selected_chart_ids") or [])) for s in (card.get("songs") or [])],
+        )).encode("utf-8")).hexdigest())
     return "\n".join(parts)
 
 

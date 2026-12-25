@@ -129,6 +129,18 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("未游玩", unplayed["caption"] + unplayed["fallback_text"])
         self.assertEqual(len(unplayed["images"]), 1)
 
+    def test_search_and_score_difficulty_rings(self):
+        search = qq_commands.dispatch(self.bridge, self.openid117, "搜歌 曲师 Kai")
+        self.assertEqual(search["card"]["type"], "search")
+        html = qq_images.build_html(search["card"], self.bridge)
+        self.assertIn("diff-circle basic", html)
+        self.assertIn("diff-const", html)
+        self.assertIn("song-row", html)
+        score = qq_commands.dispatch(self.bridge, self.openid117, "查成绩 raputa")
+        score_html = qq_images.build_html(score["card"], self.bridge)
+        self.assertIn("这首歌的全难度定数", score_html)
+        self.assertIn("diff-circle master", score_html)
+
     def test_b50_and_ability_use_focused_cards(self):
         b50 = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         ability = qq_commands.dispatch_rich(self.bridge, self.openid117, "能力")
