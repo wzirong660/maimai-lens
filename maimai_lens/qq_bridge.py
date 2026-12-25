@@ -674,7 +674,7 @@ class QQBridge:
         if not uid:
             raise QQBridgeError(
                 "not_bound",
-                "该 QQ 尚未绑定网站账号。请先到网站 B50 页生成绑定码（%s），再在群里 @机器人 直接发“绑定 123456”。" %
+                "该 QQ 尚未绑定网站账号。请先到网站 B50 页生成绑定码（%s），再在群里直接发“绑定 123456”。" %
                 (_public_url() + "/#/b50"),
             )
         return self.b50_for_uid(uid, rows=rows)
