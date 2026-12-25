@@ -57,7 +57,7 @@ class QQBridgeCliTest(unittest.TestCase):
         self.assertIn("已解绑", result.stdout)
         result = self.cli("handle", "--openid", openid, "--text", "B50")
         self.assertIn("尚未绑定", result.stdout)
-        self.assertIn("https://maimai-lens.tail2adf91.ts.net/#/b50", result.stdout)
+        self.assertIn("https://maimai-lens.top/#/b50", result.stdout)
 
     def test_plain_group_commands_and_special_symbols(self):
         result = self.cli("handle", "--openid", "fake-cli-unbound", "--text", "B50")
@@ -91,7 +91,7 @@ class QQBridgeCliTest(unittest.TestCase):
                                env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
             self.assertEqual(ability.returncode, 0, ability.stderr)
             ability_payload = json.loads(ability.stdout)
-            self.assertEqual(ability_payload["images"], payload["images"])
+            self.assertNotEqual(ability_payload["images"], payload["images"])
             self.assertIn("能力", ability_payload["caption"])
             self.assertTrue(ability_payload["link"].endswith("#/ability"))
             for value in (openid, "11753521", self.bridge.internal_token()):

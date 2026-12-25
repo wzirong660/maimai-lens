@@ -581,7 +581,7 @@ def _search_card(card, bridge):
     songs = card.get("songs") or []
     total = card.get("total", len(songs))
     body = _top("SONG SEARCH", "搜歌",
-                "%s · 匹配 %s 条谱面 · %d 首歌" % (
+                "%s · 共 %s 条谱面 · 图中 %d 首歌" % (
                     card.get("query") or "关键词", total, len(songs)))
     body += ('<div class="ring-legend">'
              '<span><i class="diff-circle basic">B</i>Basic</span>'
@@ -607,7 +607,7 @@ def _search_card(card, bridge):
     if not rows_html:
         raise RuntimeError("search card has no chart rows")
     body += '<div class="song-list">%s</div>' % "".join(rows_html)
-    note = "定数来自当前 CN 曲库；圈内字母按 B/A/E/M/R 对应五种难度，圈旁是定数。"
+    note = "圈内字母按 B/A/E/M/R 对应五种难度，圈旁是定数；本首歌所有难度都列出，高亮圈 = 本次命中的难度。"
     return _page(body, _footer(note, _site("charts")))
 
 
@@ -687,7 +687,7 @@ def caption(card):
         entry = card.get("entry") or {}
         return "随机 · %s · %s" % (entry.get("title") or "—", entry.get("level_index") or "难度未知")
     if kind == "search":
-        return "搜歌 · %s 条 · %s 首" % (card.get("total", "—"), len(card.get("songs") or []))
+        return "搜歌 · %s 条谱面 · 图中 %s 首歌" % (card.get("total", "—"), len(card.get("songs") or []))
     return card.get("caption") or card.get("title") or "查询结果"
 
 

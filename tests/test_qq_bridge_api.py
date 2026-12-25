@@ -164,7 +164,7 @@ class QQBridgeApiTest(unittest.TestCase):
         status2, data2, raw2 = self.call("POST", "/api/qq/command", port=self.internal_port,
                                          headers=headers, body={"openid": openid, "text": "能力"})
         self.assertEqual(status2, 200)
-        self.assertEqual(data2["images"], data["images"])
+        self.assertNotEqual(data2["images"], data["images"])
         self.assertIn("能力", data2["caption"])
         for value in (openid, "11753521", self.token):
             self.assertNotIn(value, raw)

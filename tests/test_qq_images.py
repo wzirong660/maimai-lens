@@ -92,9 +92,6 @@ class QQImagesTest(unittest.TestCase):
             ("查成绩 raputa", "#/chart/1975", 1080),
             ("回顾", "#/review", 1080),
             ("能力", "#/ability", 1080),
-            ("练法 raputa", "#/path/1975", 1080),
-            ("完成表", "#/scores", 1080),
-            ("FCAP", "#/scores", 1080),
         ]
         for command, link, width in expectations:
             result = qq_commands.dispatch_rich(self.bridge, self.openid117, command)
@@ -112,14 +109,18 @@ class QQImagesTest(unittest.TestCase):
         expectations = [
             ("搜歌 曲师 Kai", "#/charts?artist=Kai"),
             ("机厅 广州", "#/arcades"),
-            ("地图", "#/arcades"),
-            ("计算 14.0 100.5", "#/b50"),
             ("帮助", "/"),
-            ("猜歌", "#/charts"),
         ]
         for command, link in expectations:
             result = qq_commands.dispatch_rich(self.bridge, self.openid117, command)
             self.assert_card(result, self.openid117, "11753521", link)
+
+    def test_removed_commands_return_text_hint_not_card(self):
+        for command in ("随机", "练法 raputa", "计算 14.0 100.5", "猜歌", "地图", "服务器", "完成表"):
+            result = qq_commands.dispatch_rich(self.bridge, self.openid117, command)
+            self.assertEqual(result["images"], [], command)
+            self.assertIn("QQ群已精简", result["caption"], command)
+            self.assertEqual(result["caption"], result["fallback_text"], command)
 
     def test_missing_and_unplayed_score_cards(self):
         missing = qq_commands.dispatch_rich(self.bridge, self.openid117, "查成绩 魔法仕掛け")
@@ -132,10 +133,19 @@ class QQImagesTest(unittest.TestCase):
     def test_search_and_score_difficulty_rings(self):
         search = qq_commands.dispatch(self.bridge, self.openid117, "搜歌 曲师 Kai")
         self.assertEqual(search["card"]["type"], "search")
-        html = qq_images.build_html(search["card"], self.bridge)
+        card = search["card"]
+        self.assertEqual(card["total"], 8)
+        self.assertEqual(card["caption"], "搜歌 · 8 条谱面 · 图中 2 首歌")
+        self.assertIn("共 8 条谱面", search["reply"])
+        html = qq_images.build_html(card, self.bridge)
         self.assertIn("diff-circle basic", html)
         self.assertIn("diff-const", html)
         self.assertIn("song-row", html)
+        self.assertIn("高亮圈", html)
+        self.assertIn("所有难度都列出", html)
+        selected = sum(len(song.get("selected_chart_ids") or []) for song in card["songs"])
+        self.assertGreater(selected, 0)
+        self.assertEqual(html.count("diff-pair selected"), selected)
         score = qq_commands.dispatch(self.bridge, self.openid117, "查成绩 raputa")
         score_html = qq_images.build_html(score["card"], self.bridge)
         self.assertIn("这首歌的全难度定数", score_html)
@@ -182,14 +192,6 @@ class QQImagesTest(unittest.TestCase):
         payload = qq_portrait.build_payload("10667199", self.root)
         self.assertEqual(payload["data"]["score_count"], 2277)
         self.assertEqual(payload["data"]["total_pc"], 11008)
-
-    def test_random_push_card(self):
-        result = qq_commands.dispatch_rich(self.bridge, self.openid117, "随机")
-        self.assert_card(result, self.openid117, "11753521", result["link"], 1080)
-        self.assertIn("随机推分", result["caption"])
-        self.assertIn("全 CN 池", result["fallback_text"])
-        self.assertIn("为什么能吃分", result["fallback_text"])
-        self.assertTrue(result["images"][0].endswith(".jpg"))
 
     def test_ability_compact_card_hand_display_label(self):
         card = {

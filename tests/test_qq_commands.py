@@ -35,8 +35,7 @@ class QQCommandsTest(unittest.TestCase):
 
     def test_personal_commands_prompt_when_unbound(self):
         unbound = "fake-cmd-unbound"
-        for command in ("B50", "查分", "回顾", "最近", "最近游玩", "查成绩 raputa",
-                        "能力", "分析", "完成表", "未完成", "定数表", "FCAP", "FC/AP", "随机", "随机推分"):
+        for command in ("B50", "查分", "回顾", "最近", "最近游玩", "查成绩 raputa", "能力", "分析"):
             result = self.text(command, unbound)
             self.assertTrue(result.get("ok"), command)
             self.assertIn("绑定", result.get("reply", ""), command)
@@ -48,28 +47,14 @@ class QQCommandsTest(unittest.TestCase):
         search = self.text("搜歌 曲师 Kai", unbound)
         self.assertIn("共 8 条", search["reply"])
         self.assertEqual(search.get("card", {}).get("type"), "search")
-        calc = self.text("计算 14.0 100.5", unbound)
-        self.assertIn("单曲 Rating：315", calc["reply"])
         help_result = self.text("帮助", unbound)
-        for word in ("B50", "回顾", "能力", "搜歌", "练法", "机厅", "计算", "猜歌", "绑定", "查成绩"):
+        for word in ("B50", "回顾", "能力", "搜歌", "机厅", "绑定", "查成绩"):
             self.assertIn(word, help_result["reply"])
         self.assertNotIn("token", help_result["reply"].lower())
+        self.assertIn("QQ群已精简", help_result["reply"])
         arcade = self.text("机厅 广州", unbound)
         self.assertIn("舞萌", arcade["reply"])
         self.assertIn("可地图", arcade["reply"])
-        mapped = self.text("地图", unbound)
-        self.assertIn("全国机厅", mapped["reply"])
-        fortune = self.text("今日运势", unbound)
-        self.assertIn("仅供娱乐", fortune["reply"])
-        self.assertIn("访客", fortune["reply"])
-        guess = self.text("猜歌", unbound)
-        self.assertIn("猜歌", guess["reply"])
-        self.assertEqual(guess.get("card", {}).get("type"), "generic")
-        letters = self.text("开字母", unbound)
-        self.assertIn("遮字", letters["reply"])
-        chain = self.text("练法 raputa", unbound)
-        self.assertIn("未绑定", chain["reply"])
-        self.assertIn("能力带", chain["reply"])
 
     def test_b50_review_ability_real_117(self):
         b50 = self.text("B50")
@@ -105,25 +90,6 @@ class QQCommandsTest(unittest.TestCase):
         recent = self.text("最近", self.openid106)
         self.assertEqual(recent.get("card", {}).get("type"), "recent")
         self.assertNotIn("11753521", recent["reply"])
-
-    def test_completion_and_fcap(self):
-        done = self.text("完成表")
-        self.assertIn("完成 1555", done["reply"])
-        self.assertIn("未完成 23", done["reply"])
-        self.assertIn("未游玩 4067", done["reply"])
-        self.assertEqual(done["card"]["kind"], "complete")
-        incomplete = self.text("未完成")
-        self.assertIn("未完成（有成绩但达成率 <80%）", incomplete["reply"])
-        self.assertEqual(incomplete["card"]["kind"], "incomplete")
-        const = self.text("定数表")
-        self.assertIn("定数表", const["reply"])
-        self.assertEqual(const["card"]["kind"], "constant")
-        fcap = self.text("FCAP")
-        self.assertIn("FC 257 / FC+ 123 / AP 50 / AP+ 11", fcap["reply"])
-        self.assertIn("FS/SYNC", fcap["reply"])
-        self.assertEqual(fcap["card"]["kind"], "fc")
-        fcap_slash = self.text("FC/AP")
-        self.assertEqual(fcap_slash["card"]["kind"], "fc")
 
     def test_score_command_edges(self):
         normal = self.text("查成绩 raputa")
@@ -167,125 +133,6 @@ class QQCommandsTest(unittest.TestCase):
         bad = self.text("搜歌 曲师")
         self.assertIn("需要参数", bad["reply"])
 
-    def test_chain_command_and_aliases(self):
-        result = self.text("练法 raputa")
-        self.assertIn("共 10 首", result["reply"])
-        self.assertIn("能力带：13.2–14.0", result["reply"])
-        self.assertIn("建议 1 次完成", result["reply"])
-        self.assertIn("#/path/1975", result["link"])
-        self.assertEqual(result["card"]["type"], "chain")
-        alias = self.text("链法 11662-5")
-        self.assertIn("raputa[DX]", alias["reply"])
-        self.assertIn("#/path/1975", alias["link"])
-        unbound = self.text("练法 raputa", "fake-cmd-chain-unbound")
-        self.assertIn("未绑定", unbound["reply"])
-        not_cn = self.text("练法 10560-2")
-        self.assertIn("国服", not_cn["reply"])
-        not_found = self.text("练法 不存在的曲名xyz")
-        self.assertIn("找不到这首歌", not_found["reply"])
-
-    def test_arcades_map_status(self):
-        arcade = self.text("机厅 广州")
-        self.assertIn("舞萌", arcade["reply"])
-        self.assertIn("可地图", arcade["reply"])
-        self.assertTrue(arcade["card"]["type"] == "generic")
-        mapped = self.text("地图")
-        self.assertIn("舞萌 3531 家", mapped["reply"])
-        self.assertEqual(mapped["card"]["type"], "generic")
-        payload = {
-            "ok": True, "available": True, "data": {
-                "verdict": "ok", "verdict_text": "正常", "summary": "一切正常",
-                "timestamp": "2026-12-24T06:00:00+08:00",
-            }, "fetched_at": "2026-12-24T06:00:00+08:00",
-        }
-        with mock.patch.object(arcades, "status", return_value=payload):
-            status = self.text("状态")
-        self.assertIn("服务器：正常", status["reply"])
-        self.assertIn("数据时间：", status["reply"])
-        self.assertIn("来源 isMaiDown", status["reply"])
-        self.assertEqual(status["card"]["type"], "generic")
-        with mock.patch.object(arcades, "status", return_value={"ok": False, "available": False}):
-            failed = self.text("服务器")
-        self.assertIn("暂不可用", failed["reply"])
-        self.assertNotIn("card", failed)
-
-    def test_random_push_20_samples_and_alias(self):
-        modes = set()
-        seen = set()
-        for _ in range(20):
-            result = self.text("随机")
-            rec = result["card"]["recommendation"]
-            modes.add(rec["mode"])
-            seen.add(rec["chart_id"])
-            self.assertLess(rec["current_ach"] if rec["current_ach"] is not None else 0, 100.5)
-            self.assertTrue(rec["strong_hits"])
-            if rec["mode"] == "unplayed":
-                self.assertTrue(rec["estimated"])
-                self.assertIn("预估", result["reply"])
-            if rec["mode"] != "b50":
-                self.assertGreater(rec["target_rating"], rec["floor"])
-            self.assertIn("为什么能吃分", result["reply"])
-        self.assertIn("b50", modes)
-        self.assertTrue(any(mode in ("played_out", "unplayed") for mode in modes))
-        self.assertGreater(len(seen), 1)
-        alias = self.text("随机推分")
-        self.assertEqual(alias["card"]["type"], "random")
-        self.assertIn("全 CN 池", alias["reply"])
-
-    def test_random_push_hand_group_display_label(self):
-        rec = {
-            "chart_id": "11662-5", "title": "raputa[DX]", "difficulty_name": "Master",
-            "level_num": 14.9, "mode": "b50", "estimated": False,
-            "strong_hits": [{"tag": "BPM突变", "residual": 1.153}],
-            "group_hits": [{"group": "手", "residual": 0.5}, {"group": "交互", "residual": 0.4}],
-            "weak_hits": [], "reason": "当前在 B50 内，下一档可涨。",
-            "current_ach": 100.0, "next_ach": 100.5, "current_rating": 300,
-            "target_rating": 310, "gain": 10,
-        }
-        with mock.patch.object(qq_commands.recommend, "recommend", return_value={
-            "ok": True, "recommendation": rec, "definition": "全 CN 池口径",
-        }):
-            result = self.text("随机推分")
-        self.assertIn("能力组：手序（+0.50）", result["reply"])
-        self.assertNotIn("能力组：手（+0.50）", result["reply"])
-        self.assertEqual(result["card"]["type"], "random")
-
-    def test_random_push_empty_state_has_no_fallback(self):
-        with mock.patch.object(qq_commands.recommend, "recommend", return_value={
-            "ok": True, "recommendation": None, "candidate": None, "empty": True,
-            "message": "当前没有同时满足强项 + 吃分的推荐（已排除 100.5%+）。",
-        }):
-            result = self.text("随机")
-        self.assertTrue(result["ok"])
-        self.assertIn("当前没有同时满足强项 + 吃分", result["reply"])
-        self.assertNotIn("card", result)
-
-    def test_random_fortune_calc_help_and_unknown(self):
-        random_result = self.text("随机")
-        self.assertIn("随机推分（全 CN 池", random_result["reply"])
-        self.assertIn("为什么能吃分", random_result["reply"])
-        self.assertEqual(random_result["card"]["type"], "random")
-        rec = random_result["card"]["recommendation"]
-        self.assertLess(rec["current_ach"] if rec["current_ach"] is not None else 0, 100.5)
-        self.assertTrue(rec["strong_hits"])
-        self.assertTrue("B50" in random_result["reply"])
-        fortune = self.text("今日运势")
-        self.assertIn("今日签（仅供娱乐）", fortune["reply"])
-        expected = qq_commands._fortune("１＋１＝３|15296")
-        self.assertIn(expected["name"], fortune["reply"])
-        calc = self.text("计算 14.0 100.5")
-        self.assertIn("315", calc["reply"])
-        self.assertEqual(calc["card"]["title"], "单曲 Rating 计算")
-        bad_calc = self.text("计算 14")
-        self.assertIn("用法：计算", bad_calc["reply"])
-        help_result = self.text("菜单")
-        self.assertIn("FCAP/FC/AP", help_result["reply"])
-        self.assertIn("查成绩", help_result["reply"])
-        unknown = self.text("随便说点什么")
-        self.assertIn("没听懂", unknown["reply"])
-        special = self.text("!B50")
-        self.assertIn("不需要", special["reply"])
-
     def test_fuzzy_phrases_route_to_commands(self):
         b50 = self.text("帮我看看我的 B50")
         self.assertIn("玩家：", b50["reply"])
@@ -295,42 +142,24 @@ class QQCommandsTest(unittest.TestCase):
         ability = self.text("我强不强")
         self.assertIn("强项：", ability["reply"])
         help_result = self.text("你能干嘛")
-        self.assertIn("可用命令", help_result["reply"])
+        self.assertIn("QQ群精简版", help_result["reply"])
         bind = self.text("怎么绑定")
         self.assertIn("用法：绑定", bind["reply"])
         search = self.text("帮我找歌 曲师 Kai")
         self.assertIn("共 8 条", search["reply"])
-        status = self.text("服务器挂了吗")
-        self.assertNotIn("没听懂", status["reply"])
-        fortune = self.text("今天运势")
-        self.assertIn("今日签", fortune["reply"])
         unknown = self.text("今天好热啊")
         self.assertIn("没听懂", unknown["reply"])
 
-    def test_games_are_per_openid_and_answerable(self):
-        first = self.text("猜歌", "fake-game-a")
-        self.assertEqual(first["card"]["type"], "generic")
-        state = self.bridge.get_state("fake-game-a", "game")
-        self.assertEqual(state["mode"], "guess")
-        options = state["options"]
-        correct_index = options.index(state["title"])
-        answer = "ABCD"[correct_index]
-        response = self.text(answer, "fake-game-a")
-        self.assertIn("答对了", response["reply"])
-        self.assertIsNone(self.bridge.get_state("fake-game-a", "game"))
-        self.assertIsNone(self.bridge.get_state("fake-game-b", "game"))
-        # letters flow
-        start = self.text("开字母", "fake-game-b")
-        self.assertIn("遮字", start["reply"])
-        state2 = self.bridge.get_state("fake-game-b", "game")
-        print_guess = state2["visible"][:]
-        reveal = self.text("开字", "fake-game-b")
-        self.assertIn("遮字", reveal["reply"])
-        state3 = self.bridge.get_state("fake-game-b", "game")
-        self.assertEqual(len(state3["visible"]), len(print_guess) + 1)
-        answer2 = self.text(state2["title"], "fake-game-b")
-        self.assertIn("答对了", answer2["reply"])
-        self.assertIsNone(self.bridge.get_state("fake-game-b", "game"))
+    def test_removed_commands_are_trimmed_with_site_hint(self):
+        # These QQ group features moved to the website. They must not execute
+        # and must return the same short pointer, for exact and fuzzy forms.
+        commands = ["练法 raputa", "链法 11662-5", "随机", "随机推分", "今日运势", "运势",
+                    "计算 14.0 100.5", "猜歌", "开字母", "完成表", "未完成", "定数表",
+                    "FCAP", "FC/AP", "地图", "状态", "服务器", "服务器挂了吗"]
+        for command in commands:
+            result = self.text(command)
+            self.assertIn("QQ群已精简，去网站用；发 帮助 看可用命令。", result["reply"], command)
+            self.assertNotIn("card", result, command)
 
     def test_bind_unbind_confirmation_on_fresh_store(self):
         with tempfile.TemporaryDirectory() as td:

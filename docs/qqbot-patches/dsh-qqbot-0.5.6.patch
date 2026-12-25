@@ -1,0 +1,199 @@
+diff -ruN a/lib/gateway/middleware-setup.js b/lib/gateway/middleware-setup.js
+--- a/lib/gateway/middleware-setup.js	2026-12-26 01:19:52
++++ b/lib/gateway/middleware-setup.js	2026-12-26 01:26:42
+@@ -5,6 +5,35 @@
+ import { createMessageHandlingMiddleware } from "../middleware/message-handling.js";
+ import { getHistoryStore, historyGroupKey } from "../features/history-store.js";
+ import { messageSenderName } from "../shared/message-sender-name.js";
++
++
++const GROUP_ACK_LINES = [
++    "奶萌看看，稍等～",
++    "来啦来啦，奶萌翻翻小本本～",
++    "让奶萌瞅一眼，马上！",
++    "嘿嘿，交给我！",
++    "奶萌翻翻小本本……稍等！",
++    "小场面，奶萌这就查～",
++    "啊？这个我得看看，等我一下～",
++    "收到收到，奶萌这就去～",
++];
++const ACK_SKIP_RE = /^(?:奶萌)?\s*(?:在吗|在不在|你好|哈喽|嗨|你是谁|你叫什么)|^(?:帮助|菜单|help)$/i;
++function pickAckLine() {
++    return GROUP_ACK_LINES[Math.floor(Math.random() * GROUP_ACK_LINES.length)];
++}
++
++const GROUP_WAKE_RE = /奶萌|^(?:@\S+\s*)?(?:b50|查分|查成绩(?:\s.*)?|最近(?:游玩)?|回顾|能力|分析|帮助|菜单|我的绑定|解绑|确认解绑|绑定(?:\s.*)?|搜歌(?:\s.*)?|机厅(?:\s.*)?|排队.*|取消.*|我的排队|排队情况.*|完成.*|默认店.*)(?:$|[\s?？!！。])|^(?:在吗|在不在|你好|哈喽|嗨|你是谁|你叫什么)(?:$|[\s?？!！。~～])/i;
++const RETIRED_QQ_RE = /(?:完成表|未完成表|未完成|定数表|fcap|fc\/ap|(?:^|\s)(?:fc|ap)(?:\s|$)|练法|链法|随机推分|随机|今日运势|运势|计算|猜歌|开字母|开字|地图|服务器状态|服务器|状态)/i;
++const FUZZY_WAKE_RE = /(?:我.{0,6}(?:强|水平|实力|能力|打得|成绩|怎么样|如何)|帮我.{0,4}(?:看|查|找|搜|排|绑定|分析)|怎么.{0,3}(?:绑定|用|玩|弄)|你能.{0,4}(?:干|做|嘛|啥)|什么水平|强不强|强弱|强项|弱项|曲师|bpm|定数|最近.{0,4}(?:打|玩|成绩|活动|表现|怎么样|如何)|回顾一下)/i;
++function shouldWakeUnmentionedGroup(content) {
++    const text = String(content || "").replace(/<@!?\d+>/g, "").trim();
++    if (!text) return false;
++    return GROUP_WAKE_RE.test(text) || FUZZY_WAKE_RE.test(text);
++}
++
++
++const PRIVACY_RECALL_RE = /(?:绑定|绑定码|绑定账号|绑一下|换绑|重新绑定)[^\d]{0,6}\d{6}\b|(?:qq|扣扣|q号|qq号|q号码)\s*(?:号|号码)?\s*[:：=]?\s*[1-9]\d{4,11}\b|(?:手机|电话|tel|phone)\s*(?:号|号码)?\s*[:：=]?\s*1[3-9]\d{9}\b|(?:身份证|身份证号)\s*(?:号码)?\s*[:：=]?\s*\d{17}[\dXx]\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?:openid|open\s*id|用户标识|用户openid|玩家标识)\s*[:：=]?\s*[A-Za-z0-9_-]{16,64}\b|(?:uid|player\s*uid|玩家uid|玩家号)\s*[:：=]?\s*\d{5,12}\b/i;
++
+ export function setupMiddlewares(bot, config, manager, logger) {
+     // 1. 错误兜底（最外层洋葱皮）
+     bot.use(errorHandler());
+@@ -59,8 +88,54 @@
+             return historyGroupKey(config.appId, gid);
+         },
+     }));
+-    // 5. 群聊 @bot 门控
++    // 5. 群聊隐私消息自动撤回（需机器人是群管理员；只做静默删除）
++    bot.use(async (ctx, next) => {
++        if (ctx.message.kind === "group" && PRIVACY_RECALL_RE.test(String(ctx.message.content || ""))) {
++            try {
++                await bot.recallMessage({ scope: "group", targetId: ctx.message.groupOpenid }, ctx.message.messageId);
++                logger.info("privacy recall: recalled group message " + String(ctx.message.messageId || ""));
++            } catch (err) {
++                logger.warn("privacy recall failed: " + (err instanceof Error ? err.message : String(err)));
++            }
++        }
++        await next();
++    });
++    // 6. 无 @ 时的低成本唤醒门控：只让像命令/在叫机器人的消息进入 LLM
++    if (config.requireMention === false) {
++        bot.use(async (ctx, next) => {
++            if (ctx.message.kind !== "group") { await next(); return; }
++            if (ctx.message.rawEventType === "GROUP_AT_MESSAGE_CREATE") { await next(); return; }
++            const gid = ctx.message.groupOpenid || "group";
++            if (String(ctx.message.content || "").trim().startsWith("/")) { await next(); return; }
++            if (RETIRED_QQ_RE.test(String(ctx.message.content || ""))) {
++                try {
++                    await bot.sendMarkdown({ scope: "group", targetId: gid }, "QQ群已精简，去网站用；发 帮助 看可用命令。");
++                } catch (err) {
++                    logger.warn("retired command notice failed: " + (err instanceof Error ? err.message : String(err)));
++                }
++                ctx.stop("retired-qq-command");
++                return;
++            }
++            if (shouldWakeUnmentionedGroup(ctx.message.content)) { await next(); return; }
++            ctx.stop("unmentioned-non-command");
++        });
++    }
++    // 6. 群聊 @bot 门控
+     bot.use(mention);
++    // 6. 群聊先应一声，再执行命令/发图（用户要求：先说话，再发图片或执行命令）
++    bot.use(async (ctx, next) => {
++        if (ctx.message.kind === "group") {
++            const text = String(ctx.message.content || "").trim();
++            if (text && !text.startsWith("/") && !PRIVACY_RECALL_RE.test(text) && !ACK_SKIP_RE.test(text)) {
++                try {
++                    await bot.sendMarkdown({ scope: "group", targetId: ctx.message.groupOpenid }, pickAckLine());
++                } catch (err) {
++                    logger.warn("group ack failed: " + (err instanceof Error ? err.message : String(err)));
++                }
++            }
++        }
++        await next();
++    });
+     // 6. 内容清洗（去 @marker、表情标签、多余空白）
+     bot.use(contentSanitizer({
+         parseFaceTags: true,
+@@ -74,7 +149,29 @@
+         autoHelp: false,
+         commands: buildCommandList({ manager, config, logger }),
+     });
+-    bot.use(slash.middleware);
++    // The SDK slashCommand only accepts group commands when the message is an
++    // @-message.  This profile runs with requireMention=false, so for group
++    // slash commands we temporarily satisfy that check; non-slash messages are
++    // still controlled by the wake gate above.
++    if (config.requireMention === false) {
++        bot.use(async (ctx, next) => {
++            const content = String(ctx.message.content || '').trim();
++            if (ctx.message.kind === 'group' && !content.startsWith('/')) {
++                await slash.middleware(ctx, next);
++                return;
++            }
++            if (ctx.message.kind === 'group' && ctx.message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE') {
++                const previous = ctx.message.rawEventType;
++                ctx.message.rawEventType = 'GROUP_AT_MESSAGE_CREATE';
++                try { await slash.middleware(ctx, next); }
++                finally { ctx.message.rawEventType = previous; }
++                return;
++            }
++            await slash.middleware(ctx, next);
++        });
++    } else {
++        bot.use(slash.middleware);
++    }
+     bot.use(async (ctx, next) => {
+         if (ctx.message.content.trim().startsWith('/')) {
+             const service = manager.accountAccess;
+@@ -102,6 +199,12 @@
+     }));
+     // 11.5. 附件下载（file 附件下载到本地，供 @提及 / 工具访问）
+     bot.use(attachmentProcessor(config, logger));
++    bot.use(async (ctx, next) => {
++        if (ctx.message.kind === "group" && ctx.message.groupOpenid) {
++            ctx.message.content = `${ctx.message.content}\n[group_openid:${ctx.message.groupOpenid}]`;
++        }
++        await next();
++    });
+     // 12. 上下文组装（将 history + quote + sender 组成 envelope）
+     bot.use(envelopeFormatter({
+         historyLimit: config.historyLimit,
+diff -ruN a/lib/media/send-file-tool.js b/lib/media/send-file-tool.js
+--- a/lib/media/send-file-tool.js	2026-12-26 01:19:52
++++ b/lib/media/send-file-tool.js	2026-12-26 01:26:42
+@@ -9,6 +9,7 @@
+ import { existsSync } from 'node:fs';
+ import { basename, resolve } from 'node:path';
+ import { isPathAllowed, resolveAgentCwd, sendMediaFile } from "./send-media.js";
++import { registerQQCommandTool } from "./qq-command-tool.js";
+ /** 工具名（qqbot 前缀避免与其他通道的同名工具冲突） */
+ export const SEND_FILE_TOOL_NAME = 'qqbot_send_file';
+ const DESCRIPTION = 'Send a local file (image, video, voice, or generic file) to the QQ user or group '
+@@ -41,7 +42,17 @@
+ export function registerSendFileTool(ctx, bot, manager, config, logger, targets) {
+     const tools = ctx.get('tools');
+     if (!tools?.register) {
+-        logger.warn('im-qqbot: tools 服务不可用，qqbot_send_file 工具未注册');
++        let tries = 0;
++        const attempt = () => {
++            if (ctx.get('tools')?.register) {
++                registerSendFileTool(ctx, bot, manager, config, logger, targets);
++            } else if (++tries < 120) {
++                setTimeout(attempt, 500);
++            } else {
++                logger.warn('im-qqbot: tools 服务不可用，qqbot_send_file 工具未注册');
++            }
++        };
++        setTimeout(attempt, 500);
+         return;
+     }
+     const cwd = resolveAgentCwd(config.cwd);
+@@ -129,5 +140,6 @@
+     };
+     tools.register(definition);
+     logger.info('im-qqbot: qqbot_send_file 工具已注册');
++    registerQQCommandTool(ctx, logger);
+ }
+ //# sourceMappingURL=send-file-tool.js.map
+\ No newline at end of file
+diff -ruN a/lib/transport/outbound.js b/lib/transport/outbound.js
+--- a/lib/transport/outbound.js	2026-12-26 01:19:52
++++ b/lib/transport/outbound.js	2026-12-26 01:26:42
+@@ -150,7 +150,8 @@
+     onMessage(sessionId, plan, event) {
+         const buffer = this.buffers.get(sessionId);
+         if (buffer !== undefined && buffer.text.trim()) {
+-            this.trackText(sessionId, buffer.flush());
++            if (!/^NO_REPLY$/i.test(buffer.text.trim()))
++                this.trackText(sessionId, buffer.flush());
+             this.buffers.delete(sessionId);
+             return;
+         }
+@@ -160,7 +161,7 @@
+                 textParts.push(block.text);
+         }
+         const fullText = textParts.join('\n');
+-        if (!fullText.trim())
++        if (!fullText.trim() || /^NO_REPLY$/i.test(fullText.trim()))
+             return;
+         this.trackText(sessionId, this.send(plan.target, fullText, 'sendMarkdown'));
+         this.buffers.delete(sessionId);

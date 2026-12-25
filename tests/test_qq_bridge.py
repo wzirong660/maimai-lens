@@ -122,7 +122,7 @@ class QQBridgeCoreTest(unittest.TestCase):
             text = qq_bridge.format_b50_text(summary)
             self.assertIn("Rating：15296", text)
             self.assertIn("B35 10762 / B15 4534", text)
-            self.assertIn("https://maimai-lens.tail2adf91.ts.net/#/b50", text)
+            self.assertIn("https://maimai-lens.top/#/b50", text)
             for value in ("11753521", "fake-b50-openid-117"):
                 self.assertNotIn(value, json.dumps(summary, ensure_ascii=False))
                 self.assertNotIn(value, text)

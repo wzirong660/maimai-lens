@@ -36,7 +36,7 @@ CODE_GENERATE_WINDOW = 600
 BIND_ATTEMPT_LIMIT = 10
 BIND_ATTEMPT_WINDOW = 600
 BIND_GLOBAL_ATTEMPT_LIMIT = 300
-DEFAULT_PUBLIC_URL = "https://maimai-lens.tail2adf91.ts.net"
+DEFAULT_PUBLIC_URL = "https://maimai-lens.top"
 
 _OPENID_RE = re.compile(r"^[A-Za-z0-9_.:@-]{4,256}$")
 _CODE_RE = re.compile(r"^[0-9]{6}$")
