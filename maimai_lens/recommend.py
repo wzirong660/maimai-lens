@@ -111,7 +111,7 @@ def _definition(floors):
         if floors.get(bucket) is not None:
             parts.append("%s 末位 %s" % (bucket.upper(), floors.get(bucket)))
     floor_text = " / ".join(parts) or "B50 末位线未知"
-    return ("候选 = 当前全 CN 曲池中的非宴谱（不限于 B50）；强项 = 能力组 + 细标签残差；"
+    return ("候选 = 当前全 CN 曲池中的非宴谱（不限于 B50）；强项 = 能力组 + 曲目标签强弱项；"
             "吃分 = 已有成绩 <100.5%% 且下一档单曲 Rating 严格超过当前或对应档末位线；"
             "未游玩 = 用当前 B50 表现与强项匹配预估并标注，预估不足或不可估的排除；"
             "≥100.5%% 一律排除。当前 %s。" % floor_text)

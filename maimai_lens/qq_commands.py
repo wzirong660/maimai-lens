@@ -633,7 +633,12 @@ def _cmd_arcade(keyword):
         return _out("机厅查询暂时失败，请稍后重试。", _site("arcades"))
     if not matches:
         return _out("没找到机厅；换个城市/店名关键词，或发 地图 看覆盖范围。", _site("arcades"))
+    kw = keyword.lower()
+    def _relevance(s):
+        hay = "\n".join(str(s.get(k) or "") for k in ("name", "city", "province", "county", "name_pinyin")).lower()
+        return 0 if kw in hay else 1
     matches.sort(key=lambda s: (
+        _relevance(s),
         0 if _maimai_quantity(s) > 0 else 1,
         -_maimai_quantity(s),
         str(s.get("province") or ""), str(s.get("city") or ""), str(s.get("name") or ""),
@@ -669,7 +674,7 @@ def _cmd_map():
         "地图：全国机厅 %s 家，舞萌 %s 家；舞萌可叠加地图 %s 家；覆盖 %s 个城市。" % (
             counts.get("stores", "—"), counts.get("maimai", "—"),
             counts.get("maimai_gcj02", "—"), len(meta.get("cities") or [])),
-        "高德 GCJ-02 栅格底图；台湾/海外 WGS-84 与无坐标门店留在列表/详情。",
+        "地图优先显示能准确定位的门店；台湾/海外和无坐标门店留在列表/详情。",
     ]
     if meta.get("snapshot_at"):
         lines.append("数据快照：%s" % meta.get("snapshot_at"))
@@ -1018,16 +1023,16 @@ def _cmd_calc(args):
     try:
         ds, ach = float(parts[0]), float(parts[1])
     except ValueError:
-        return _out("格式错误。用法：计算 定数 达成率（例如 计算 14.0 100.5）。", _site("arcades"))
+        return _out("格式错误。用法：计算 定数 达成率（例如 计算 14.0 100.5）。", _site("b50"))
     if not (0 < ds <= 15) or not (0 <= ach <= 101):
-        return _out("定数需在 0–15、达成率在 0–101 之间。例：计算 14.0 100.5。", _site("arcades"))
+        return _out("定数需在 0–15、达成率在 0–101 之间。例：计算 14.0 100.5。", _site("b50"))
     rating = player.single_rating(ach, ds)
     note = "；达成率高于 100.5% 时公式按 100.5% 封顶" if ach > 100.5 else ""
     reply = "单曲 Rating：%s（定数 %.1f，达成率 %.4f%%）%s" % (
         rating, ds, ach, note)
-    return _out(reply, _site("arcades"), card={
+    return _out(reply, _site("b50"), card={
         "type": "generic", "title": "单曲 Rating 计算", "subtitle": "公式与网站计算器一致",
-        "caption": "单曲 Rating · %s" % rating, "text": reply, "link": _site("arcades"),
+        "caption": "单曲 Rating · %s" % rating, "text": reply, "link": _site("b50"),
     })
 
 
