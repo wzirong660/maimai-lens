@@ -34,7 +34,7 @@ from . import ability, player, qq_bridge
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v6"
+CARD_VERSION = "qqcards-v7"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -130,8 +130,8 @@ def _cover_row(candidates, title, style="", cls="cover"):
 
 def _footer(note, link, generated_at=None):
     when = generated_at or datetime.now().strftime("%Y-%m-%d %H:%M")
-    return '<div class="footer"><span>%s</span><span>%s · %s</span></div>' % (
-        _e(note), _e(link), _e(when))
+    return '<div class="footer"><span>%s</span><span>MAIMAI LENS · %s</span></div>' % (
+        _e(note), _e(when))
 
 
 def _page(body, footer):
@@ -154,6 +154,21 @@ window.addEventListener('load', function () {
   else qqcardMeasure();
 });
 </script></body></html>""" % (css, body, footer)
+
+
+def _to_jpeg(png_path, jpg_path):
+    """Convert a screenshot to a compact JPEG; prefer Pillow, fall back to macOS sips."""
+    try:
+        from PIL import Image
+    except ImportError:
+        if sys.platform == "darwin":
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "88",
+                            str(png_path), "--out", str(jpg_path)], check=True,
+                           capture_output=True, timeout=30)
+            return
+        raise
+    with Image.open(png_path) as image:
+        image.convert("RGB").save(jpg_path, "JPEG", quality=88, optimize=True, progressive=True)
 
 
 def _top(kicker, title, subtitle, right=""):
@@ -540,13 +555,17 @@ def caption(card):
         return "B50 · %s · Rating %s" % (summary.get("player_name") or "当前玩家", summary.get("rating", "—"))
     if kind == "recent":
         data = card.get("data") or {}
-        return "最近游玩 · 过滤游玩并去重后 %s 条" % len(data.get("activities") or [])
+        return "最近游玩 · %s 条" % len(data.get("activities") or [])
     if kind == "review":
         data = card.get("data") or {}
         return "回顾 · Rating %s" % ((data.get("summary") or {}).get("rating", "—"))
     if kind == "ability":
         data = card.get("data") or {}
-        return "能力 · Rating %s" % (data.get("rating") or ((data.get("user") or {}).get("rating")) or "—")
+        user = data.get("user") or {}
+        name = user.get("name") or ""
+        return "能力 · %sRating %s" % (
+            (name + " · ") if name else "",
+            data.get("rating") or user.get("rating") or "—")
     if kind == "chain":
         data = card.get("data") or {}
         target = data.get("target") or {}
@@ -641,7 +660,7 @@ def render_card(card, bridge):
     key = hmac.new(bridge.secret().encode("utf-8"), _cache_parts(card, bridge).encode("utf-8"),
                    hashlib.sha256).hexdigest()[:20]
     kind = re.sub(r"[^a-z0-9_-]", "", str(card.get("type") or "card"))
-    target = OUTBOX / ("qq-%s-%s.png" % (kind, key))
+    target = OUTBOX / ("qq-%s-%s.jpg" % (kind, key))
     if target.is_file() and target.stat().st_size > 1024:
         return [str(target)]
     html_text = build_html(card, bridge)
@@ -652,8 +671,11 @@ def render_card(card, bridge):
         html_path.write_text(html_text, encoding="utf-8")
         uri = html_path.resolve().as_uri()
         headless_flag = os.environ.get("MAIMAI_LENS_HEADLESS", "--headless=new")
+        profile_dir = temp_dir / "chrome-profile"
         common = [browser, headless_flag, "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
-                  "--allow-file-access-from-files", "--virtual-time-budget=3500"]
+                  "--allow-file-access-from-files", "--virtual-time-budget=3500",
+                  "--user-data-dir=" + str(profile_dir), "--disable-dev-shm-usage",
+                  "--no-first-run", "--no-default-browser-check"]
         measure = subprocess.run(common + ["--dump-dom", uri], capture_output=True, timeout=40)
         dom = measure.stdout.decode("utf-8", "replace")
         match = re.search(r'data-page-height="([0-9.]+)"', dom)
@@ -667,12 +689,17 @@ def render_card(card, bridge):
         ], capture_output=True, timeout=40)
         if shot.returncode != 0 or not png_path.is_file() or png_path.stat().st_size <= 1024:
             raise RuntimeError("screenshot failed")
+        jpg_path = png_path.with_suffix(".jpg")
+        try:
+            _to_jpeg(png_path, jpg_path)
+        except Exception as exc:
+            raise RuntimeError("jpeg conversion failed") from exc
         tmp_out = target.with_name(target.name + ".tmp")
-        shutil.copy2(png_path, tmp_out)
+        shutil.copy2(jpg_path, tmp_out)
         os.chmod(tmp_out, 0o644)
         os.replace(tmp_out, target)
     now = time.time()
-    for old in OUTBOX.glob("qq-*.png"):
+    for old in list(OUTBOX.glob("qq-*.png")) + list(OUTBOX.glob("qq-*.jpg")):
         try:
             if now - old.stat().st_mtime > 7 * 86400:
                 old.unlink()

@@ -79,6 +79,12 @@ def _out(reply, link=None, ok=True, card=None):
     return value
 
 
+def _strip_site_urls(text):
+    text = re.sub(r'完整 B50：https?://\S+', '', str(text or ''))
+    text = re.sub(r'https?://\S+', '', text)
+    return re.sub(r'\n{3,}', '\n\n', text).strip()
+
+
 def _site(path=""):
     base = qq_bridge._public_url().rstrip("/")
     if not path:
@@ -224,7 +230,7 @@ def _cmd_b50(bridge, openid):
         return _out(exc.message, _site("b50"))
     caption = "B50 · %s · Rating %s" % (summary.get("player_name") or "当前玩家", summary.get("rating", "—"))
     return _out(text, _site("b50"),
-                card={"type": "portrait", "uid": uid, "caption": caption} if uid else None)
+                card={"type": "b50", "uid": uid, "summary": summary, "caption": caption} if uid else None)
 
 
 def _unique_activities(activities):
@@ -305,7 +311,7 @@ def _cmd_ability(bridge, openid):
     name = (data.get("user") or {}).get("name") or "当前玩家"
     caption = "能力 · %s · Rating %s" % (name, data.get("rating") or data.get("rating_b35") or "—")
     return _out("\n".join(lines), _site("ability"),
-                card={"type": "portrait", "uid": uid, "caption": caption})
+                card={"type": "ability", "uid": uid, "data": data, "caption": caption})
 
 
 # --------------------------------------------------------- completion/FCAP
@@ -1257,7 +1263,12 @@ def _cmd_queue_my(bridge, openid):
     for pos, entry in enumerate(entries, start=1):
         lines.append("%d. %s" % (pos, _queue_entry_line(entry)))
     lines.append("数据为玩家自助排队，到店请以现场为准。")
-    return _out("\n".join(lines), _site("arcades"))
+    reply = "\n".join(lines)
+    return _out(reply, _site("arcades"), card={
+        "type": "generic", "title": "我的排队", "subtitle": "%d 个有效排队" % len(entries),
+        "caption": "我的排队 · %d 个" % len(entries), "text": reply,
+        "link": _site("arcades"), "note": "玩家自助排队，到店请以现场为准",
+    })
 
 
 def _cmd_queue_status(bridge, openid, group_openid, args):
@@ -1309,7 +1320,13 @@ def _cmd_queue_status(bridge, openid, group_openid, args):
         for entry in my:
             lines.append("  " + _queue_entry_line(entry))
     lines.append("数据为玩家自助排队，不代表机厅官方；到店请以现场为准。")
-    return _out("\n".join(lines), _site("arcades"))
+    reply = "\n".join(lines)
+    return _out(reply, _site("arcades"), card={
+        "type": "generic", "title": "排队情况 · %s" % data["store"]["name"],
+        "subtitle": "%s · %s 台舞萌" % (data["store"].get("city") or "—", data.get("machine_count") or "未知"),
+        "caption": "排队情况 · %s" % data["store"]["name"], "text": reply,
+        "link": _site("arcades"), "note": "玩家自助排队，不代表机厅官方；到店请以现场为准",
+    })
 
 
 def _cmd_queue_complete(bridge, openid, args):
@@ -1539,7 +1556,7 @@ def dispatch_rich(bridge, openid, text, nickname="", group_openid="", now=None):
     result = dispatch(bridge, openid, text, nickname=nickname,
                       group_openid=group_openid, now=now)
     card = result.get("card")
-    fallback = result.get("reply") or ""
+    fallback = _strip_site_urls(result.get("reply") or "")
     link = result.get("link") or ""
     ok = bool(result.get("ok", True))
     if card and ok:

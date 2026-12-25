@@ -12,8 +12,27 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def png_size(path):
-    data = Path(path).read_bytes()[:24]
-    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    data = Path(path).read_bytes()
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    index = 2
+    while index + 9 < len(data):
+        if data[index] != 0xFF:
+            index += 1
+            continue
+        marker = data[index + 1]
+        index += 2
+        if marker in (0xD8, 0xD9):
+            continue
+        if marker == 0xDA:
+            break
+        length = int.from_bytes(data[index:index + 2], "big")
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            height = int.from_bytes(data[index + 3:index + 5], "big")
+            width = int.from_bytes(data[index + 5:index + 7], "big")
+            return width, height
+        index += length
+    raise ValueError("unknown image format: %s" % path)
 
 
 class QQImagesTest(unittest.TestCase):
@@ -50,6 +69,7 @@ class QQImagesTest(unittest.TestCase):
         self.assertEqual(len(result["images"]), 1)
         image = Path(result["images"][0])
         self.assertTrue(image.is_file())
+        self.assertEqual(image.suffix, ".jpg")
         self.assertTrue(str(image.resolve()).startswith(str(self.outbox.resolve())))
         actual_width, height = png_size(image)
         self.assertEqual(actual_width, width)
@@ -67,11 +87,11 @@ class QQImagesTest(unittest.TestCase):
 
     def test_priority_cards_117(self):
         expectations = [
-            ("B50", "#/b50", 1200),
+            ("B50", "#/b50", 1080),
             ("最近", "#/review", 1080),
             ("查成绩 raputa", "#/chart/1975", 1080),
             ("回顾", "#/review", 1080),
-            ("能力", "#/ability", 1200),
+            ("能力", "#/ability", 1080),
             ("练法 raputa", "#/path/1975", 1080),
             ("完成表", "#/scores", 1080),
             ("FCAP", "#/scores", 1080),
@@ -83,7 +103,7 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("9 条", recent["caption"])
 
     def test_b50_recent_score_106(self):
-        for command, link, width in (("B50", "#/b50", 1200), ("最近", "#/review", 1080),
+        for command, link, width in (("B50", "#/b50", 1080), ("最近", "#/review", 1080),
                                      ("查成绩 弱虫モンブラン", "#/chart/3955", 1080)):
             result = qq_commands.dispatch_rich(self.bridge, self.openid106, command)
             self.assert_card(result, self.openid106, "10667199", link, width=width)
@@ -93,7 +113,7 @@ class QQImagesTest(unittest.TestCase):
             ("搜歌 曲师 Kai", "#/charts?artist=Kai"),
             ("机厅 广州", "#/arcades"),
             ("地图", "#/arcades"),
-            ("计算 14.0 100.5", "#/arcades"),
+            ("计算 14.0 100.5", "#/b50"),
             ("帮助", "/"),
             ("猜歌", "#/charts"),
         ]
@@ -109,19 +129,22 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("未游玩", unplayed["caption"] + unplayed["fallback_text"])
         self.assertEqual(len(unplayed["images"]), 1)
 
-    def test_b50_and_ability_share_same_full_portrait(self):
+    def test_b50_and_ability_use_focused_cards(self):
         b50 = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         ability = qq_commands.dispatch_rich(self.bridge, self.openid117, "能力")
-        self.assertEqual(b50["images"], ability["images"])
+        self.assertNotEqual(b50["images"], ability["images"])
         self.assertEqual(len(b50["images"]), 1)
+        self.assertEqual(len(ability["images"]), 1)
         self.assertEqual(b50["caption"], "B50 · １＋１＝３ · Rating 15296")
         self.assertEqual(ability["caption"], "能力 · １＋１＝３ · Rating 15296")
         self.assertIn("#/b50", b50["link"])
         self.assertIn("#/ability", ability["link"])
+        self.assertTrue(b50["images"][0].endswith(".jpg"))
+        self.assertTrue(ability["images"][0].endswith(".jpg"))
         width, height = png_size(b50["images"][0])
-        self.assertEqual(width, 1200)
-        self.assertEqual(height, 3458)
-        self.assertGreater(Path(b50["images"][0]).stat().st_size, 1000000)
+        self.assertEqual(width, 1080)
+        self.assertGreaterEqual(height, 1200)
+        self.assertGreater(Path(b50["images"][0]).stat().st_size, 100000)
 
     def test_portrait_payload_uses_current_player_data(self):
         payload = qq_portrait.build_payload("11753521", self.root)
@@ -137,13 +160,13 @@ class QQImagesTest(unittest.TestCase):
         self.assertNotIn("咕咕嘎嘎", (ROOT / "maimai_lens" / "qq_portrait.py").read_text(encoding="utf-8"))
         self.assertNotIn("咕咕嘎嘎", (ROOT / "web" / "b50poster.js").read_text(encoding="utf-8"))
 
-    def test_portrait_106_generates_full_image(self):
+    def test_ability_106_compact_card(self):
         result = qq_commands.dispatch_rich(self.bridge, self.openid106, "能力")
-        self.assertTrue(result["images"][0].split("/")[-1].startswith("qq-portrait-"))
+        self.assertTrue(result["images"][0].split("/")[-1].startswith("qq-ability-"))
         self.assertIn("能力 · ＳＣｌｕＴｅｒ† · Rating 15249", result["caption"])
         width, height = png_size(result["images"][0])
-        self.assertEqual(width, 1200)
-        self.assertEqual(height, 3458)
+        self.assertEqual(width, 1080)
+        self.assertGreaterEqual(height, 300)
         payload = qq_portrait.build_payload("10667199", self.root)
         self.assertEqual(payload["data"]["score_count"], 2277)
         self.assertEqual(payload["data"]["total_pc"], 11008)
@@ -154,7 +177,7 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("随机推分", result["caption"])
         self.assertIn("全 CN 池", result["fallback_text"])
         self.assertIn("为什么能吃分", result["fallback_text"])
-        self.assertTrue(result["images"][0].endswith(".png"))
+        self.assertTrue(result["images"][0].endswith(".jpg"))
 
     def test_ability_compact_card_hand_display_label(self):
         card = {
