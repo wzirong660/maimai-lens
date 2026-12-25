@@ -35,7 +35,7 @@ GAME_WORDS = ("猜歌", "开字母")
 PUBLIC_WORDS = ("帮助", "菜单", "地图", "状态", "服务器", "随机", "随机推分", "今日运势", "运势",
                 "搜索", "搜歌", "机厅", "计算", "练法", "链法", "猜歌", "开字母")
 HELP_LINES = [
-    "可用命令（直接发，不需要 ! 或 #；@机器人 后发送）：",
+    "可用命令（直接发，不用 @，也不需要 ! 或 #；口语一点也行）：",
     "个人（先绑定）：B50/查分、回顾/最近/最近游玩、查成绩 曲名、能力/分析、完成表、未完成、定数表、FCAP/FC/AP",
     "查曲：搜歌 关键词 / 搜歌 曲师 Kai / 搜歌 BPM 180-200 / 搜歌 定数 14-14.5",
     "练法/链法 曲名或chart ID（如 11662-5）；CN 曲库，找不到会说明",
@@ -45,6 +45,7 @@ HELP_LINES = [
     "排卡：排队 [店名] [机台号] [1P/2P]；取消 [店名]；我的排队；排队情况 [店名]；完成 [店名]；默认店 [店名]",
     "账号：绑定 6位码；解绑（再发 确认解绑）；我的绑定",
     "帮助/菜单：再看这份列表；网站：%s" % (qq_bridge._public_url()),
+    "口语也行：我最近打得怎么样 / 我强不强 / 帮我看看 B50 / 怎么绑定 / 帮我找歌 曲师 Kai",
 ]
 FORTUNES = [
     {"name": "大吉", "tone": "适合冲分", "line": "手感在线，先热身再挑一首目标曲。"},
@@ -1354,6 +1355,77 @@ def _cmd_queue_default(bridge, openid, nickname, group_openid, args):
         store["name"], store.get("city") or "—", machines or "未知"), _site("arcades"))
 
 
+# ---------------------------------------------------------------- 模糊说法
+def _fuzzy_dispatch(bridge, openid, raw, nickname="", group_openid=""):
+    """把常见的口语说法归到现有命令；拿不准返回 None，不猜数据。"""
+    text = unicodedata.normalize("NFKC", str(raw or "")).strip()
+    compact = re.sub(r"\s+", "", text).casefold()
+    if not compact:
+        return None
+
+    def hit(pattern):
+        return re.search(pattern, compact, re.I) is not None
+
+    if hit(r"(?:帮助|菜单|怎么用|如何使用|用法|你能(?:干|做)(?:什么|嘛|啥|些什么)|你会(?:干|做)?(?:什么|嘛|啥)|有什么(?:功能|指令|命令)|怎么玩|指令|命令列表|教程)"):
+        return _cmd_help()
+    if hit(r"(?:怎么|如何|怎样|哪里|哪儿|从哪|在哪).{0,6}(?:绑定|绑qq)|(?:绑定码|绑定).{0,6}(?:怎么|如何|在哪|哪里|哪儿|从哪)"):
+        return _cmd_bind(bridge, openid, "", nickname, group_openid)
+    if hit(r"(?:地图|覆盖范围)|机厅.{0,3}(?:在哪|位置|分布)"):
+        return _cmd_map()
+    if hit(r"(?:最近|近期|回顾|recent)") and not hit(r"(?:机厅|街机|排队|排卡|运势|猜歌|开字母|绑定|更新|版本|活动|新歌|新曲)"):
+        return _cmd_review(bridge, openid, "recent")
+    if hit(r"(?:b50|查分|rating|成绩|我.{0,4}打得(?:怎么样|如何|好吗|咋样))"):
+        return _cmd_b50(bridge, openid)
+    if hit(r"(?:能力|强弱|强项|弱项|什么水平|实力|强不强|厉害吗|擅长|分析(?:一下|下)?我|我.{0,2}分析|评价.{0,2}我)"):
+        return _cmd_ability(bridge, openid)
+    if hit(r"(?:完成表|未完成|定数表|fcap|fc/ap|(?<![a-z])fc(?![a-z])|(?<![a-z])ap(?![a-z]))"):
+        if hit(r"(?:未完成|没打|没完成|未打|没fc|没ap|还差|差哪些)"):
+            return _cmd_completion(bridge, openid, "incomplete")
+        if "定数表" in compact:
+            return _cmd_completion(bridge, openid, "constant")
+        if "完成表" in compact:
+            return _cmd_completion(bridge, openid, "complete")
+        return _cmd_completion(bridge, openid, "fc")
+    if hit(r"(?:排卡|排队|排个卡|排个队|排一下|占个位|取个号|取号)"):
+        m = re.search(r"(?:排卡|排队|排个卡|排个队|排一下|占个位|取个号|取号)\s*(.*)", text, re.S)
+        args = m.group(1).strip() if m else ""
+        if hit(r"(?:取消|不排了|退了|退队)"):
+            return _cmd_queue_leave(bridge, openid, args)
+        if hit(r"(?:我的排队|排第几|排到哪|到我了|我排)"):
+            return _cmd_queue_my(bridge, openid)
+        if hit(r"(?:排队情况|情况|还有多少|多少队|几队|第几)"):
+            return _cmd_queue_status(bridge, openid, group_openid, args)
+        if hit(r"(?:完成|打完)"):
+            return _cmd_queue_complete(bridge, openid, args)
+        return _cmd_queue_join(bridge, openid, nickname, group_openid, args)
+    m = re.search(r"(?:帮我)?(?:搜歌|搜索|搜一下|找歌|找一下歌|查歌|搜曲|找曲)(?:\s+|一下\s*)?(.*)", text, re.S)
+    if m:
+        return _cmd_search(m.group(1).strip())
+    m = re.search(r"(?:练法|链法|怎么练|怎么打)\s*(.*)", text, re.S)
+    if m:
+        return _cmd_chain(bridge, openid, m.group(1).strip())
+    if hit(r"(?:机厅|街机|打机)"):
+        if hit(r"(?:在哪|位置|分布)"):
+            return _cmd_map()
+        args = text
+        for word in ("帮我", "帮忙", "查一下", "查查", "看看", "看一下", "有哪些", "哪里有", "附近", "有什么", "的", "机厅", "街机", "打机", "吗", "呢", "啊", "？", "?", "。"):
+            args = args.replace(word, " ")
+        args = re.sub(r"\s+", " ", args).strip(" ，,。")
+        return _cmd_arcade(args) if args else _cmd_map()
+    if hit(r"(?:服务器|状态|在线吗|挂了吗|网站在线|网站正常)"):
+        return _cmd_status()
+    if hit(r"(?:随机推分|随机|推个分|来个推荐|推荐一首|来首|随便推)"):
+        return _cmd_random(bridge, openid)
+    if hit(r"(?:今日运势|运势|今天.{0,2}运气|运气怎么样|抽.{0,2}签)"):
+        return _cmd_fortune(bridge, openid)
+    if hit(r"(?:猜歌|开字母)") and hit(r"(?:玩|来|再|想|要)"):
+        return _cmd_game_start(bridge, openid, "guess" if "猜歌" in compact else "letters")
+    m = re.search(r"(?:计算|算一下|算算|帮我算)\s*(.*)", text, re.S)
+    if m and m.group(1).strip():
+        return _cmd_calc(m.group(1).strip())
+    return None
+
+
 # ---------------------------------------------------------------- dispatch
 def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
     """Parse one QQ message and return {ok, reply, link?}."""
@@ -1389,12 +1461,14 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
             return _cmd_queue_join(bridge, openid, nickname, group_openid, match.group(1) or "")
         match = re.fullmatch(r"取消(?:\s+(.*))?", raw, re.S)
         if match:
-            return _cmd_queue_leave(bridge, openid, match.group(1) or "")
+            arg = re.sub(r"^(?:排队|排卡)\s*", "", (match.group(1) or "").strip())
+            return _cmd_queue_leave(bridge, openid, arg)
         if lower == "我的排队":
             return _cmd_queue_my(bridge, openid)
         match = re.fullmatch(r"完成(?:\s+(.*))?", raw, re.S)
         if match:
-            return _cmd_queue_complete(bridge, openid, match.group(1) or "")
+            arg = re.sub(r"^(?:排队|排卡)\s*", "", (match.group(1) or "").strip())
+            return _cmd_queue_complete(bridge, openid, arg)
         match = re.fullmatch(r"默认店(?:\s+(.*))?", raw, re.S)
         if match:
             return _cmd_queue_default(bridge, openid, nickname, group_openid, match.group(1) or "")
@@ -1442,6 +1516,9 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
         game_reply = _game_answer(bridge, openid, raw)
         if game_reply is not None:
             return game_reply
+        fuzzy = _fuzzy_dispatch(bridge, openid, raw, nickname=nickname, group_openid=group_openid)
+        if fuzzy is not None:
+            return fuzzy
         return _out("没听懂，发 帮助 看命令。")
     except Exception:
         return _out("这条命令没处理成功，请稍后重试；其他命令不受影响。", _site(), ok=False)

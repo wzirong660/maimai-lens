@@ -285,6 +285,27 @@ class QQCommandsTest(unittest.TestCase):
         special = self.text("!B50")
         self.assertIn("不需要", special["reply"])
 
+    def test_fuzzy_phrases_route_to_commands(self):
+        b50 = self.text("帮我看看我的 B50")
+        self.assertIn("玩家：", b50["reply"])
+        self.assertIn("Rating：", b50["reply"])
+        review = self.text("我最近打得怎么样")
+        self.assertIn("最近活动", review["reply"])
+        ability = self.text("我强不强")
+        self.assertIn("强项：", ability["reply"])
+        help_result = self.text("你能干嘛")
+        self.assertIn("可用命令", help_result["reply"])
+        bind = self.text("怎么绑定")
+        self.assertIn("用法：绑定", bind["reply"])
+        search = self.text("帮我找歌 曲师 Kai")
+        self.assertIn("共 8 条", search["reply"])
+        status = self.text("服务器挂了吗")
+        self.assertNotIn("没听懂", status["reply"])
+        fortune = self.text("今天运势")
+        self.assertIn("今日签", fortune["reply"])
+        unknown = self.text("今天好热啊")
+        self.assertIn("没听懂", unknown["reply"])
+
     def test_games_are_per_openid_and_answerable(self):
         first = self.text("猜歌", "fake-game-a")
         self.assertEqual(first["card"]["type"], "generic")
