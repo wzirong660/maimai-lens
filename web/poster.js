@@ -348,7 +348,7 @@
     var user = data.user || {};
     var profile = (user.name || '玩家') + ' · Rating ' + fmtRating(data.rating) +
       '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' + fmtRating(data.rating_b15) + '）' +
-      ' · 纳入能力分析 ' + (data.stat_matched === undefined
+      ' · 已分析 ' + (data.stat_matched === undefined
         ? (data.matched === undefined ? '—' : data.matched)
         : data.stat_matched) + ' / ' +
       (data.total_scores === undefined ? '—' : data.total_scores) + ' 条成绩';
@@ -494,12 +494,12 @@
   function drawAbilityPanel(ctx, data, top) {
     fillRoundRect(ctx, M, top, W - 2 * M, ABILITY_H, 26, C.card, C.cardLine);
     drawText(ctx, '能力雷达', M + 24, top + 22, { size: 20, weight: 800 });
-    drawText(ctx, '相对全服同谱平均的 8 维分组', M + 24, top + 50, { size: 11, color: C.faint });
+    drawText(ctx, '和同谱面全服平均比的 8 个能力组', M + 24, top + 50, { size: 11, color: C.faint });
     drawRadar(ctx, data.groups || {}, 290, top + 350, 165);
 
     var rightX = 520;
     var rightWidth = 610;
-    drawText(ctx, '分组残差（百分点）', rightX, top + 58, { size: 12, weight: 600, color: C.faint });
+    drawText(ctx, '与全服平均的差值（百分点）', rightX, top + 58, { size: 12, weight: 600, color: C.faint });
     drawGroupBars(ctx, data.groups || {}, rightX, top + 84, rightWidth);
 
     var weak = (data.weak_tags || []).slice(0, 8).map(function (item) {
@@ -508,12 +508,12 @@
     var strong = (data.strong_tags || []).slice(0, 8).map(function (item) {
       return groupWord(item.tag) + ' ' + signed(item.res, 2);
     });
-    drawText(ctx, '短板标签', rightX, top + 308, { size: 16, weight: 750, color: '#ffc0d2' });
+    drawText(ctx, '弱项标签', rightX, top + 308, { size: 16, weight: 750, color: '#ffc0d2' });
     if (weak.length) drawChips(ctx, weak, rightX, top + 334, rightWidth, 'weak');
-    else drawText(ctx, '没有明显的短板标签。', rightX, top + 334, { size: 12, color: C.faint });
+    else drawText(ctx, '没有明显的弱项标签。', rightX, top + 334, { size: 12, color: C.faint });
     drawText(ctx, '强项标签', rightX, top + 424, { size: 16, weight: 750, color: '#b9f0d3' });
     if (strong.length) drawChips(ctx, strong, rightX, top + 450, rightWidth, 'strong');
-    else drawText(ctx, '没有明显的强项标签。', rightX, top + 450, { size: 12, color: C.faint });
+    else drawText(ctx, '没有明显强项。', rightX, top + 450, { size: 12, color: C.faint });
     drawText(ctx, '手序（旧称「手」）= 单手/跨手/反手/换手/跳跃', M + 24, top + 584, {
       size: 11, weight: 500, color: C.faint
     });
@@ -530,10 +530,10 @@
     if (b50.b35_avg_rating !== null && b50.b15_avg_rating !== null &&
         b50.b35_avg_rating !== undefined && b50.b15_avg_rating !== undefined) {
       var gap = Number(b50.b35_avg_rating) - Number(b50.b15_avg_rating);
-      parts.push('B35 平均单曲 ' + fmt(b50.b35_avg_rating, 1) + '，B15 ' +
+      parts.push('B35 平均单曲 Rating ' + fmt(b50.b35_avg_rating, 1) + '，B15 平均单曲 Rating ' +
         fmt(b50.b15_avg_rating, 1) + '，' +
         (gap > 0.05 ? 'B15 低 ' + Math.abs(gap).toFixed(1) + '。' :
-          (gap < -0.05 ? 'B15 高 ' + Math.abs(gap).toFixed(1) + '。' : '两边接近。')));
+          (gap < -0.05 ? 'B15 反而高 ' + Math.abs(gap).toFixed(1) + '。' : '两边接近。')));
     }
     if (b50.high_144) {
       parts.push('14.4+ 共 ' + b50.high_144 + ' 首' +
@@ -554,7 +554,7 @@
     var b50 = data.b50 || {};
     fillRoundRect(ctx, M, top, W - 2 * M, B50_H, 26, C.card, C.cardLine);
     drawText(ctx, 'B50 评价', M + 24, top + 22, { size: 20, weight: 800 });
-    drawText(ctx, '当前版本 B35 + B15', W - M - 24, top + 28, {
+    drawText(ctx, 'B35 旧谱 + B15 新谱', W - M - 24, top + 28, {
       size: 11, color: C.faint, align: 'right'
     });
     var rates = b50.rates || {};
@@ -582,11 +582,11 @@
     var rows = recRows(data);
     fillRoundRect(ctx, M, top, W - 2 * M, recPanelHeight(data), 26, C.card, C.cardLine);
     drawText(ctx, '吃分推荐', M + 24, top + 22, { size: 20, weight: 800 });
-    drawText(ctx, '按下一档 rating 增量排序 · Top ' + rows.length, W - M - 24, top + 28, {
+    drawText(ctx, '离下一档还差多少 · 前 ' + rows.length, W - M - 24, top + 28, {
       size: 11, color: C.faint, align: 'right'
     });
     if (!rows.length) {
-      drawText(ctx, '当前没有可以通过下一档获得 rating 的曲目。', M + 24, top + 68, {
+      drawText(ctx, '现在没有能靠升下一档涨分的谱。', M + 24, top + 68, {
         size: 13, color: C.muted
       });
       return;
@@ -605,8 +605,8 @@
         size: 15, weight: 650, maxWidth: 690
       });
       var badgeWidth = drawDifficulty(ctx, row.difficulty_name, rowX + 106, rowTop + 34);
-      var bucket = (row.bucket === 'b15' ? 'B15' : 'B35') + (row.inb ? ' 内' : ' 可进');
-      drawText(ctx, fmt(row.ds, 1) + ' · 达成 ' + fmt(row.ach, 4) + '% → ' + fmt(row.next, 1) + '% · ' +
+      var bucket = (row.bucket === 'b15' ? 'B15' : 'B35') + (row.inb ? '' : ' 能进');
+      drawText(ctx, fmt(row.ds, 1) + ' · 达成率 ' + fmt(row.ach, 4) + '% → ' + fmt(row.next, 1) + '% · ' +
         bucket + ' · PC ' + (row.pc === null || row.pc === undefined ? '—' : row.pc),
         rowX + 106 + badgeWidth + 8, rowTop + 36, {
           size: 12, weight: 550, color: C.muted, maxWidth: rowW - 106 - badgeWidth - 150
@@ -627,14 +627,14 @@
     drawCover(ctx, images[String(chain.song_id)], x + 18, y + 16, 52, chain.song_id, chain.title);
     drawText(ctx, chain.title, x + 82, y + 14, { size: 16, weight: 700, maxWidth: width - 104 });
     var badgeWidth = drawDifficulty(ctx, chain.difficulty_name, x + 82, y + 38);
-    drawText(ctx, fmt(chain.level_num, 1) + ' · 达成 ' + fmt(chain.ach, 2) + '% · PC ' +
+    drawText(ctx, fmt(chain.level_num, 1) + ' · 达成率 ' + fmt(chain.ach, 2) + '% · PC ' +
       (chain.pc === null || chain.pc === undefined ? '—' : chain.pc),
       x + 82 + badgeWidth + 8, y + 40, {
         size: 11.5, weight: 550, color: C.muted, maxWidth: width - 82 - badgeWidth - 110
       });
-    drawText(ctx, '+' + gainText(chain.gain) + ' rating → ' + fmt(chain.next, 1) + '%',
+    drawText(ctx, '+' + gainText(chain.gain) + ' Rating → ' + fmt(chain.next, 1) + '%',
       x + 82, y + 60, { size: 13, weight: 750, color: C.green });
-    var bucket = (chain.bucket === 'b15' ? 'B15' : 'B35') + (chain.inb ? ' 内' : ' 可进');
+    var bucket = (chain.bucket === 'b15' ? 'B15' : 'B35') + (chain.inb ? '' : ' 能进');
     drawText(ctx, bucket, x + width - 18, y + 60, {
       size: 10.5, weight: 600, color: C.faint, align: 'right'
     });
@@ -684,13 +684,13 @@
     var chains = (data.chains && data.chains.targets) || [];
     var images = data.__images || {};
     var floor = data.chains ? data.chains.floor : null;
-    drawText(ctx, '紫谱推荐 & 练习顺序', M, top, { size: 20, weight: 800 });
+    drawText(ctx, 'Master 谱推荐和练习顺序', M, top, { size: 20, weight: 800 });
     drawText(ctx, '练习起点 ' + (floor === null || floor === undefined ? '—' : fmt(floor, 1)),
       W - M, top + 5, { size: 12, weight: 600, color: C.faint, align: 'right' });
-    drawText(ctx, '目标取吃分推荐中的 Master 谱；从练习起点往上，每一步找最相似且定数更高的谱。',
+    drawText(ctx, '从吃分推荐里选 Master 谱；每一步找最像且更难的谱。',
       M, top + 28, { size: 11.5, weight: 500, color: C.faint, maxWidth: W - 2 * M });
     if (!chains.length) {
-      drawText(ctx, '暂无可用的紫谱练习顺序。', M, top + 62, { size: 13, color: C.muted });
+      drawText(ctx, '暂时没有可用的 Master 谱练习顺序。', M, top + 62, { size: 13, color: C.muted });
       return;
     }
     var cardGap = 16;
@@ -713,7 +713,7 @@
     ctx.moveTo(M, top);
     ctx.lineTo(W - M, top);
     ctx.stroke();
-    drawText(ctx, '数据来源：本地 QR 抓取 + 水鱼全服谱面统计 · 仅供个人使用',
+    drawText(ctx, '数据来源：本地扫码成绩 + 水鱼全服谱面统计 · 仅供个人使用',
       M, top + 14, { size: 11, weight: 500, color: C.faint });
     drawText(ctx, '舞萌链路 · MAIMAI LENS', W - M, top + 14, {
       size: 11, weight: 600, color: C.faint, align: 'right'
@@ -725,7 +725,7 @@
       if (typeof canvas.toBlob === 'function') {
         canvas.toBlob(function (blob) {
           if (blob) resolve(blob);
-          else reject(new Error('海报导出失败'));
+          else reject(new Error('海报生成失败'));
         }, 'image/png');
         return;
       }
@@ -751,7 +751,7 @@
       canvas.width = W;
       canvas.height = layout.height;
       var ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      if (!ctx) throw new Error('这个浏览器不支持图片生成');
       drawBackground(ctx, layout.height);
       drawHeader(ctx, payload);
       drawAbilityPanel(ctx, payload, layout.abilityTop);

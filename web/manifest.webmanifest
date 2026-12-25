@@ -2,7 +2,7 @@
   "id": "./",
   "name": "舞萌链路",
   "short_name": "舞萌链路",
-  "description": "离线可用的 maimai 谱面分析与训练链路生成工具；配合本地服务可读取 B50。",
+  "description": "查 B50、看强弱项和吃分推荐，按顺序练；曲库和练法可以离线看。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",

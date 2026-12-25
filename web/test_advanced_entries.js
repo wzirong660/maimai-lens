@@ -18,7 +18,7 @@ assert(/!app\.includes\('id="chartsAdvanced"'\)/, 'old charts details entry shou
 assert(/id="pathAdvancedToggle"/.test(app), 'path top advanced entry is missing');
 assert(/aria-controls="pathAdvancedOptions"/.test(app), 'path entry must control the original form');
 assert(/高级选项 \/ 换个练法/.test(app), 'path entry label is missing');
-assert(/查看全部难点链 \/ 高级分析/.test(app), 'existing full-chain action must remain');
+assert(/查看所有难点顺序 \/ 详细分析/.test(app), 'existing full-chain action must remain');
 assert(/closeChartsAdvancedPanel/.test(app), 'charts Escape/outside close helper is missing');
 assert(/closePathAdvancedOptions/.test(app), 'path Escape/outside close helper is missing');
 assert(/!target\.closest\('#chartsAdvancedWrap'\)/.test(app), 'charts outside-click close is missing');

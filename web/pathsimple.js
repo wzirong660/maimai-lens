@@ -148,21 +148,21 @@
       var level = step.level !== undefined ? String(step.level) : (Number.isFinite(levelNum) ? levelNum.toFixed(1) : '—');
       var whyParts = [];
       if (segment && targetRange) {
-        whyParts.push('和目标的 ' + targetRange + ' 那段最像');
+        whyParts.push('和目标的 ' + targetRange + ' 最像');
       }
       if (Number.isFinite(targetDelta)) {
-        whyParts.push('定数 ' + level + '，比目标低 ' + targetDelta.toFixed(1));
+        whyParts.push('定数 ' + level + '（目标 ' + targetLevel + '），低 ' + targetDelta.toFixed(1));
       } else if (!segment) {
         whyParts.push('定数 ' + level);
       }
       if (step.role) {
-        whyParts.push('安排在' + step.role + '位');
+        whyParts.push('放在' + step.role + '位');
       } else if (Number.isFinite(prevDelta) && prevDelta > 0) {
-        whyParts.push('只比上一首高 ' + prevDelta.toFixed(1));
+        whyParts.push('只比上一首高 ' + prevDelta.toFixed(1) + ' 定数');
       } else if (index === 0) {
-        whyParts.push('是这 ' + practiceRaw.length + ' 首里最容易的一首');
+        whyParts.push('是这 ' + practiceRaw.length + ' 首里最容易的');
       }
-      if (focusText) whyParts.push('先把' + focusText + '练顺');
+      if (focusText) whyParts.push('先练顺' + focusText);
       return {
         order: index + 1,
         isTarget: false,
@@ -185,7 +185,7 @@
         staminaBand: step.stamina_band,
         role: step.role,
         hitScore: step.hit_score,
-        why: whyParts.join('，') + '。'
+        why: whyParts.join('；') + '。'
       };
     });
 

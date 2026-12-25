@@ -552,7 +552,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _handle_auto_refresh_enable(self) -> None:
         uid = _uid_from_cookie(self)
         if not uid:
-            return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+            return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
             data = json.loads(self.rfile.read(n) or b"{}")
@@ -561,12 +561,12 @@ class Handler(SimpleHTTPRequestHandler):
             if not qr:
                 return self._json(400, {
                     "ok": False,
-                    "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）",
+                    "error": "认不出这个二维码。请粘贴 SGWCMAID 开头的文字，或机台/微信里带 MAID 的链接。",
                 })
             if not player.load_raw(uid, DATA_DIR):
-                return self._json(404, {"ok": False, "error": "找不到玩家数据，请先完成一次完整扫码"})
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，先到 B50 页扫码同步一次。"})
             if not _bind_lock.acquire(blocking=False):
-                return self._json(409, {"ok": False, "error": "正在绑定或同步，请稍后再试"})
+                return self._json(409, {"ok": False, "error": "正在绑定或同步，稍微等一下再试。"})
             try:
                 from maimai_lens import arcade_sync
                 import sys
@@ -643,7 +643,7 @@ class Handler(SimpleHTTPRequestHandler):
         if raw == "/api/avatar":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             player_dir = PLAYERS_DIR / str(uid)
             candidates = [player_dir / "portrait.jpg"]
             candidates.extend(sorted(player_dir.glob("portrait_*.jpg")))
@@ -659,22 +659,22 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            return self._json(404, {"ok": False, "error": "当前玩家没有头像"})
+            return self._json(404, {"ok": False, "error": "这个账号没有头像。"})
 
         if raw == "/api/me":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             raw_player = player.load_raw(uid, DATA_DIR)
             if not raw_player:
-                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"})
             profile = player.build_profile(raw_player, _rows())
             return self._json(200, {"ok": True, "user_id": uid, "user": profile["user"]})
 
         if raw == "/api/recommend":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             try:
                 out = _api_recommend(uid)
                 status = 200 if out.get("ok") else 400
@@ -689,7 +689,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if raw == "/api/queue/my":
                     uid = _uid_from_cookie(self)
                     if not uid:
-                        return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                        return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
                     return self._json(200, arcade_queue.my_entries(DATA_DIR, uid))
                 uid = _uid_from_cookie(self)
                 arcade_id = (qs.get("arcade_id") or [""])[0]
@@ -708,7 +708,7 @@ class Handler(SimpleHTTPRequestHandler):
         if raw == "/api/qq/status":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             try:
                 status = _qq_bridge().status_by_uid(uid)
                 return self._json(200, {"ok": True, **status})
@@ -719,7 +719,7 @@ class Handler(SimpleHTTPRequestHandler):
         if raw in ("/api/scores", "/api/review"):
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             try:
                 out = _api_scores(uid) if raw == "/api/scores" else _api_review(uid)
                 if not out.get("ok"):
@@ -737,10 +737,10 @@ class Handler(SimpleHTTPRequestHandler):
         if raw == "/api/b50":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             raw_player = player.load_raw(uid, DATA_DIR)
             if not raw_player:
-                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"})
             try:
                 out = player.build_b50(raw_player, _rows())
                 profile = player.build_profile(raw_player, _rows())
@@ -756,10 +756,10 @@ class Handler(SimpleHTTPRequestHandler):
         if raw in ("/api/tables", "/api/progress"):
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             raw_player = player.load_raw(uid, DATA_DIR)
             if not raw_player:
-                return self._json(404, {"ok": False, "error": "找不到玩家数据，请重新扫码"})
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"})
             try:
                 catalog = _chart_catalog()
                 if raw == "/api/progress":
@@ -902,11 +902,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/api/queue/join", "/api/queue/leave", "/api/queue/complete", "/api/queue/status"):
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             try:
                 data = _read_json_body(self)
             except Exception:
-                return self._json(400, {"ok": False, "error": "请求格式不正确"})
+                return self._json(400, {"ok": False, "error": "提交的内容不对，请刷新后重试。"})
             try:
                 if path.endswith("/join"):
                     arcade_id = data.get("arcade_id")
@@ -943,9 +943,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/qq/bind-code":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             if not player.load_raw(uid, DATA_DIR):
-                return self._json(404, {"ok": False, "error": "找不到玩家数据，请先完成 B50 二维码绑定"})
+                return self._json(404, {"ok": False, "error": "找不到玩家数据，先到 B50 页扫码绑定。"})
             try:
                 info = _qq_bridge().generate_code(uid)
                 return self._json(200, {"ok": True, **info})
@@ -962,7 +962,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/qq/unbind":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             try:
                 result = _qq_bridge().unbind_by_uid(uid)
                 return self._json(200, result)
@@ -974,10 +974,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/refresh":
             uid = _uid_from_cookie(self)
             if not uid:
-                return self._json(404, {"ok": False, "error": "未绑定：请先提交一次玩家二维码"})
+                return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
             from maimai_lens import arcade_sync
             if not _bind_lock.acquire(blocking=False):
-                return self._json(409, {"ok": False, "error": "正在绑定或同步，请稍后再试"})
+                return self._json(409, {"ok": False, "error": "正在绑定或同步，稍微等一下再试。"})
             try:
                 # wait=False: a bind for this uid may still be doing its
                 # background safe logout, and R4 requires an immediate 409.
@@ -1011,7 +1011,7 @@ class Handler(SimpleHTTPRequestHandler):
             qr = qr_extract.normalize_qr(data.get("qr") or "")
             if not qr:
                 _log_bind("%s reject reason=unrecognized_qr elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
-                return self._json(400, {"ok": False, "error": "无法识别二维码：请粘贴 SGWCMAID 开头的文本，或机台/微信链接（包含 MAID...）"})
+                return self._json(400, {"ok": False, "error": "认不出这个二维码。请粘贴 SGWCMAID 开头的文字，或机台/微信里带 MAID 的链接。"})
             if INVITE_CODE:
                 invite_ok = str(data.get("invite") or "") == INVITE_CODE
                 if not invite_ok:
@@ -1026,12 +1026,12 @@ class Handler(SimpleHTTPRequestHandler):
                         )
                         return self._json(429, {
                             "ok": False,
-                            "error": "邀请码尝试次数过多，请稍后再试",
+                            "error": "邀请码试错太多次了，过一会儿再试。",
                             "code": "invite_rate_limited",
                             "retry_after": retry,
                         }, headers={"Retry-After": str(retry)})
                     _log_bind("%s reject reason=invite elapsed=%.1fs", bind_id, time.monotonic() - bind_started)
-                    return self._json(401, {"ok": False, "error": "需要邀请码（向分享链接的人要）"})
+                    return self._json(401, {"ok": False, "error": "需要邀请码，向分享链接给你的人要。"})
                 clear_rate_limit_bucket(self._client_ip(), "invite-fail")
                 # A correct invite must not be locked out by prior wrong guesses.
                 # Failures are tracked under a separate bucket; successful
@@ -1045,7 +1045,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "%s wait-timeout start=%s end=%s elapsed=%.1fs",
                     bind_id, bind_started_at, _stamp(), time.monotonic() - bind_started,
                 )
-                return self._json(503, {"ok": False, "error": "等待绑定槽位/数据超时，请稍后重试"})
+                return self._json(503, {"ok": False, "error": "等绑定或读取数据超时了，稍后再试。"})
             if not ready_result.get("ok"):
                 err = ready_result.get("error") or RuntimeError("binding failed")
                 queue_seconds = ready_result.get("queue_seconds", queue_seconds)
@@ -1923,10 +1923,10 @@ def _api_focus(qs, uid=None):
 
 def _api_recommend(uid=None):
     if not uid:
-        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码", "code": "not_bound"}
+        return {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。", "code": "not_bound"}
     raw_player = player.load_raw(uid, DATA_DIR)
     if not raw_player:
-        return {"ok": False, "error": "找不到玩家数据，请重新扫码", "code": "missing_data"}
+        return {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。", "code": "missing_data"}
     try:
         out = recommend.recommend(raw_player, _rows(), _chart_stats() or {})
     except recommend.RecommendError as exc:
@@ -1946,10 +1946,10 @@ def _api_ability(qs, uid=None):
     from maimai_lens import ability
     rows = _rows()
     if not uid:
-        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
+        return {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"}
     raw_player = player.load_raw(uid, DATA_DIR)
     if not raw_player:
-        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+        return {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"}
     out = ability.ability_report(raw_player, rows, _chart_stats() or {}, limit=60)
     mode = _api_region(qs)
     scoped_rows = regions.filter_rows(rows, mode)
@@ -1979,7 +1979,7 @@ def _api_scores(uid):
 
     raw_player = player.load_raw(uid, DATA_DIR)
     if not raw_player:
-        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+        return {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"}
     rows = _rows()
     entries = scores.build_scores(raw_player, rows)
     totals = scores.totals(entries)
@@ -2006,7 +2006,7 @@ def _api_review(uid):
 
     raw_player = player.load_raw(uid, DATA_DIR)
     if not raw_player:
-        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+        return {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"}
     out = review.build_review(raw_player, _rows(), uid=uid, data_dir=DATA_DIR)
     out["generated_at"] = _iso_now()
     out["meta"] = _data_meta(uid, raw_player)
@@ -2017,10 +2017,10 @@ def _api_analysis(qs, uid=None):
     from maimai_lens import ability, b50, chain_v2, practice_guide
     rows = _rows()
     if not uid:
-        return {"ok": False, "error": "未绑定：请先到 B50 页绑定二维码"}
+        return {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"}
     raw_player = player.load_raw(uid, DATA_DIR)
     if not raw_player:
-        return {"ok": False, "error": "找不到玩家数据，请重新扫码"}
+        return {"ok": False, "error": "找不到玩家数据，重新扫一次码试试。"}
     recs = player.load_analysis_records(uid, rows, DATA_DIR)
     stats = _chart_stats()
     level_min = float(_qs(qs, "level_min", 14.0))

@@ -4080,6 +4080,17 @@ body.recommend-open {
   font-size: 10.5px;
   line-height: 1.55;
 }
+.recommend-definition summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.recommend-definition ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.recommend-definition li {
+  margin: 2px 0;
+}
 .recommend-actions {
   display: flex;
   justify-content: flex-end;

@@ -257,7 +257,7 @@
       if (typeof canvas.toBlob === 'function') {
         canvas.toBlob(function (blob) {
           if (blob) resolve(blob);
-          else reject(new Error('图片导出失败'));
+          else reject(new Error('图片生成失败'));
         }, 'image/png');
         return;
       }
@@ -307,7 +307,7 @@
     var centers = [];
     for (var i = 0; i < count; i++) centers.push(M + laneWidth * (i + 0.5));
 
-    var titleLines = measureLines(ctx, font(800, TITLE_SIZE), target.title || '训练树', width - 320, 2);
+    var titleLines = measureLines(ctx, font(800, TITLE_SIZE), target.title || '难点树图', width - 320, 2);
     var afterTitle = TITLE_TOP + titleLines.length * TITLE_LINE;
 
     var badgeLabels = [
@@ -343,9 +343,9 @@
     var labelHeightBase = 12 + 14 + 4 + 20 + 12;
     var branches = chains.map(function (chain, index) {
       var color = branchColor(index);
-      var labelLines = measureLines(ctx, labelFont, chain.label || '配置', labelWidth - 28, 2);
+      var labelLines = measureLines(ctx, labelFont, chain.label || '难点', labelWidth - 28, 2);
       var rep = chain.representative || {};
-      var smallText = '配置 ' + (index + 1) +
+      var smallText = '难点 ' + (index + 1) +
         (rep.t0 !== undefined && rep.t1 !== undefined ? ' · ' + timeRange(rep.t0, rep.t1) : '');
       return {
         chain: chain,
@@ -484,9 +484,9 @@
     ctx.fillStyle = C.faint;
     ctx.fillText('MAIMAI LENS', M + firstWidth + secondWidth + 14, TOPBAR_Y + 2);
     ctx.textAlign = 'right';
-    ctx.fillText('多链训练树 · MULTI-CHAIN TRAINING TREE', layout.width - M, TOPBAR_Y - 1);
+    ctx.fillText('难点树图 · MULTI-CHAIN TRAINING TREE', layout.width - M, TOPBAR_Y - 1);
     ctx.fillText((target.chart_id ? 'CHART ' + target.chart_id + ' · ' : '') +
-      layout.branches.length + ' CONFIGS', layout.width - M, TOPBAR_Y + 16);
+      layout.branches.length + ' 个难点', layout.width - M, TOPBAR_Y + 16);
     ctx.restore();
 
     ctx.strokeStyle = C.line;
@@ -695,7 +695,7 @@
       weight: 650,
       color: C.muted
     });
-    drawText(ctx, '节点越大 = 越靠近目标 / 局部配置相似度越高', layout.width / 2, y + 20, {
+    drawText(ctx, '节点越大：越接近目标 / 难点越相似', layout.width / 2, y + 20, {
       size: 13,
       weight: 650,
       color: C.muted,
@@ -711,7 +711,7 @@
       color: C.faint,
       align: 'right'
     });
-    drawText(ctx, '数据：本地 features + 分段索引 · 谱面与音乐版权归 SEGA 所有 · 仅供个人学习',
+    drawText(ctx, '数据：本地谱面资料 + 分段索引 · 谱面与音乐版权归 SEGA 所有 · 仅供个人学习',
       M, y + 52, {
         size: 11.5,
         weight: 500,
@@ -933,7 +933,7 @@
       canvas.width = width;
       canvas.height = height;
       var ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      if (!ctx) throw new Error('这个浏览器不支持图片生成');
       drawBackground(ctx, layout);
       simpleTopBar(ctx, width);
 
@@ -1058,7 +1058,7 @@
 
   function render(targetInput, data) {
     if (!data || !Array.isArray(data.chains) || !data.chains.length) {
-      return Promise.reject(new Error('没有可用的多链数据'));
+      return Promise.reject(new Error('没有可用的难点顺序数据'));
     }
     var target = mergeTarget(targetInput, data.chains);
     if (!target || !target.title) {
@@ -1068,13 +1068,13 @@
     var ids = collectSongIds(target, chains);
     return loadCovers(ids).then(function (images) {
       var ctx = getMeasureCtx();
-      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      if (!ctx) throw new Error('这个浏览器不支持图片生成');
       var layout = computeLayout(ctx, target, chains);
       var canvas = document.createElement('canvas');
       canvas.width = layout.width;
       canvas.height = layout.height;
       var draw = canvas.getContext('2d');
-      if (!draw) throw new Error('当前浏览器不支持 Canvas');
+      if (!draw) throw new Error('这个浏览器不支持图片生成');
       drawBackground(draw, layout);
       drawTopBar(draw, layout, target);
       drawTarget(draw, layout, target, images);

@@ -86,7 +86,7 @@ self.addEventListener('fetch', function (event) {
           return response;
         });
       }).catch(function () {
-        return new Response('离线状态下无法加载页面。', {
+        return new Response('现在离线，这个页面还没缓存过；联网后再试。', {
           status: 503,
           headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
@@ -105,7 +105,7 @@ self.addEventListener('fetch', function (event) {
         }
         return response;
       }).catch(function () {
-        return new Response('离线状态下该资源尚未缓存。', {
+        return new Response('这个资源还没离线缓存，联网后再试。', {
           status: 503,
           headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });

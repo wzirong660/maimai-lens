@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f8f6fd">
-  <meta name="description" content="舞萌：离线可用的 maimai 谱面分析、练习顺序与只看某一个难点工具；配合本地服务可读取 B50 与分析。">
+  <meta name="description" content="舞萌：查 B50、看强弱项和吃分推荐，按顺序练。曲库和练法可以离线看，成绩分析要连接本机服务。">
   <meta name="format-detection" content="telephone=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -51,19 +51,19 @@
   <main class="main" id="app">
     <div class="loading-page">
       <span class="spinner"></span>
-      <p>正在加载 7095 张谱面…</p>
+      <p>正在加载曲库…</p>
     </div>
   </main>
 
   <footer class="footer">
-    <p>谱面数据来自本地 data/features.jsonl · 谱面与音乐版权归 SEGA 所有</p>
-    <p>谱面库与练习顺序可离线；B50、能力、分析、只看某一个难点需本地 api_server.py。仅供个人学习研究。</p>
+    <p>谱面数据来自本地曲库 · 谱面与音乐版权归 SEGA 所有</p>
+    <p>曲库和练习顺序可以离线看；B50、能力、分析、单曲难点要连接本机服务。仅供个人学习研究。</p>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <noscript>
-    <div class="noscript">这个应用需要启用 JavaScript 才能运行。</div>
+    <div class="noscript">这个页面需要开启 JavaScript 才能用。</div>
   </noscript>
 
   <script src="./data/taxonomy.js"></script>

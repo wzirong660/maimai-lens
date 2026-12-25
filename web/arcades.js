@@ -188,7 +188,7 @@
     if (filters.maimai_qty && filters.maimai_qty !== 'all') {
       chips.push({ key: 'maimai_qty', label: qtyLabels[filters.maimai_qty] || filters.maimai_qty });
     }
-    if (filters.map_filter === 'map') chips.push({ key: 'map_filter', label: '可地图' });
+    if (filters.map_filter === 'map') chips.push({ key: 'map_filter', label: '地图可见' });
     if (filters.map_filter === 'list') chips.push({ key: 'map_filter', label: '仅列表' });
     if (filters.open_filter === 'open') chips.push({ key: 'open_filter', label: '营业中' });
     if (filters.open_filter === 'closed') chips.push({ key: 'open_filter', label: '已打烊' });
@@ -220,11 +220,11 @@
         '<header class="arcades-head">' +
           '<p class="eyebrow">ARCADE MAP · TOOLS</p>' +
           '<h1 class="arcades-title">机厅 / 工具</h1>' +
-          '<p class="arcades-sub" id="arcadesSub">正在读取全国音游地图数据…</p>' +
+          '<p class="arcades-sub" id="arcadesSub">正在读取机厅数据…</p>' +
         '</header>' +
         '<section class="panel arcade-filters" id="arcadeFilters">' +
           '<div class="arcade-search-row">' +
-            '<label class="field arcade-search-field"><span class="field-label">店名 / 地址 / 拼音</span>' +
+            '<label class="field arcade-search-field"><span class="field-label">搜索店名、地址或拼音</span>' +
               '<input id="arcadeSearch" type="search" inputmode="search" autocomplete="off" placeholder="例如 广州、南京西路、烈火">' +
             '</label>' +
             '<button type="button" class="ghost-btn compact arcade-filter-toggle" id="arcadeFilterToggle" ' +
@@ -271,7 +271,7 @@
                 '<span class="field-label">地图</span>' +
                 '<div class="arcade-seg" role="group" aria-label="地图可用性">' +
                   '<button type="button" data-arcade-map="all" aria-pressed="true">不限</button>' +
-                  '<button type="button" data-arcade-map="map" aria-pressed="false">可地图</button>' +
+                  '<button type="button" data-arcade-map="map" aria-pressed="false">地图可见</button>' +
                   '<button type="button" data-arcade-map="list" aria-pressed="false">仅列表</button>' +
                 '</div>' +
               '</div>' +
@@ -293,13 +293,13 @@
                 '</div>' +
               '</div>' +
             '</div>' +
-            '<p class="arcade-filter-note">营业状态按数据营业时间与当前北京时间估算，非实时；缺失/异常显示未知。机台数量缺失/未知单独标注，不按 0 处理。</p>' +
+            '<p class="arcade-filter-note">营业状态是按门店登记的营业时间和当前北京时间估算，不是实时；没写或时间异常的显示「未知」。机台数不知道就标未知，不会当成 0 台。</p>' +
             '<div class="arcade-filter-actions">' +
               '<button type="button" class="ghost-btn compact" id="arcadeFilterReset">重置筛选</button>' +
               '<button type="button" class="primary-btn compact" id="arcadeFilterApply">应用筛选</button>' +
             '</div>' +
           '</div>' +
-          '<p class="form-hint" id="arcadeFilterHint">默认只看舞萌 DX；地图只叠加 GCJ-02 门店，WGS-84/无坐标门店仍可在列表和详情查看。</p>' +
+          '<p class="form-hint" id="arcadeFilterHint">默认只看舞萌 DX；地图只放能准确定位的门店，其他门店只在列表和详情里显示。</p>' +
         '</section>' +
         '<div class="arcade-map-layout">' +
           '<section class="panel arcade-map-panel" id="arcadeMapPanel">' +
@@ -327,7 +327,7 @@
           '<div class="arcade-tool-grid">' +
             '<article class="arcade-tool-card arcade-calc-card">' +
               '<h3>单曲 Rating 计算器</h3>' +
-              '<p class="muted">换算单曲 Rating、由目标反推达成率、查看当前 Rating 容错。仅供估算，不写入 B50。</p>' +
+              '<p class="muted">算单曲 Rating，也能倒推「达成率要多少才能到目标分」。只做估算，不会改 B50。</p>' +
               '<div class="arcade-calc-grid">' +
                 '<label class="field"><span class="field-label">定数</span><input id="calcDs" type="number" step="0.1" min="1" max="15" value="14.0" inputmode="decimal"></label>' +
                 '<label class="field"><span class="field-label">达成率</span><input id="calcAch" type="number" step="0.0001" min="0" max="100.5" value="100.5" inputmode="decimal"></label>' +
@@ -337,18 +337,18 @@
             '</article>' +
             '<article class="arcade-tool-card arcade-queue-card">' +
               '<h3>排卡</h3>' +
-              '<p>在机厅列表点「排卡」或打开门店详情；支持全店队列、指定机台、1P/2P 偏好。QQ 群里 @机器人 可直接发 排队 / 取消 / 我的排队 / 排队情况 / 完成。</p>' +
+              '<p>在机厅列表点「排卡」或打开门店详情。可以排整店，也可以排指定机台；1P/2P 只是偏好。QQ 群里 @机器人 发 排队 / 取消 / 我的排队 / 排队情况 / 完成 也能用。</p>' +
               '<p class="queue-note">数据为玩家自助排队，不代表机厅官方；到店请以现场为准。</p>' +
               '<div id="arcadeMyQueue" class="arcade-my-queue"><div class="loading-inline"><span class="spinner"></span>正在读取我的排队…</div></div>' +
             '</article>' +
             '<article class="arcade-tool-card"><h3>好友对比</h3>' +
-              '<p>需要双方授权或分享码；当前未开放好友成绩读取，不展示未经授权的好友数据。</p>' +
+              '<p>还没开放。以后要双方同意或分享码才能比，不会读取没授权的好友成绩。</p>' +
               '<span class="pending-tag">下一批</span></article>' +
             '<article class="arcade-tool-card"><h3>谱面预览</h3>' +
-              '<p>需要 simai / 社区渲染支持；当前先保留入口，谱面细节仍在谱面详情页。</p>' +
+              '<p>暂时没开放。现在可以在谱面详情看基础资料和难点。</p>' +
               '<span class="pending-tag">下一批</span></article>' +
             '<article class="arcade-tool-card"><h3>试听</h3>' +
-              '<p>曲库详情已接入 LXNS 落雪咖啡屋公开音源，仅在线播放、不存音频；源失败时显示暂不可用。未绑定也能播。</p>' +
+              '<p>谱面详情可以试听，音源来自 LXNS 落雪咖啡屋。只在线播放，不保存音频；没绑账号也能听。</p>' +
               '<span class="mini-tag hot">已接入</span></article>' +
           '</div>' +
         '</section>' +
@@ -391,7 +391,7 @@
         return '<button type="button" class="arcade-filter-chip" data-filter-chip="' + esc(chip.key) + '" ' +
           'aria-label="移除 ' + esc(chip.label) + '">' + esc(chip.label) +
           '<span aria-hidden="true">×</span></button>';
-      }).join('') : '<span class="arcade-active-empty">未选筛选</span>';
+      }).join('') : '<span class="arcade-active-empty">还没选条件</span>';
     }
     if (clear) clear.hidden = !chips.length;
     if (countEl) countEl.textContent = String(count);
@@ -634,22 +634,22 @@
     if (!meta) return;
     var sub = document.getElementById('arcadesSub');
     if (sub) {
-      sub.textContent = '中国 ' + fmtNumber(meta.counts.stores) + ' 家机厅 · 舞萌 ' +
-        fmtNumber(meta.counts.maimai) + ' 家（地图可叠加 ' + fmtNumber(meta.counts.maimai_gcj02) +
-        ' 家） · 数据快照 ' + fmtDate(meta.snapshot_at);
+      sub.textContent = '全国 ' + fmtNumber(meta.counts.stores) + ' 家机厅 · 舞萌 ' +
+        fmtNumber(meta.counts.maimai) + ' 家（' + fmtNumber(meta.counts.maimai_gcj02) +
+        ' 家能在地图标出）· 数据更新于 ' + fmtDate(meta.snapshot_at);
     }
     var attr = document.getElementById('arcadeAttribution');
     if (attr) {
-      attr.innerHTML = '<p><strong>数据与许可：</strong>Arcadegent 合并机厅数据集（中国子集，MPL-2.0，快照 ' +
+      attr.innerHTML = '<p><strong>数据来源与许可：</strong>Arcadegent 机厅数据（中国部分，许可证 MPL-2.0，快照 ' +
         esc(fmtDate(meta.snapshot_at)) + '）· 原始来源：' +
         '<a href="https://map.bemanicn.com" target="_blank" rel="noopener">BEMANICN 全国音游地图</a>、' +
         '<a href="https://nearcade.cn" target="_blank" rel="noopener">nearcade</a>、' +
         '<a href="https://zenius-i-vanisher.com/v5.2/arcades.php" target="_blank" rel="noopener">Zenius -I- vanisher.com</a>。' +
-        ' 数据页：<a href="' + esc(meta.data.manifest) + '" target="_blank" rel="noopener">manifest</a> · ' +
-        '<a href="' + esc(meta.data.license_file) + '" target="_blank" rel="noopener">MPL-2.0 LICENSE</a> · ' +
+        ' 数据文件：<a href="' + esc(meta.data.manifest) + '" target="_blank" rel="noopener">数据文件</a> · ' +
+        '<a href="' + esc(meta.data.license_file) + '" target="_blank" rel="noopener">许可证（MPL-2.0）</a> · ' +
         '<a href="https://github.com/Vorest3679/Arcadegent" target="_blank" rel="noopener">Arcadegent</a>。' +
-        ' 地图底图：高德地图 GCJ-02 栅格瓦片；机厅数据不做个人识别。状态源：' +
-        '<a href="https://mai.chongxi.us" target="_blank" rel="noopener">isMaiDown by Chongxi</a>（30 秒缓存，失败显示暂不可用）。</p>';
+        ' 地图底图：高德地图；机厅数据不含个人信息。服务器状态来自 ' +
+        '<a href="https://mai.chongxi.us" target="_blank" rel="noopener">isMaiDown by Chongxi</a>（30 秒更新一次；失败时显示暂不可用）。</p>';
     }
     renderFilterControls();
     renderActiveChips();
@@ -714,7 +714,7 @@
       '</span>' +
       '<span class="arcade-row-side">' + quantity +
         '<small>机种 ' + fmtNumber(item.arcade_count) + '</small>' +
-        (item.map_eligible ? '<small class="map-yes">可地图</small>' : '<small class="map-no">仅列表</small>') +
+        (item.map_eligible ? '<small class="map-yes">地图可见</small>' : '<small class="map-no">仅列表</small>') +
         (item.maimai ? '<button type="button" class="ghost-btn compact arcade-row-queue" data-arcade-queue="' + esc(item.id) + '">排卡</button>' : '') +
       '</span></div>';
   }
@@ -736,7 +736,7 @@
     var el = document.getElementById('arcadeMap');
     if (!el) return;
     if (!root.L || typeof root.L.map !== 'function') {
-      el.innerHTML = '<div class="arcade-empty"><strong>地图模块未加载</strong><p>Leaflet 未加载；列表仍可使用。</p></div>';
+      el.innerHTML = '<div class="arcade-empty"><strong>地图没加载</strong><p>刷新页面再试；下面的机厅列表仍然可用。</p></div>';
       return;
     }
     state.map = root.L.map(el, {
@@ -792,7 +792,7 @@
         marker.addTo(state.cityLayer);
       });
       state.cityLayer.addTo(state.map);
-      if (count) count.textContent = rows.length + ' 个城市 · ' + fmtNumber(data.map_eligible) + ' 家可地图';
+      if (count) count.textContent = rows.length + ' 个城市 · ' + fmtNumber(data.map_eligible) + ' 家能在地图看到';
       if (note) note.textContent = data.note || '城市级聚合；点击城市查看门店。';
       if (rows.length) {
         var bounds = root.L.latLngBounds(rows.map(function (city) { return [Number(city.latitude), Number(city.longitude)]; }));
@@ -800,7 +800,7 @@
       } else {
         state.map.setView([35.2, 104.5], 4, { animate: false });
         if (note && data.map_filter !== 'list') {
-          note.textContent = '当前筛选没有 GCJ-02 坐标；WGS-84/无坐标门店仍在列表。';
+          note.textContent = '当前筛选里没有能直接定位的门店；其他门店仍在列表里。';
         }
       }
       return;
@@ -817,8 +817,8 @@
       state.storeMarkers[String(store.id)] = marker;
     });
     state.storeLayer.addTo(state.map);
-    if (count) count.textContent = '当前城市 ' + fmtNumber(data.map_eligible) + ' 家可地图';
-    if (note) note.textContent = data.note || '只显示当前城市 GCJ-02 点位。';
+    if (count) count.textContent = '当前城市 ' + fmtNumber(data.map_eligible) + ' 家能在地图看到';
+    if (note) note.textContent = data.note || '只显示当前城市里能在地图上定位的门店。';
     if (rows.length) {
       var bounds = root.L.latLngBounds(rows.map(function (store) { return [Number(store.latitude), Number(store.longitude)]; }));
       state.map.fitBounds(bounds.pad(0.14), { maxZoom: 14, animate: false });
@@ -902,15 +902,15 @@
         '</select></label>' +
       '</div>' +
       '<div class="queue-form-actions"><button type="button" class="primary-btn queue-join-btn" data-queue-action="join">加入排队</button>' +
-        '<span class="queue-note">全店队列先到先排；指定机台按机台号各自 FIFO。队首会立刻叫号，15 分钟内有效。</span></div>' +
-      (machines ? '' : '<p class="queue-note">这家店未收录可确认的舞萌机台数量，只支持全店队列。</p>') +
+        '<span class="queue-note">全店按到场顺序排；指定机台每台各排各的。排到第一时会马上叫号，15 分钟内有效。</span></div>' +
+      (machines ? '' : '<p class="queue-note">这家店不知道有几台舞萌，只能排全店。</p>') +
     '</div>';
   }
 
   function queueBindPrompt() {
     return '<div class="queue-bind-prompt"><strong>未绑定</strong>' +
-      '<p>排队、取消和完成需要先绑定玩家二维码。</p>' +
-      '<a class="ghost-btn compact" href="#/b50">去 B50 绑定</a></div>';
+      '<p>排队、取消和完成前，要先绑定玩家账号。</p>' +
+      '<a class="ghost-btn compact" href="#/b50">去绑定 B50</a></div>';
   }
 
   function queueOverviewHtml(data) {
@@ -1075,7 +1075,7 @@
     return api('/api/queue/my').then(function (data) {
       var entries = data.entries || [];
       if (!entries.length) {
-        el.innerHTML = '<p class="queue-note">当前没有有效排队；在机厅列表点「排卡」或打开门店详情。</p>';
+        el.innerHTML = '<p class="queue-note">你现在没在排队。想排就到机厅列表点「排卡」，或打开门店详情。</p>';
         return;
       }
       el.innerHTML = '<div class="queue-my-list">' + entries.map(function (entry) {
@@ -1159,7 +1159,7 @@
           '<p class="queue-note">数据为玩家自助排队，不代表机厅官方；到店请以现场为准。</p>' +
           '<div id="arcadeQueueBody"><div class="loading-inline"><span class="spinner"></span>正在读取排队…</div></div>' +
         '</section>' +
-        (store.map_eligible ? '' : '<p class="arcade-map-note">该门店坐标不是 GCJ-02，未叠加到高德地图；列表和详情仍可查看。</p>') +
+        (store.map_eligible ? '' : '<p class="arcade-map-note">这家店没有可直接用于高德地图的定位坐标，所以没标到地图上；列表和详情仍可看。</p>') +
         '<div class="arcade-detail-grid">' +
           '<section><h3>营业时间</h3>' + hoursHtml(store) + '</section>' +
           '<section><h3>价格 / 来源</h3><p class="arcade-detail-price">' +
@@ -1169,7 +1169,7 @@
         '</div>' +
         '<section class="arcade-detail-machines"><h3>机台（' + fmtNumber((store.arcades || []).length) + ' 种）</h3>' + machinesHtml(store) + '</section>' +
         '<p class="arcade-detail-source">来源链接：' + sourceLinks(store) +
-          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.manifest) || '/api/arcades/manifest') + '" target="_blank" rel="noopener">数据 manifest</a>' +
+          ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.manifest) || '/api/arcades/manifest') + '" target="_blank" rel="noopener">数据文件</a>' +
           ' · <a href="' + esc((state.meta && state.meta.data && state.meta.data.license_file) || '/api/arcades/license') + '" target="_blank" rel="noopener">MPL-2.0</a></p>';
       overlay.querySelector('[data-arcade-detail-close]').addEventListener('click', closeDetail);
       setupQueuePanel(store, !!options.queue);
@@ -1197,7 +1197,7 @@
     stripUnsafe(payload);
     if (!payload || !payload.available) {
       body.innerHTML = '<div class="arcade-status-error"><strong>服务器状态暂不可用</strong>' +
-        '<p>' + esc((payload && payload.error) || '未配置数据源或请求失败') + '</p>' +
+        '<p>' + esc((payload && payload.error) || '暂时连不上状态源') + '</p>' +
         '<p class="muted">数据源：<a href="https://mai.chongxi.us" target="_blank" rel="noopener">isMaiDown by Chongxi</a>；状态暂不可用时不猜测服务器状态。</p></div>';
       return;
     }
@@ -1219,10 +1219,10 @@
         '<p>' + esc(data.summary || data.verdict_text || '') + '</p></div>' +
       '<div class="arcade-status-services">' + services + '</div>' +
       (broadcast ? '<p class="arcade-status-broadcast">公告：' + esc(broadcast) + '</p>' : '') +
-      '<p class="arcade-status-meta">数据时间：' + esc(data.timestamp || '—') + ' · 获取：' + esc(payload.fetched_at || '—') +
-        (payload.cached ? ' · 缓存 ' + esc(payload.age_seconds || 0) + 's' : '') +
-        ' · 近 1 小时上报异常 ' + esc(reports.anomaly_count !== undefined ? reports.anomaly_count : '—') +
-        ' / 正常 ' + esc(reports.normal_count !== undefined ? reports.normal_count : '—') +
+      '<p class="arcade-status-meta">数据时间：' + esc(data.timestamp || '—') + ' · 读取于 ' + esc(payload.fetched_at || '—') +
+        (payload.cached ? ' · ' + esc(payload.age_seconds || 0) + ' 秒前的缓存' : '') +
+        ' · 近 1 小时：异常上报 ' + esc(reports.anomaly_count !== undefined ? reports.anomaly_count : '—') +
+        ' / 正常上报 ' + esc(reports.normal_count !== undefined ? reports.normal_count : '—') +
         ' · 来源：<a href="' + esc((payload.source && payload.source.url) || 'https://mai.chongxi.us') + '" target="_blank" rel="noopener">isMaiDown by Chongxi</a></p>';
   }
 

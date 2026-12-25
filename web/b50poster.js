@@ -959,7 +959,7 @@
     var strengthText = strengths.map(function (entry) { return entry.word; }).join('、');
     var weakText = weakNames.join('、');
     var prefix = strengthText ? '强在' : '当前优势不明显';
-    var suffix = weakText ? '，' + weakText + '是失分点。' : '，当前没有明显短板。';
+    var suffix = weakText ? '，' + weakText + '是失分点。' : '，当前没有明显弱项。';
     var quoteSize = 30;
     var quoteX = M + 18;
     var quoteY = 442;
@@ -990,7 +990,7 @@
 
     drawChipBox(ctx, M, 512, (W - 2 * M - 14) / 2, 48, '强项',
       topStrongTags(ability, 5).map(function (tag) { return groupWord(tag.tag); }), 'strong');
-    drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 512, (W - 2 * M - 14) / 2, 48, '短板',
+    drawChipBox(ctx, M + (W - 2 * M + 14) / 2, 512, (W - 2 * M - 14) / 2, 48, '弱项',
       topWeakTags(ability, 5).map(function (tag) { return groupWord(tag.tag); }), 'weak');
   }
 
@@ -1004,7 +1004,7 @@
       });
     }
     if (!recs.length) {
-      drawText(ctx, '当前没有可以通过下一档获得 rating 的曲目。', M, cardsTop + 16, {
+      drawText(ctx, '现在没有能靠升下一档涨分的谱。', M, cardsTop + 16, {
         size: 14, weight: 500, color: C.muted
       });
       return;
@@ -1192,7 +1192,7 @@
     var tier = Number.isFinite(courseRank) && RANK_NAMES[courseRank] ? RANK_NAMES[courseRank] : '';
 
     drawText(ctx, '个人能力详情', M, top, { size: 24, weight: 800, color: '#2b2444' });
-    drawText(ctx, '相对全服同谱平均（同难度、同谱面）', M + 184, top + 8, {
+    drawText(ctx, '和同谱面全服平均比（同难度、同谱面）', M + 184, top + 8, {
       size: 12, weight: 600, color: C.faint
     });
 
@@ -1213,10 +1213,10 @@
     var innerPad = 18;
     var leftX = M;
     var rightX = M + cardW + gap;
-    drawText(ctx, '分组优势 / 短板', leftX + innerPad, cardsTop + 17, {
+    drawText(ctx, '分组优势 / 弱项', leftX + innerPad, cardsTop + 17, {
       size: 16, weight: 800, color: '#2b2444'
     });
-    drawText(ctx, '残差 = 你的达成率 − 全服同谱平均（同难度、同谱面）', leftX + innerPad, cardsTop + 39, {
+    drawText(ctx, '差值 = 你的达成率 − 同谱面全服平均', leftX + innerPad, cardsTop + 39, {
       size: 10.5, weight: 500, color: C.faint, maxWidth: cardW - innerPad * 2
     });
     var groupRowH = 22;
@@ -1225,7 +1225,7 @@
         cardW - innerPad * 2 - 110);
     });
 
-    drawText(ctx, '卡点（PC 高、仍低于同类平均）', rightX + innerPad, cardsTop + 17, {
+    drawText(ctx, '卡点：玩得多，仍低于全服平均', rightX + innerPad, cardsTop + 17, {
       size: 16, weight: 800, color: '#2b2444', maxWidth: cardW - innerPad * 2
     });
     stuck.forEach(function (entry, index) {
@@ -1245,7 +1245,7 @@
         size: 13, weight: 500, color: C.faint
       });
     }
-    drawWrapped(ctx, stuck.length ? '这些谱练得不少但还没到同难度平均线，先不急着推。' : '',
+    drawWrapped(ctx, stuck.length ? '这些谱打得不少，但还没到同谱面全服平均，先别急着推分。' : '',
       rightX + innerPad, cardsTop + 199, {
         size: 11, weight: 500, color: '#a393bb', maxWidth: cardW - innerPad * 2,
         lineHeight: 17, maxLines: 2
@@ -1259,8 +1259,8 @@
     var summary = '全成绩 ' + scoreCount + ' 首，总 PC ' + totalPc + ' 次；' +
       (tier || '—') + '，Rating ' + fmtRating(rating) + '。';
     if (strongNames) summary += '整体优势集中在' + strongNames + '；';
-    summary += weakNames ? '短板集中在' + weakNames + '。' : '当前没有明显短板标签。';
-    summary += '继续冲分时，优先补足短板配置比单纯堆高定数更直接。';
+    summary += weakNames ? '弱项集中在' + weakNames + '。' : '当前没有明显弱项。';
+    summary += '想涨分，先补弱项比一味挑高定数更有用。';
     drawWrapped(ctx, summary, M + 20, summaryTop + 15, {
       size: 13.2, weight: 550, color: '#4c3d69', maxWidth: W - 2 * M - 40,
       lineHeight: 22, maxLines: 3
@@ -1286,8 +1286,8 @@
     var b15Text = stats.b15Avg === null ? '—' : stats.b15Avg.toFixed(1);
     var gap = (stats.b35Avg !== null && stats.b15Avg !== null) ? stats.b35Avg - stats.b15Avg : null;
     var text = 'B50 平均达成率 ' + fixed(stats.avgAch, 2) + '%、平均定数 ' + fixed(stats.avgDs, 2) +
-      '；B35 平均单曲 ' + b35Text + '，B15 ' + b15Text;
-    if (gap !== null) text += '（B15 ' + (gap >= 0 ? '低 ' : '高 ') + Math.abs(gap).toFixed(1) + '）';
+      '；B35 平均单曲 Rating ' + b35Text + '，B15 平均单曲 Rating ' + b15Text;
+    if (gap !== null) text += '（B15 ' + (gap >= 0 ? '低 ' : '反而高 ') + Math.abs(gap).toFixed(1) + '）';
     text += '；14.4+ 共 ' + stats.high144 + ' 首' +
       (stats.high145 ? '（14.5+ ' + stats.high145 + ' 首）' : '') + '。';
     var ssplus = (ability.b50 && ability.b50.ssplus) ? ability.b50.ssplus : [];
@@ -1308,13 +1308,13 @@
     ctx.lineTo(W - M, y);
     ctx.stroke();
     var sync = meta && meta.last_updated_at ? fmtDateTime(meta.last_updated_at) : fmtDate(new Date());
-    drawText(ctx, '数据完整同步 ' + sync + ' · 基线：水鱼 chart_stats 同谱全服平均', M, y + 15, {
+    drawText(ctx, '扫码同步 ' + sync + ' · 全服平均：水鱼同谱面统计', M, y + 15, {
       size: 10.5, weight: 500, color: C.faint
     });
     drawText(ctx, '舞萌链路 · MAIMAI LENS · 生成 ' + fmtDate(new Date()), W - M, y + 15, {
       size: 10.5, weight: 600, color: C.faint, align: 'right'
     });
-    drawText(ctx, '能力组为相对全服同谱平均的差值；手序（旧称「手」）= 单手/跨手/反手/换手/跳跃', M, y + 32, {
+    drawText(ctx, '能力组是「你的达成率 − 同谱面全服平均」；手序（旧称「手」）：单手 / 跨手 / 反手 / 换手 / 跳跃', M, y + 32, {
       size: 10, weight: 500, color: C.faint
     });
   }
@@ -1363,7 +1363,7 @@
       canvas.width = W;
       canvas.height = height;
       var ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      if (!ctx) throw new Error('这个浏览器不支持图片生成');
       drawBackground(ctx, height);
       drawFullHeader(ctx, data, ability, avatarImage);
       drawFullEval(ctx, data, ability, stats, evalTop);
@@ -1392,7 +1392,7 @@
         if (typeof canvas.toBlob === 'function') {
           canvas.toBlob(function (blob) {
             if (blob) resolve(blob);
-            else reject(new Error('完整版画像导出失败'));
+            else reject(new Error('完整版画像生成失败'));
           }, 'image/png');
           return;
         }
@@ -1434,7 +1434,7 @@
       canvas.width = W;
       canvas.height = height;
       var ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('当前浏览器不支持 Canvas');
+      if (!ctx) throw new Error('这个浏览器不支持图片生成');
       drawBackground(ctx, height);
       drawHeader(ctx, data);
       drawSectionHeading(ctx, 'B35', b35, C.pink, SECTION_TOP);
@@ -1447,7 +1447,7 @@
         if (typeof canvas.toBlob === 'function') {
           canvas.toBlob(function (blob) {
             if (blob) resolve(blob);
-            else reject(new Error('B50 图片导出失败'));
+            else reject(new Error('B50 图片生成失败'));
           }, 'image/png');
           return;
         }

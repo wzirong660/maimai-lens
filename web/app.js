@@ -19,34 +19,35 @@
   var abilityData = null;
   var ABILITY_GROUP_WORD = { '手': '手序' };
   var ABILITY_TERMS = [
-    { key: '交互', label: '交互', desc: '连续左右交替点按。比如单交互、双交互、交互带双押、顺/逆时针交互。' },
-    { key: '楼梯', label: '楼梯', desc: '按键位置连续同向或折返递进。比如上楼梯、下楼梯、折返楼梯、换手。' },
-    { key: '双押', label: '双押', desc: '同时按两个或多个键。比如单双押、双押带滑、纵连。' },
-    { key: '滑键', label: '滑键', desc: '需要按住或划动的滑条。比如短滑、长滑、折线、画圈、双向、蛇形、扫。' },
+    { key: '交互', label: '交互', desc: '连续左右交替点按。常见：单交互、双交互、交互带双押、顺/逆时针交互。' },
+    { key: '楼梯', label: '楼梯', desc: '键位一路向上、向下或折返。比如上楼梯、下楼梯、折返楼梯、换手。' },
+    { key: '双押', label: '双押', desc: '同一拍按两个或更多键。比如单双押、双押带滑、纵连。' },
+    { key: '滑键', label: '滑键', desc: '要按住或划动的滑条。比如短滑、长滑、折线、画圈、双向、蛇形、扫。' },
     { key: '触摸', label: '触摸', desc: '在触摸屏上点按。比如触摸单点、触摸双点、触摸+滑。' },
-    { key: '节奏', label: '节奏', desc: '节奏变化。比如变速、24分、32分、16分连打、Swing、BPM突变。' },
-    { key: '耐力', label: '耐力', desc: '长谱、高密度和长时间按住。比如峰值密度、持续时间、长条耐力。' },
-    { key: '手', label: '手序', old: '手', desc: '手部安排：单手、跨手、反手、换手、跳跃等。为了更好懂，页面显示为「手序」；旧称「手」，统计里的数据键仍是「手」。' }
+    { key: '节奏', label: '节奏', desc: '节奏有变化。比如变速、24 分、32 分、16 分连打、Swing、BPM 突变。' },
+    { key: '耐力', label: '耐力', desc: '谱子长、密度高，或要长时间按住。比如峰值密度、持续时间、长条耐力。' },
+    { key: '手', label: '手序', old: '手', desc: '手怎么安排：单手、跨手、反手、换手、跳跃等。页面显示「手序」；旧名「手」，分数和统计都没变。' }
   ];
-  var ABILITY_TERMS_NOTE = '这些是用谱面特征做的玩家向解释，不是官方定义；每个能力组的分数仍是相对全服同谱面平均的差值，数值和排序不会因为改叫法而变化。';
+  var ABILITY_TERMS_NOTE = '这些是玩家向解释，不是官方定义。分数是「你的达成率 − 同谱面全服平均」，按这个难点在谱里的强度加权；只改叫法，数值和排序不变。';
   var ANALYSIS_TERMS = [
-    { key: 'quadrants', label: '四象限', desc: '按达成率和 PC（游玩次数）把谱面分成四类。参考是相似谱面的平均：达成率低于参考且 PC 高于参考是“真卡点”；达成率低于参考且 PC 也低于参考是“没练”；达成率高于参考且 PC 低于参考是“强项”；达成率高于参考且 PC 也高于参考是“已掌握”。' },
-    { key: 'quadrant_true', label: '真卡点', desc: '达成率低于同谱面参考，PC（游玩次数）高于参考：打得多，但还没涨。' },
-    { key: 'quadrant_nopractice', label: '没练', desc: '达成率低于同谱面参考，PC（游玩次数）也低于参考：还没投入或还不熟。' },
-    { key: 'quadrant_strong', label: '强项（四象限）', desc: '达成率高于同谱面参考，PC（游玩次数）低于参考：少练就高。' },
-    { key: 'quadrant_mastered', label: '已掌握', desc: '达成率高于同谱面参考，PC（游玩次数）也高于参考：已经练到位。' },
-    { key: 'lower_practice', label: '下位练习', desc: '比目标低约 0.5–1.5 定数的同配置 CN 可玩谱面；由现有练法 V2 的能力范围与同配置优先级选出，不保证分数。', note: '只推荐 CN 谱面；不把 100.5% 以上的成绩当练习，不写入 B50。' },
-    { key: 'weak', label: '弱项标签', desc: '相对全服同谱面平均偏低的标签；与能力页同一高低口径。默认只统计定数达到下限的谱面，能力页用的是全成绩。' },
-    { key: 'strong', label: '强项标签', desc: '相对全服同谱面平均偏高的标签；与能力页同一高低口径。' },
-    { key: 'tag_table', label: '弱项/强项、平均和权重', desc: '弱项/强项看的是相对全服同谱面平均的差值，负值偏低、正值偏高，不是原始平均最低/最高。平均是当前范围里按标签强度加权的平均达成率；权重是标签强度×样本权重，不是游玩次数；样本是参与统计的谱面首数，少于 5 首不参与排序。', note: '当前范围的标签列表和四象限可以切换；能力页用全成绩，这里默认与四象限同范围，切到全成绩即可对照。高低口径与能力页一致。' },
-    { key: 'avg', label: '平均（avg）', desc: '当前范围内，有这个标签的谱面按标签强度加权的平均达成率，不是简单算术平均。' },
-    { key: 'weight', label: '权重（weight）', desc: '标签强度×样本权重（标签在这些谱面里有多强、出现得多不多），不是游玩次数。' },
-    { key: 'sample', label: '样本', desc: '参与这个标签统计的谱面首数；少于 5 首的标签不参与排序，不会硬排。' },
-    { key: 'pc', label: 'PC', desc: '游玩次数，用来表示投入；不是 Rating，也不是本次分析里的分数。' },
-    { key: 'level_min', label: '定数下限', desc: '四象限只统计定数达到这个值的谱面；全成绩总数不会因此变少。' },
-    { key: 'tag_scope', label: '标签范围', desc: '弱项/强项使用的范围。默认和四象限一致（定数达到下限）；也可以切到全成绩。切换只影响标签列表，不影响四象限。' }
+    { key: 'quadrants', label: '成绩分类', desc: '按达成率和游玩次数（PC）把谱面分成四类。参考线是同一谱面的全服平均达成率：达成低、PC 高 = 真卡点；达成低、PC 低 = 没练；达成高、PC 低 = 强项；达成高、PC 高 = 已掌握。' },
+    { key: 'quadrant_true', label: '真卡点', desc: '打得多，但达成率还低于同谱面全服平均。' },
+    { key: 'quadrant_nopractice', label: '没练', desc: '达成率低于同谱面全服平均，游玩次数也少：还没练熟。' },
+    { key: 'quadrant_strong', label: '强项', desc: '达成率高于同谱面全服平均，却没打几次：少练就高。' },
+    { key: 'quadrant_mastered', label: '已掌握', desc: '达成率高于同谱面全服平均，玩得也多：已经稳了。' },
+    { key: 'lower_practice', label: '下位练习', desc: '比目标低约 0.5–1.5 定数、难点相近的国服谱面。按当前练法优先挑，不保证涨分。', note: '只推国服谱面；不会把 100.5% 以上的成绩当练习，也不写回 B50。' },
+    { key: 'weak', label: '弱项标签', desc: '在这类难点上，你的达成率低于同谱面全服平均。默认只看定数达到所选下限的谱面；能力页看全部成绩。' },
+    { key: 'strong', label: '强项标签', desc: '在这类难点上，你的达成率高于同谱面全服平均。' },
+    { key: 'tag_table', label: '强弱项、平均和权重怎么算', desc: '看的是你的达成率和同谱面全服平均的差：负值偏低，正值偏高，不是原始最低分或最高分。平均是当前范围内按强度加权的平均达成率。权重表示这个难点在谱里有多强、多常见（标签强度 × 样本权重），不是游玩次数；少于 5 首的标签不参与排序。', note: '强弱项的范围可以在上面切：默认和成绩分类一样（定数达到下限），也可以切到全成绩；切换不会改成绩分类。能力页统一看全成绩。' },
+    { key: 'avg', label: '平均（avg）', desc: '当前范围内，带这个难点的谱面按强度加权的平均达成率；不是简单平均。' },
+    { key: 'weight', label: '权重（weight）', desc: '难点强度 × 样本权重，表示这个难点有多明显、多常见，不是游玩次数。' },
+    { key: 'sample', label: '样本数', desc: '参与这个难点统计的谱面首数；少于 5 首不参与排序。' },
+    { key: 'pc', label: 'PC', desc: '游玩次数，用来表示投入；不是 Rating，也不是这次分析的分数。' },
+    { key: 'level_min', label: '只看定数', desc: '成绩分类只统计定数达到这个值的谱面；全成绩总数不会因此变少。' },
+    { key: 'tag_scope', label: '强弱项范围', desc: '强弱项统计哪些谱面。默认和成绩分类一样（定数达到下限），也可以切到全成绩；切换只影响强弱项，不影响成绩分类。' }
   ];
-  var ANALYSIS_TERMS_NOTE = '这些是用玩家话做的页面说明，不是官方定义；四象限、弱项/强项和明细仍按当前接口计算，不改变数值和计算口径。';
+  var ANALYSIS_TERMS_NOTE = '这些是玩家向说明，不是官方定义；成绩分类、强弱项和明细都按现在的算法计算，数值不变。';
+
   var abilityHelpState = { popover: null, button: null, term: null, pinned: false, timer: null };
   var abilityTermsOverlay = null;
   var abilityTermsPreviousFocus = null;
@@ -145,7 +146,8 @@
     if (options.simple) {
       reason = reason.replace(/相邻步长/g, '每首之间的难度跨度')
         .replace(/整谱单链/g, '整首练法')
-        .replace(/多链/g, '分段练法');
+        .replace(/多链/g, '分段练法')
+        .replace(/能力带/g, '推荐难度范围');
     }
     if (!reason) {
       reason = shortfall
@@ -281,7 +283,7 @@
 
   function regionSwitchHtml(mode) {
     mode = mode || regionMode();
-    return '<span class="region-switch" role="group" aria-label="区域筛选">' +
+    return '<span class="region-switch" role="group" aria-label="区域">' +
       REGION_FILTER_MODES.map(function (code) {
         return '<button type="button" class="region-switch-btn' +
           (code === mode ? ' is-active' : '') + '" data-region-action="' + code + '" ' +
@@ -474,16 +476,16 @@
     if (meta.pc_stale) {
       parts.push('达成率 / B50 自动更新于 ' + fmtDateTime(meta.last_updated_at));
       if (meta.full_scan_at) {
-        parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 的完整扫码');
+        parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 的扫码同步');
       }
       if (meta.pc_unknown) {
-        parts.push('另有 ' + meta.pc_unknown + ' 首新成绩的 PC 尚未同步');
+        parts.push('还有 ' + meta.pc_unknown + ' 首新成绩的 PC 还没同步');
       }
     } else if (meta.last_updated_at) {
-      parts.push('完整同步于 ' + fmtDateTime(meta.last_updated_at));
+      parts.push('扫码同步于 ' + fmtDateTime(meta.last_updated_at));
     }
     if (meta.auto_refresh_available === false) {
-      parts.push('自动更新组件未安装');
+      parts.push('自动更新暂不可用');
     } else if (meta.auto_refresh_last_error) {
       parts.push('自动更新失效，请重新启用');
     } else if (meta.auto_refresh_enabled === true) {
@@ -497,28 +499,29 @@
   function autoRefreshFallbackHtml(meta) {
     if (!meta || meta.auto_refresh_available === false) return '';
     if (meta.auto_refresh_last_error) {
-      return '<p class="b50-notice error">自动更新失效，请点「重新启用自动更新」重试；这不会影响已有成绩/B50。</p>';
+      return '<p class="b50-notice error">自动更新失效了。请到 B50 页点「重新启用自动更新」，用一张新码重试；已有成绩和 B50 不会丢。</p>';
     }
     if (meta.auto_refresh_enabled !== true) {
-      return '<p class="b50-notice">自动更新未启用。点「启用自动更新」并用一张全新的二维码开启；' +
-        '首绑码已消耗。之后后台和手动同步都不再传码。</p>';
+      return '<p class="b50-notice">自动更新还没开启。到 B50 页点「启用自动更新」，再扫一张新码；' +
+        '之后更新达成率和 B50 就不用再扫码了。</p>';
     }
     return '';
   }
 
   function bindingAutoRefreshToast(meta, rebind) {
-    var prefix = rebind ? '完整同步完成' : '绑定成功';
-    if (!meta) return prefix + '；后台安全登出稍后结束';
+    var prefix = rebind ? '扫码同步完成' : '绑定成功';
+    var later = '正在后台安全退出登录，完成前别重复绑定';
+    if (!meta) return prefix + '；' + later + '。';
     if (meta.auto_refresh_available === false) {
-      return prefix + '；自动更新组件未安装；后台安全登出稍后结束';
+      return prefix + '；自动更新暂不可用；' + later + '。';
     }
     if (meta.auto_refresh_last_error) {
-      return prefix + '；自动更新失效，请重新启用；后台安全登出稍后结束';
+      return prefix + '；自动更新失效，请到 B50 页重新启用；' + later + '。';
     }
     if (meta.auto_refresh_enabled === true) {
-      return prefix + '；自动更新已启用，后台安全登出稍后结束';
+      return prefix + '；自动更新已开启；' + later + '。';
     }
-    return prefix + '；自动更新未启用，可在 B50 页点「启用自动更新」用一张新码开启；后台安全登出稍后结束';
+    return prefix + '；自动更新还没开启，可在 B50 页用一张新码开启；' + later + '。';
   }
 
   function dashValue(value) {
@@ -567,9 +570,9 @@
   function localServiceCardHtml() {
     return '<div class="service-need-card">' +
       '<p class="eyebrow">LOCAL SERVICE</p>' +
-      '<h2>需要本地服务</h2>' +
-      '<p class="muted">这个功能由本地 <code>api_server.py</code> 提供；' +
-        '纯静态托管（GitHub Pages 等）没有对应的 <code>/api/*</code> 接口。</p>' +
+      '<h2>需要启动本机服务</h2>' +
+      '<p class="muted">这个功能要读取你的成绩，必须连接本机服务；只打开静态网页（比如 GitHub Pages）用不了。</p>' +
+      '<p class="muted">自己部署的话，确认服务在运行，再刷新页面：</p>' +
       '<pre class="b50-command">python3 web/api_server.py 8765</pre>' +
     '</div>';
   }
@@ -811,7 +814,7 @@
         '<span class="card-meta">曲师 ' + esc(chart.artist || '未收录') +
           ' · 谱师 ' + esc(chart.charter || '未收录') +
           ' · 版本 ' + esc(chart.version || '未收录') +
-          ' · BPM ' + esc(chart.bpm_max || chart.bpm || '未收录') + (statsMissing ? ' · 全服均值未收录' : '') + '</span>' +
+          ' · BPM ' + esc(chart.bpm_max || chart.bpm || '未收录') + (statsMissing ? ' · 暂无全服平均' : '') + '</span>' +
       '</span>' +
       '<span class="card-side">' +
         badgeHtml(chart) +
@@ -831,7 +834,7 @@
       seen[value] = true;
       out.push(value);
     }
-    out.sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+    out.sort(function (a, b) { return a.localeCompare(b, 'zh-国服'); });
     return out;
   }
 
@@ -857,8 +860,8 @@
       '<span class="card-main">' +
         '<span class="card-title">' + esc(item.title) + '</span>' +
         '<span class="card-sub">曲师 ' + esc(item.artist || '未收录') +
-          (levels ? ' · CN 曲库等级 ' + esc(levels) : '') + '</span>' +
-        '<span class="card-meta">features 未收录：定数 / BPM / 物量 / 谱师未知，仅标题、曲师、版本与类别可搜。</span>' +
+          (levels ? ' · 国服曲库等级 ' + esc(levels) : '') + '</span>' +
+        '<span class="card-meta">谱面资料未收录：定数、BPM、物量、谱师未知，只能按标题、曲师、版本和类别搜。</span>' +
       '</span>' +
       '<span class="card-side"><span class="badge badge-missing">未收录</span>' +
         '<span class="card-level">无定数</span></span>' +
@@ -879,9 +882,9 @@
     var listEl = document.getElementById('chartList');
     var pagerEl = document.getElementById('pager');
     var hintEl = document.getElementById('searchModeHint');
-    if (hintEl) hintEl.textContent = '服务端筛选 · 含缺失字段提示';
+    if (hintEl) hintEl.textContent = '按条件筛选 · 查不到的资料会标注';
     if (countEl) countEl.textContent = '正在搜索…';
-    if (listEl) listEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在按条件检索谱面…</div>';
+    if (listEl) listEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在找符合条件的谱面…</div>';
     fetchJsonApi(chartsApiUrl()).then(function (result) {
       if (seq !== chartsSearchSeq || !pageAlive(listEl)) return;
       var data = result.data;
@@ -893,7 +896,7 @@
       var pages = Math.max(1, Number(data.pages) || 1);
       state.charts.page = Math.max(0, (Number(data.page) || 1) - 1);
       if (countEl) {
-        if (!total) countEl.textContent = '没有匹配的谱面';
+        if (!total) countEl.textContent = '没有符合条件的谱面';
         else {
           var detail = data.missing ? '（' + fmtInt(data.charts) + ' 谱面 + ' + fmtInt(data.missing) + ' 未收录曲目）' : '';
           countEl.textContent = '共 ' + fmtInt(total) + ' 条' + detail + ' · 第 ' +
@@ -903,7 +906,7 @@
       if (listEl) {
         listEl.innerHTML = data.items.length
           ? data.items.map(chartResultCardHtml).join('')
-          : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词、清空筛选，或切换到日服/全部区域试试。</p></div>';
+          : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词或筛选条件；也可以切到日服/全部区域再试。</p></div>';
       }
       if (pagerEl) {
         if (total <= 80) {
@@ -921,7 +924,7 @@
       }
     }).catch(function () {
       if (seq !== chartsSearchSeq) return;
-      updateChartsListLocal('无法连接服务端搜索');
+      updateChartsListLocal('连不上搜索服务');
     });
   }
 
@@ -938,15 +941,15 @@
     var listEl = document.getElementById('chartList');
     var pagerEl = document.getElementById('pager');
     var hintEl = document.getElementById('searchModeHint');
-    if (hintEl) hintEl.textContent = '本地备用筛选 · 仅标题/难度/区域' + (why ? '（' + why + '）' : '');
+    if (hintEl) hintEl.textContent = '本机备用筛选：只按标题、难度和区域' + (why ? '（' + why + '）' : '');
     if (countEl) {
-      if (!total) countEl.textContent = '没有匹配的谱面';
+      if (!total) countEl.textContent = '没有符合条件的谱面';
       else countEl.textContent = '共 ' + total + ' 张谱面 · 第 ' + (page + 1) + ' / ' + pages + ' 页';
     }
     if (listEl) {
       listEl.innerHTML = slice.length
         ? slice.map(function (chart) { return chartCardHtml(chart, false); }).join('')
-        : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词、清空难度，或切换到日服/全部区域试试。</p></div>';
+        : '<div class="empty-state"><div class="empty-icon">空</div><p>换个关键词或难度；也可以切到日服/全部区域再试。</p></div>';
     }
     if (pagerEl) {
       if (total <= PAGE_SIZE) {
@@ -971,12 +974,12 @@
         '<header class="hero">' +
           '<p class="eyebrow">MAIMAI LENS</p>' +
           '<h1>找到下一首<span>该练的谱</span></h1>' +
-          '<p class="hero-sub">先查 B50，再看清能力短板、吃分推荐和每一步的练习顺序。</p>' +
+          '<p class="hero-sub">先绑定 B50，再看哪里能涨分、下一首该练什么。</p>' +
         '</header>' +
         '<div class="home-actions">' +
-          '<a class="primary-btn" id="homePrimary" href="#/b50">B50 查分 →</a>' +
+          '<a class="primary-btn" id="homePrimary" href="#/b50">查我的 B50 →</a>' +
         '</div>' +
-        '<p class="home-privacy">无需注册 · 成绩只保存在本机 · 每个浏览器互不可见</p>' +
+        '<p class="home-privacy">不用注册 · 成绩只存在这个浏览器里 · 换设备要重新绑定</p>' +
       '</section>';
 
     var page = document.getElementById('homePage');
@@ -992,7 +995,7 @@
         var heroSub = page.querySelector('.hero-sub');
         if (heroSub) {
           heroSub.textContent = '已绑定 · ' + (data.user.name || '玩家') + ' · Rating ' +
-            fmtRating(data.user.rating) + '。打开能力页查看能力与吃分推荐。';
+            fmtRating(data.user.rating) + '。点下面按钮，看你的能力、吃分推荐和练习顺序。';
         }
       }
     }).catch(function () {});
@@ -1020,7 +1023,7 @@
   var FORTUNES = [
     { name: '大吉', tone: '适合冲分', line: '手感在线，先热身再挑一首目标曲。' },
     { name: '中吉', tone: '适合稳练', line: '把舒适带练顺，比硬冲高段更划算。' },
-    { name: '小吉', tone: '适合补短板', line: '挑两首弱项配置，慢一点也能涨。' },
+    { name: '小吉', tone: '适合补弱项', line: '挑两首弱项难点，慢一点也能涨。' },
     { name: '吉', tone: '适合轻练', line: '今天不必贪多，把节奏和准度找回来。' },
     { name: '平', tone: '适合休息', line: '听歌、看谱面也可以，明天再上强度。' }
   ];
@@ -1110,7 +1113,7 @@
   }
 
   function guessClueText(chart) {
-    var tags = (chart.top_fine_tags || []).slice(0, 3).join('、') || '无细标签';
+    var tags = (chart.top_fine_tags || []).slice(0, 3).join('、') || '无具体难点';
     return '难度 ' + chart.difficulty_name + ' · 定数 ' + fmtFixed(chart.level_num, 1) +
       ' · BPM ' + fmtBpm(chart.bpm_max) + ' · 主要难点：' + tags;
   }
@@ -1281,8 +1284,14 @@
     var existing = document.querySelector('.recommend-overlay');
     if (existing) existing.remove();
     var previousFocus = document.activeElement;
-    var badge = rec.mode === 'unplayed' ? '未游玩 · 预估' :
-      (rec.mode === 'b50' ? 'B50 内' : 'B50 外');
+    var badge = rec.mode === 'unplayed' ? '没打过 · 预估' :
+      (rec.mode === 'b50' ? '已在 B50' : '还没进 B50');
+    var why = String(rec.reason || '')      .replace(/按当前 B50 表现 \+ 强项匹配预估/g, '按你现在的 B50 水平和强项估算')
+      .replace(/当前在 B50 外/g, '现在还没进 B50')
+      .replace(/当前在 B50/g, '现在就在 B50')
+      .replace(/首次游玩，非已知成绩/g, '还没打过，只是预估')
+      .replace(/高于 (\S+) 末位 /g, '比 $1 进榜线 ')
+      .replace(/，可进 B50/g, '，能进 B50');
     var strong = (rec.strong_hits || []).map(function (item) { return item.tag; }).join('、') || '—';
     var groups = (rec.group_hits || []).map(function (item) {
       return abilityGroupLabel(item.group) + '（' + (Number(item.residual) > 0 ? '+' : '') + Number(item.residual).toFixed(2) + '）';
@@ -1296,24 +1305,27 @@
       '<div class="recommend-modal" role="dialog" aria-modal="true" aria-labelledby="recommendTitle">' +
         '<div class="recommend-head">' +
           '<div><p class="eyebrow">RANDOM PUSH</p><h2 id="recommendTitle">随机推分</h2>' +
-            '<p class="recommend-sub">全 CN 曲池 · 强项匹配 · 至少能吃分</p></div>' +
+            '<p class="recommend-sub">从全部国服谱面里挑一首现在最能涨分的</p></div>' +
           '<button type="button" class="ghost-btn compact" data-rec-close>关闭</button>' +
         '</div>' +
         '<div class="recommend-body">' +
           '<div class="recommend-badges">' +
             '<span class="recommend-badge">' + esc(badge) + '</span>' +
             '<span class="recommend-badge subtle">' + esc(rec.bucket_label || 'B50') +
-              ' 末位 ' + esc(rec.floor) + '</span>' +
-            (rec.estimated ? '<span class="recommend-badge subtle">首次游玩</span>' : '') +
+              ' 进榜线 ' + esc(rec.floor) + '</span>' +
+            (rec.estimated ? '<span class="recommend-badge subtle">分数是估的</span>' : '') +
           '</div>' +
           '<h3>' + esc(rec.title || '—') + '</h3>' +
           '<p class="recommend-meta">' + esc(rec.difficulty_name || '难度未知') +
             ' · 定数 ' + esc(rec.level_num) + '</p>' +
-          '<p class="recommend-fit"><b>命中强项</b> ' + esc(strong) + '</p>' +
-          (groups ? '<p class="recommend-fit"><b>能力组</b> ' + esc(groups) + '</p>' : '') +
-          (weak ? '<p class="recommend-weak"><b>注意弱项</b> ' + esc(weak) + '（已降权）</p>' : '') +
-          '<p class="recommend-why"><b>为什么能吃分</b> ' + esc(rec.reason || '') + '</p>' +
-          '<p class="recommend-definition">' + esc(data.definition || '') + '</p>' +
+          '<p class="recommend-fit"><b>用到的强项</b> ' + esc(strong) + '</p>' +
+          (groups ? '<p class="recommend-fit"><b>相关能力</b> ' + esc(groups) + '</p>' : '') +
+          (weak ? '<p class="recommend-weak"><b>会拖后腿的弱项</b> ' + esc(weak) + '（推荐时已降权）</p>' : '') +
+          '<p class="recommend-why"><b>为什么推荐它</b> ' + esc(why) + '</p>' +
+          '<details class="recommend-definition"><summary>怎么选出来的？</summary>' +
+            '<ul><li>只从全部国服、非宴谱面里选，不限于已经在 B50 的谱。</li>' +
+            '<li>只看下一档：当前低于 100.5%，且下一档 Rating 高于现在或 B35/B15 的进榜线才会推荐；100.5% 以上不推。</li>' +
+            '<li>没打过的，会用现在的 B50 表现和强项估一个分，并标「预估」；估不准的不推。</li></ul></details>' +
         '</div>' +
         '<div class="recommend-actions">' +
           '<button type="button" class="ghost-btn compact" data-rec-again>再抽一首</button>' +
@@ -1357,7 +1369,7 @@
       var go = event.target.closest ? event.target.closest('[data-rec-go]') : null;
       if (go) {
         if (index === null) {
-          showToast('暂时找不到谱面入口');
+          showToast('暂时找不到这张谱');
           return;
         }
         closeModal();
@@ -1383,7 +1395,7 @@
       options += '<option value="' + esc(name) + '">' + esc(name) + '</option>';
     });
     var regionName = REGION_MODE_LABELS[regionMode()] || regionMode();
-    var regionSub = '当前区域：' + regionName + '；服务端筛选标题/别名与高级属性，缺失字段会被标注而不是猜值。';
+    var regionSub = '当前区域：' + regionName + '。搜索会匹配歌名、别名、曲师和谱师等资料；查不到的资料会标成「未收录」，不会乱填。';
     var artistOptions = chartFacetValues('artist').map(function (value) {
       return '<option value="' + esc(value) + '"></option>';
     }).join('');
@@ -1399,12 +1411,12 @@
         '<div class="library-random-row">' +
           '<button type="button" class="ghost-btn compact" id="libraryRandom">随机抽一首</button>' +
           '<button type="button" class="ghost-btn compact" id="libraryToday">今天练什么</button>' +
-          '<span class="muted">绑定 B50 后，从全 CN 曲池（不限于 B50）按强项 + 吃分推荐：已有成绩 &lt;100.5% 且预计 Rating 有提升/进 B50；未游玩标预估，≥100.5% 排除。先看理由，再进谱面/练法。</span>' +
+          '<span class="muted">绑定 B50 后，从所有国服谱面里挑适合现在练的：有成绩的看还能涨多少分，没打过的给预估；已到 100.5% 以上的不推荐。先看理由，再决定练不练。</span>' +
         '</div>' +
       '</header>' +
       '<section class="toolbar" id="toolbar">' +
         '<label class="field search-field">' +
-          '<span class="field-label">搜索曲名 / 曲 ID / chart ID</span>' +
+          '<span class="field-label">搜索曲名 / 曲目 ID / 谱面 ID</span>' +
           '<input id="searchInput" type="search" inputmode="search" autocomplete="off" ' +
             'autocapitalize="off" spellcheck="false" enterkeyhint="search" ' +
             'placeholder="例如 raputa、11662、11662-5">' +
@@ -1439,8 +1451,8 @@
           '<div class="charts-advanced-grid">' +
             '<label class="field"><span class="field-label">BPM ≥</span><input id="chartBpmMin" type="number" step="0.1" inputmode="decimal" placeholder="例如 180" value="' + esc(state.charts.bpmMin) + '"></label>' +
             '<label class="field"><span class="field-label">BPM ≤</span><input id="chartBpmMax" type="number" step="0.1" inputmode="decimal" placeholder="例如 200" value="' + esc(state.charts.bpmMax) + '"></label>' +
-            '<label class="field"><span class="field-label">曲师（精确）</span><input id="chartArtist" type="text" list="chartArtistList" autocomplete="off" placeholder="例如 Kai、igel" value="' + esc(state.charts.artist) + '"></label>' +
-            '<label class="field"><span class="field-label">谱师（精确）</span><input id="chartCharter" type="text" list="chartCharterList" autocomplete="off" placeholder="例如 譜面-100号" value="' + esc(state.charts.charter) + '"></label>' +
+            '<label class="field"><span class="field-label">曲师（填完整名称）</span><input id="chartArtist" type="text" list="chartArtistList" autocomplete="off" placeholder="例如 Kai、igel" value="' + esc(state.charts.artist) + '"></label>' +
+            '<label class="field"><span class="field-label">谱师（填完整名称）</span><input id="chartCharter" type="text" list="chartCharterList" autocomplete="off" placeholder="例如 譜面-100号" value="' + esc(state.charts.charter) + '"></label>' +
             '<label class="field"><span class="field-label">版本</span><select id="chartVersion">' + facetOptionsHtml('version', state.charts.version) + '</select></label>' +
             '<label class="field"><span class="field-label">类别</span><select id="chartCategory">' + facetOptionsHtml('category', state.charts.category) + '</select></label>' +
             '<label class="field"><span class="field-label">定数/等级 ≥</span><input id="chartLevelMin" type="number" step="0.1" inputmode="decimal" placeholder="例如 14.0" value="' + esc(state.charts.levelMin) + '"></label>' +
@@ -1448,18 +1460,18 @@
           '</div>' +
           '<datalist id="chartArtistList">' + artistOptions + '</datalist>' +
           '<datalist id="chartCharterList">' + charterOptions + '</datalist>' +
-          '<div class="charts-advanced-foot"><p class="form-hint">曲师/谱师/版本/类别按完整值精确匹配；BPM 对变速曲按区间重叠匹配；缺 BPM/定数的谱面不会误命中。12025 等 features 缺失曲目可按标题/曲师/类别搜到，但定数/BPM 显示未知。</p>' +
+          '<div class="charts-advanced-foot"><p class="form-hint">曲师、谱师、版本和类别要填完整名称才会匹配；BPM 会按变速区间判断；缺 BPM 或定数的谱面不会误算。12025 这类谱面资料缺失的曲目，仍能按标题、曲师或类别搜到，但定数和 BPM 会显示未知。</p>' +
             '<button type="button" class="ghost-btn compact" id="chartsReset">清空全部筛选</button></div>' +
         '</div>' +
       '</section>' +
       '<div class="guess-entry-row">' +
-        '<p>小游戏：猜歌 / 开字母。无音频，按谱面线索玩，不影响主流程。</p>' +
+        '<p>小游戏：看线索猜歌名。不用听音频，不影响查谱和成绩。</p>' +
         '<button type="button" class="ghost-btn compact" id="guessOpen">猜歌 / 开字母</button>' +
       '</div>' +
       '<section id="guessPanel" class="guess-panel" hidden aria-label="猜歌小游戏"></section>' +
       '<div class="results-head">' +
         '<span id="resultCount" class="result-count"></span>' +
-        '<span class="result-hint" id="searchModeHint">服务端筛选 · 含缺失字段提示</span>' +
+        '<span class="result-hint" id="searchModeHint">按条件筛选 · 查不到的资料会标注</span>' +
       '</div>' +
       '<div id="chartList" class="chart-list"></div>' +
       '<nav id="pager" class="pager" aria-label="分页"></nav>';
@@ -1672,7 +1684,7 @@
     function setError() {
       session.state = 'error';
       setButton('重试', false, false);
-      setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点外链打开。', 'error');
+      setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点去源站打开。', 'error');
     }
     function loadAndPlay(force) {
       if (!active()) return;
@@ -1713,7 +1725,7 @@
           if (session.state === 'loading') {
             session.state = 'error';
             setButton('重试', false, false);
-            setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点外链打开。', 'error');
+            setStatus('试听暂不可用：LXNS 公开音源加载失败（不伪造、不换源）；可点去源站打开。', 'error');
           }
         });
       }
@@ -1773,22 +1785,22 @@
         'aria-pressed="false" title="在线试听（LXNS 落雪咖啡屋公开音源）">试听</button>';
     }
     return '<button type="button" class="ghost-btn compact" disabled ' +
-      'title="没有可用的 LXNS cueId">试听暂不可用</button>';
+      'title="这首歌暂时没有可听音源">试听暂不可用</button>';
   }
 
   function listenBoxHtml(source) {
     if (!source) {
-      return '<p class="simple-listen-unavailable">试听暂不可用：这张谱没有可用的 LXNS cueId（缺 features 或曲目 ID），不伪造、不换源。</p>';
+      return '<p class="simple-listen-unavailable">试听暂不可用：缺少音源编号或曲目资料。不会用其他音源代替。</p>';
     }
     var attribution = (window.MaimaiAudio && window.MaimaiAudio.ATTRIBUTION) || 'LXNS 落雪咖啡屋公开音源';
     return '<div class="listen-box" data-listen-box>' +
       '<p class="listen-source">' + esc(attribution) +
-        ' · 非盈利社区工具，仅在线播放，不存储音频</p>' +
-      '<p class="listen-status" data-listen-status role="status">点击试听后将在线加载音源。</p>' +
+        ' · 非盈利社区工具，只在线播放，不保存音频</p>' +
+      '<p class="listen-status" data-listen-status role="status">点「试听」后会在线加载，不用下载。</p>' +
       '<div class="listen-links">' +
         '<a class="listen-external" href="' + esc(source.url) + '" target="_blank" ' +
-          'rel="noopener noreferrer">外链打开</a>' +
-        '<span>cueId ' + esc(source.cueId) + '</span>' +
+          'rel="noopener noreferrer">去源站打开</a>' +
+        '<span>音频编号 ' + esc(source.cueId) + '</span>' +
       '</div>' +
       '<audio class="listen-audio" data-listen-audio preload="none" playsinline ' +
         'referrerpolicy="no-referrer"></audio>' +
@@ -1810,7 +1822,7 @@
             '<div class="bar-track"><span style="width:' + width.toFixed(1) + '%"></span></div>' +
           '</div>';
         }).join('')
-      : '<p class="muted">这张谱没有可展示的细标签。</p>';
+      : '<p class="muted">这张谱还没有具体难点资料。</p>';
 
     var sameSong = charts.filter(function (c) {
       return c.song_id === chart.song_id && c.index !== chart.index;
@@ -1822,13 +1834,13 @@
     var regionAvailable = regionChartAvailable(chart, regionNow);
     var regionNotice = regionWarningHtml(chart, regionNow);
     var regionFilterBar = !regionNotice
-      ? '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
+      ? '<div class="region-bar"><span class="region-filter-label">区域</span>' +
           regionSwitchHtml(regionNow) + '</div>'
       : '';
     var breakdownHidden = regionAvailable ? '' : ' hidden';
     var sameSongHtml = sameSong.length
       ? '<section class="panel">' +
-          '<h2 class="panel-title">同曲其它难度</h2>' +
+          '<h2 class="panel-title">同一首歌的其他难度</h2>' +
           '<div class="same-song-list">' +
             sameSong.map(function (c) {
               return '<a class="same-song" href="' + chartLink(c.index) + '">' +
@@ -1865,7 +1877,7 @@
         listenBoxHtml(listenSource) +
         '<section class="panel my-score-panel" id="myScorePanel">' +
           '<div class="review-section-head"><h2>我的成绩</h2>' +
-            '<span class="review-section-meta">当前绑定账号</span></div>' +
+            '<span class="review-section-meta">当前账号</span></div>' +
           '<div id="myScoreBody" class="my-score-body"><div class="loading-inline"><span class="spinner"></span>正在读取我的成绩…</div></div>' +
         '</section>' +
         '<div class="stat-grid">' +
@@ -1874,7 +1886,7 @@
             '<span class="stat-sub">' + ((chart.bpm_changes || 0) > 0 ? '变速 ' + esc(chart.bpm_changes) + ' 次' : '恒定') + '</span></div>' +
           '<div class="stat"><span class="stat-label">物量</span>' +
             '<b class="stat-value">' + esc(chart.total_notes) + '</b>' +
-            '<span class="stat-sub">总 note 数</span></div>' +
+            '<span class="stat-sub">总音符数</span></div>' +
           '<div class="stat"><span class="stat-label">时长</span>' +
             '<b class="stat-value">' + fmtDuration(chart.duration) + '</b>' +
             '<span class="stat-sub">' + fmtFixed(chart.duration, 1) + ' 秒</span></div>' +
@@ -1888,31 +1900,31 @@
         '</div>' +
         sameSongHtml +
         '<details class="advanced detail-advanced" id="detailAdvancedData">' +
-          '<summary>高级数据</summary>' +
+          '<summary>更多谱面数据</summary>' +
           '<div class="advanced-data-panel">' +
             '<div class="stat-grid">' +
-              '<div class="stat"><span class="stat-label">NPS</span>' +
+              '<div class="stat"><span class="stat-label">每秒音符数（NPS）</span>' +
                 '<b class="stat-value">' + fmtFixed(chart.notes_per_sec, 2) + '</b>' +
-                '<span class="stat-sub">notes / sec</span></div>' +
-              '<div class="stat"><span class="stat-label">2 秒峰值</span>' +
+                '<span class="stat-sub">每秒音符数</span></div>' +
+              '<div class="stat"><span class="stat-label">2 秒最多音符数</span>' +
                 '<b class="stat-value">' + esc(chart.peak_density_2s) + '</b>' +
-                '<span class="stat-sub">peak density 2s</span></div>' +
-              '<div class="stat"><span class="stat-label">粗类</span>' +
+                '<span class="stat-sub">2 秒内最多音符</span></div>' +
+              '<div class="stat"><span class="stat-label">大致类型</span>' +
                 '<b class="stat-value stat-value-small">' + esc(chart.coarse_class) + '</b>' +
-                '<span class="stat-sub">coarse class</span></div>' +
+                '<span class="stat-sub">谱面大类</span></div>' +
             '</div>' +
             '<h3 class="advanced-data-title">难点标签</h3>' +
             '<div class="tag-bars">' + tagHtml + '</div>' +
           '</div>' +
         '</details>' +
         '<details class="advanced focus-details" id="breakdownPanel"' + breakdownHidden + '>' +
-          '<summary>只看某一个难点</summary>' +
+          '<summary>只练一个难点</summary>' +
           '<div class="focus-details-body">' +
             '<div class="breakdown-head">' +
               '<div>' +
-                '<p class="breakdown-sub">把这首歌拆成 8 段，点选你只想练的难点。</p>' +
+                '<p class="breakdown-sub">把这首歌切成 8 段。选你想练的难点，只看这一段。</p>' +
               '</div>' +
-              '<button type="button" class="ghost-btn" id="breakdownBtn">查看各段难点</button>' +
+              '<button type="button" class="ghost-btn" id="breakdownBtn">看各段难点</button>' +
             '</div>' +
             '<div id="breakdownResult" class="breakdown-result"></div>' +
           '</div>' +
@@ -1955,7 +1967,7 @@
     }
     var steps = Number(stepsEl.value);
     if (!Number.isInteger(steps) || steps < 2 || steps > 14) {
-      return fail('目标首数必须是 2–14 的整数。', stepsEl);
+      return fail('练几首必须是 2–14 的整数。', stepsEl);
     }
     var minLevel = minLevelEl.value.trim() === '' ? 0 : Number(minLevelEl.value);
     if (!Number.isFinite(minLevel) || minLevel < 0) {
@@ -1964,7 +1976,7 @@
     var minGap = minGapEl.value.trim() === '' ? 0.45 : Number(minGapEl.value);
     var maxGap = maxGapEl.value.trim() === '' ? 1.10 : Number(maxGapEl.value);
     if (!Number.isFinite(minGap) || !Number.isFinite(maxGap) || minGap <= 0 || maxGap < minGap) {
-      return fail('每首的难度升幅要满足：每首至少难多少 < 每首最多难多少。', maxGapEl);
+      return fail('每首的难度升幅要满足：每首至少高多少 < 每首最多高多少。', maxGapEl);
     }
     if (errorEl) errorEl.textContent = '';
     return { steps: steps, minLevel: minLevel, minGap: minGap, maxGap: maxGap };
@@ -2013,7 +2025,7 @@
 
   function simplePathModelFor(chart, chain) {
     if (!window.MaimaiPathSimple || typeof window.MaimaiPathSimple.buildModel !== 'function') {
-      throw new Error('练法模块未加载，请刷新页面');
+      throw new Error('练法数据没加载好，刷新页面再试');
     }
     var fallbackTags = engine.topFineTags(chart, 8).map(function (entry) { return entry.name; });
     var model = window.MaimaiPathSimple.buildModel(chart, chain, {
@@ -2074,16 +2086,16 @@
     if (band.comfort_low !== undefined && band.comfort_high !== undefined) {
       var mode = plan.minLevelMode === 'locked'
         ? '已锁定最低难度'
-        : (plan.minLevelMode === 'suggested' ? '建议起点优先 · 动态分配' : '按能力带 · 动态分配');
-      bandNote = '<p class="simple-band-note">' + esc(mode) + ' · 能力带 ' +
+        : (plan.minLevelMode === 'suggested' ? '按你设的起点优先' : '按你的水平自动排');
+      bandNote = '<p class="simple-band-note">' + esc(mode) + ' · 推荐难度 ' +
         fmtFixed(band.comfort_low, 1) + '–' + fmtFixed(band.comfort_high, 1) +
-        ' · 舒适 ' + esc(plan.comfortCount) + ' 首 / 挑战 ' + esc(plan.challengeCount) +
+        ' · 轻松 ' + esc(plan.comfortCount) + ' 首 / 挑战 ' + esc(plan.challengeCount) +
         ' 首（含目标）</p>';
     }
     return '<div class="simple-load-summary" role="status">' +
       '<div class="simple-load-item"><span>预计时长</span><b>约 ' + esc(minutes) + ' 分钟</b></div>' +
       '<div class="simple-load-item"><span>总物量</span><b>' + esc(plan.totalNotes) + '</b></div>' +
-      '<div class="simple-load-item"><span>体力负荷</span><b>' + fmtFixed(plan.staminaLoad, 1) +
+      '<div class="simple-load-item"><span>体力消耗</span><b>' + fmtFixed(plan.staminaLoad, 1) +
         (plan.loadCapacity ? ' / ' + fmtFixed(plan.loadCapacity, 1) : '') + '</b></div>' +
       '<div class="simple-load-item simple-load-split"><span>今天体力</span><b>' + esc(staminaLabel(plan.today)) +
         ' · ' + esc(split) + '</b></div>' +
@@ -2123,7 +2135,7 @@
             '</div>' +
             (step.segmentText ? '<p class="simple-step-segment">练的是 ' + esc(step.segmentText) + ' 这一段</p>' : '') +
             (step.staminaCost !== undefined
-              ? '<p class="simple-step-stamina"><span class="simple-mini-label">体力代价</span>' +
+              ? '<p class="simple-step-stamina"><span class="simple-mini-label">体力消耗</span>' +
                   esc(step.staminaBand || '—') + '（' + fmtFixed(Number(step.staminaCost), 2) + '）' +
                   (step.role ? ' · ' + esc(step.role) : '') + '</p>'
               : '') +
@@ -2216,7 +2228,7 @@
         if (busy) return;
         var tree = window.MaimaiChainTree;
         if (!tree || typeof tree.renderSimple !== 'function') {
-          showToast('图片模块未加载，请刷新页面');
+          showToast('图片组件没加载，刷新页面再试');
           return;
         }
         busy = true;
@@ -2282,7 +2294,7 @@
       '<section class="path-page path-simple-page">' +
         '<div class="path-top-actions"><a class="back-link" href="' + chartLink(chart.index) + '">← 目标详情</a>' +
           '<button type="button" class="ghost-btn compact" id="randomTargetBtn">随机选目标</button></div>' +
-        '<div class="region-bar"><span class="region-filter-label">区域筛选</span>' +
+        '<div class="region-bar"><span class="region-filter-label">区域</span>' +
           regionSwitchHtml(regionNow) + '</div>' +
         '<div class="region-bar stamina-bar"><span class="region-filter-label">今天体力</span>' +
           staminaSwitchHtml() +
@@ -2307,23 +2319,23 @@
             '<form class="advanced-form" id="simplePathForm" novalidate>' +
               '<div class="advanced-form-head">' +
                 '<h3 class="advanced-form-title">换个练法</h3>' +
-                '<p class="form-hint">日常直接用上面的推荐；起点填 0 会按玩家能力带自动取值，填正数是建议起点。默认只会回退到能力带；勾选“锁定最低难度”才会硬卡。</p>' +
+                '<p class="form-hint">平时直接用上面的推荐就行。起点填 0，会按你的水平自动选；填数字就按你设的起点建议。默认不会硬卡，只有勾选「锁定最低难度」才会限制。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
-                  '<span class="field-label">目标首数（含目标）</span>' +
+                  '<span class="field-label">练几首（含目标）</span>' +
                   '<input id="simplePathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sSimple.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">建议起点（0=按能力带）</span>' +
+                  '<span class="field-label">建议起点（0=自动）</span>' +
                   '<input id="simplePathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 12.5" value="' + esc(sSimple.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">每首至少难多少</span>' +
+                  '<span class="field-label">每首至少高多少</span>' +
                   '<input id="simplePathMinGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sSimple.minGap) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">每首最多难多少</span>' +
+                  '<span class="field-label">每首最多高多少</span>' +
                   '<input id="simplePathMaxGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sSimple.maxGap) + '">' +
                 '</label>' +
               '</div>' +
@@ -2333,30 +2345,30 @@
             '</form>' +
             '<form class="advanced-form" id="fullPathForm" novalidate>' +
               '<div class="advanced-form-head">' +
-                '<h3 class="advanced-form-title">完整多链</h3>' +
-                '<p class="form-hint">保留全部难点段，默认每条 10 首（含目标）；起点 0 按玩家能力带自动，填正数是建议起点，锁定开关才硬卡。</p>' +
+                '<h3 class="advanced-form-title">全部难点顺序</h3>' +
+                '<p class="form-hint">把每个难点段都单独排一条顺序，默认每条 10 首（含目标）。起点 0 会按你的水平自动选；填数字是建议起点，勾选锁定才会硬卡。</p>' +
               '</div>' +
               '<div class="form-grid">' +
                 '<label class="field">' +
-                  '<span class="field-label">目标首数（含目标）</span>' +
+                  '<span class="field-label">练几首（含目标）</span>' +
                   '<input id="pathSteps" type="number" min="2" max="14" step="1" inputmode="numeric" value="' + esc(sFull.steps) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">建议起点（0=按能力带）</span>' +
+                  '<span class="field-label">建议起点（0=自动）</span>' +
                   '<input id="pathMinLevel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="例如 13.7" value="' + esc(sFull.minLevel) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">每首至少难多少</span>' +
+                  '<span class="field-label">每首至少高多少</span>' +
                   '<input id="pathMinGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sFull.minGap) + '">' +
                 '</label>' +
                 '<label class="field">' +
-                  '<span class="field-label">每首最多难多少</span>' +
+                  '<span class="field-label">每首最多高多少</span>' +
                   '<input id="pathMaxGap" type="number" min="0.05" step="0.05" inputmode="decimal" value="' + esc(sFull.maxGap) + '">' +
                 '</label>' +
               '</div>' +
               '<div class="chain-feasibility" id="pathFeasibility" role="status"></div>' +
               '<div class="form-error" id="pathError" role="alert"></div>' +
-              '<button class="ghost-btn" id="generatePath" type="submit">查看全部难点链 / 高级分析</button>' +
+              '<button class="ghost-btn" id="generatePath" type="submit">查看所有难点顺序 / 详细分析</button>' +
             '</form>' +
           '</div>' +
         '</details>' +
@@ -2523,7 +2535,7 @@
       var settings = readPathSettings(prefix, null, true);
       if (!settings) {
         hintEl.className = 'chain-feasibility';
-        hintEl.textContent = '先填好合法的目标首数、起点和难度升幅，再检查当前条件。';
+        hintEl.textContent = '先填好合法的练几首、起点和难度升幅，再检查当前条件。';
         return;
       }
       var seq = ++probeSeq[prefix];
@@ -2695,7 +2707,7 @@
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
         var actualSteps = fallback.path.length;
         var feedback = localFallbackData(settings, actualSteps,
-          '完整分段练法服务暂时不可用，已用备用整谱练法。');
+          '分段练法服务暂时不可用，已用备用整首练法。');
         lastFullData = feedback;
         renderPathResult(chart, fallback, settings);
         advancedResultEl.insertAdjacentHTML('afterbegin',
@@ -2704,7 +2716,7 @@
         if (token !== fullToken || !pageAlive(advancedResultEl)) return;
         lastFullData = null;
         advancedResultEl.innerHTML = '<div class="simple-empty">' +
-          '<h2>暂时没法打开全部难点链</h2>' +
+          '<h2>暂时没法打开全部难点顺序</h2>' +
           '<p>可以放宽条件、换一个目标，或用推荐设置重试。</p>' +
           '<div class="chain-empty-actions">' +
             '<button type="button" class="ghost-btn compact" data-chain-action="relax">放宽条件</button>' +
@@ -2721,7 +2733,7 @@
       var token = ++fullToken;
       lastFullData = null;
       advancedSection.hidden = false;
-      advancedResultEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在整理全部难点链…</div>';
+      advancedResultEl.innerHTML = '<div class="loading-inline"><span class="spinner"></span>正在整理全部难点顺序…</div>';
       if (fullButton) {
         fullButton.disabled = true;
         fullButton.textContent = '正在整理…';
@@ -2753,7 +2765,7 @@
       }).then(function () {
         if (token === fullToken && fullButton) {
           fullButton.disabled = false;
-          fullButton.textContent = '查看全部难点链 / 高级分析';
+          fullButton.textContent = '查看所有难点顺序 / 详细分析';
         }
         if (token === fullToken && advancedSection && pageAlive(advancedResultEl)) {
           advancedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2850,7 +2862,7 @@
       var deltaTarget = signedFixed(target.level_num - chart.level_num, 2);
       var sim = isTarget ? 1.0 : (chart._sim || 0);
       var relation = isTarget ? '目标' :
-        (chart.coarse_class === target.coarse_class ? '同粗类' : '共享细标签');
+        (chart.coarse_class === target.coarse_class ? '同大致类型' : '有相同难点');
       return '<tr' + (isTarget ? ' class="is-target"' : '') + '>' +
         '<td class="num">' + (i + 1) + '</td>' +
         '<td class="title-cell"><span class="title-with-cover">' +
@@ -2879,15 +2891,15 @@
             regionChipsHtml(chart.regions, 'region-chips-step') + '</span>' +
         '</div>' +
         '<div class="step-sub">' +
-          (isTarget ? '链路终点（目标谱）' : '与目标相似度 ' + fmtFixed(sim, 3)) +
-          ' · ' + (chart.coarse_class === target.coarse_class ? '与目标同粗类' : '粗类不同，靠细标签关联') +
+          (isTarget ? '最后的目标谱' : '和目标相似程度 ' + fmtFixed(sim, 3)) +
+          ' · ' + (chart.coarse_class === target.coarse_class ? '和目标同一大类' : '大类不同，但有相同难点') +
         '</div>' +
         '<div class="tag-line">' +
           '<span class="tag-line-label">common</span>' +
-          '<div class="tag-chips">' + tagChipsHtml(tags.common, '无', 'common') + '</div>' +
+          '<div class="tag-chips">' + tagChipsHtml(tags.common, '无', '共同难点') + '</div>' +
         '</div>' +
         '<div class="tag-line">' +
-          '<span class="tag-line-label">缺失/较弱</span>' +
+          '<span class="tag-line-label">较弱或缺少</span>' +
           '<div class="tag-chips">' + tagChipsHtml(tags.missing, '无', 'missing') + '</div>' +
         '</div>' +
       '</section>';
@@ -2901,11 +2913,11 @@
     resultEl.innerHTML =
       '<div class="result-head">' +
         '<div>' +
-          '<h2 class="section-title">训练链路</h2>' +
+          '<h2 class="section-title">练习顺序</h2>' +
           '<p class="result-summary">' + result.path.length + ' 首' + requestedNote +
             ' · ' + esc(result.tierLabel) +
-            ' · 平均相似度 ' + fmtFixed(result.averageSimilarity, 3) +
-            ' · 步长 ' + fmtFixed(result.minGap, 2) + '–' + fmtFixed(result.maxGap, 2) +
+            ' · 平均相似程度 ' + fmtFixed(result.averageSimilarity, 3) +
+            ' · 难度跨度 ' + fmtFixed(result.minGap, 2) + '–' + fmtFixed(result.maxGap, 2) +
           '</p>' +
         '</div>' +
         '<div class="result-actions">' +
@@ -2913,12 +2925,12 @@
           '<button type="button" class="ghost-btn" id="downloadPathBtn">导出 .md</button>' +
         '</div>' +
       '</div>' +
-      '<p class="table-hint">左右滑动表格查看 Δ定数与相似度；点击曲名可打开谱面详情。</p>' +
+      '<p class="table-hint">表格可以左右滑动，查看难度差和相似程度；点曲名打开谱面详情。</p>' +
       '<div class="table-wrap">' +
         '<table class="path-table">' +
           '<thead><tr>' +
             '<th>#</th><th>曲名</th><th>难度 / 定数</th><th>区域</th>' +
-            '<th>Δ上一步</th><th>Δ目标</th><th>相似度</th><th>关联</th>' +
+            '<th>比上一首</th><th>比目标</th><th>相似程度</th><th>为什么选它</th>' +
           '</tr></thead>' +
           '<tbody>' + rows + '</tbody>' +
         '</table>' +
@@ -2932,7 +2944,7 @@
 
     copyBtn.addEventListener('click', function () {
       copyText(text).then(function (ok) {
-        showToast(ok ? '已复制链路文本' : '复制失败，请长按选择文本');
+        showToast(ok ? '已复制练法' : '复制失败，请长按选择文本');
       });
     });
     downloadBtn.addEventListener('click', function () {
@@ -3018,26 +3030,26 @@
         ? '只能排到 ' + actualSteps + ' 首（含目标）'
         : actualSteps + ' 首（含目标）';
       var advanced = [];
-      if (rep && rep.nps !== undefined) advanced.push('NPS ' + fmtFixed(rep.nps, 2));
-      if (rep && rep.peak !== undefined) advanced.push('2 秒峰值 ' + esc(rep.peak));
-      if (rep && rep.t0 !== undefined) advanced.push('代表段 ' + fmtSegRange(rep.t0, rep.t1));
+      if (rep && rep.nps !== undefined) advanced.push('每秒音符数 ' + fmtFixed(rep.nps, 2));
+      if (rep && rep.peak !== undefined) advanced.push('2 秒最多音符数 ' + esc(rep.peak));
+      if (rep && rep.t0 !== undefined) advanced.push('代表片段 ' + fmtSegRange(rep.t0, rep.t1));
       return '<article class="chain-card">' +
         '<header class="chain-head">' +
           '<div class="chain-head-main">' +
-            '<p class="eyebrow">' + (isFallback ? '整谱单链' : '难点段 ' + (ci + 1) + ' / ' + chains.length) + '</p>' +
-            '<h2 class="chain-title">' + esc(chain.label || (isFallback ? '整谱单链' : '主要难点')) + '</h2>' +
+            '<p class="eyebrow">' + (isFallback ? '整首练法' : '难点段 ' + (ci + 1) + ' / ' + chains.length) + '</p>' +
+            '<h2 class="chain-title">' + esc(chain.label || (isFallback ? '整首练法' : '主要难点')) + '</h2>' +
             (isFallback ? '' :
               '<details class="advanced-data chain-advanced-data">' +
-                '<summary>高级数据</summary>' +
+                '<summary>更多谱面数据</summary>' +
                 '<p class="chain-meta">' + advanced.join(' · ') + '</p>' +
                 '<p class="chain-meta chain-ranges">对应的目标段落：' + esc(ranges || '—') + '</p>' +
               '</details>') +
           '</div>' +
           '<div class="chain-stats">' +
             '<span class="chain-badge">' + esc(stepLabel) + '</span>' +
-            '<span class="chain-avg">平均匹配程度 ' + fmtFixed(chain.average_similarity, 3) + '</span>' +
+            '<span class="chain-avg">平均相似程度 ' + fmtFixed(chain.average_similarity, 3) + '</span>' +
             (data.model === 'v2' && chain.stamina_load !== undefined
-              ? '<span class="chain-avg">命中 ' + fmtFixed(chain.average_hit, 3) +
+              ? '<span class="chain-avg">匹配 ' + fmtFixed(chain.average_hit, 3) +
                   ' · 体力 ' + fmtFixed(chain.stamina_load, 1) +
                   ' · 拆 ' + esc(chain.session_count || 1) + ' 次</span>'
               : '') +
@@ -3047,7 +3059,7 @@
           '<table class="path-table chain-table">' +
             '<thead><tr>' +
               '<th>顺序</th><th>曲名</th><th>难度 / 定数</th><th>区域</th>' +
-              '<th>比上一首难多少</th><th>离目标差多少</th><th>匹配程度</th><th>练的是哪一段</th>' +
+              '<th>比上一首难多少</th><th>离目标差多少</th><th>相似程度</th><th>练的是哪一段</th>' +
             '</tr></thead>' +
             '<tbody>' + rows + '</tbody>' +
           '</table>' +
@@ -3058,32 +3070,32 @@
     var requested = Number(data.requested && data.requested.steps || data.settings && data.settings.steps);
     var summary = isFallback
       ? (data.model === 'v2'
-        ? '新模型多链不可用，已退回整谱单链；按命中/体力排序，最后回到目标。'
-        : '多链条件无法满足，已退回整谱单链；仍然从易到难，最后回到目标。')
+        ? '新的分段练法暂时用不了，已改用整首练法；按匹配和体力排序，最后回到目标。'
+        : '按难点分段的条件太严，已改用整首练法；仍然从易到难，最后回到目标。')
       : (data.model === 'v2'
-        ? '共 ' + chains.length + ' 条难点段练习顺序 · 按命中/体力安排，最后回到目标。' +
+        ? '共 ' + chains.length + ' 条难点段练习顺序 · 按匹配和体力安排，最后回到目标。' +
           ((data.actual && data.actual.short_chains && data.actual.short_chains.length)
-            ? ' · ' + data.actual.short_chains.length + ' 条低命中路线只保留更少首数' : '') +
-          (skipped ? ' · ' + skipped + ' 条没有足够高命中候选' : '')
+            ? ' · ' + data.actual.short_chains.length + ' 条匹配较低的路线只留更少首数' : '') +
+          (skipped ? ' · ' + skipped + ' 条没有足够合适的候选' : '')
         : '共 ' + chains.length + ' 条难点段练习顺序 · 每条都从易到难，最后回到目标。' +
           (skipped ? ' · ' + skipped + ' 条没有找到可行顺序' : ''));
     var feedback = chainFeedbackHtml(data);
     var treeActions = isFallback ? '' :
-      '<button type="button" class="ghost-btn" id="chainTreeBtn">技术树图</button>';
+      '<button type="button" class="ghost-btn" id="chainTreeBtn">难点树图</button>';
     var posterCta = isFallback ? '' :
       '<div class="chain-poster-cta">' +
         '<div class="chain-poster-copy">' +
           '<p class="eyebrow">高级版</p>' +
-          '<h3>技术型多分支树图</h3>' +
-          '<p>保留全部难点段，节点大小按匹配程度绘制；日常分享请用页面顶部的简单练习分享图。</p>' +
+          '<h3>全部难点树图</h3>' +
+          '<p>把全部难点段画成树。节点越大，说明和目标越接近；平时分享用页面顶部的简单练法图就好。</p>' +
         '</div>' +
-        '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成技术树图 →</button>' +
+        '<button type="button" class="primary-btn" id="chainTreeBtnBottom">生成难点树图 →</button>' +
       '</div>';
     resultEl.innerHTML = feedback +
       '<div class="result-head">' +
         '<div>' +
-          '<p class="eyebrow">' + (isFallback ? '回退练法' : '高级分析') + '</p>' +
-          '<h2 class="section-title">' + (isFallback ? '整谱单链' : '全部难点链') + '</h2>' +
+          '<p class="eyebrow">' + (isFallback ? '备用练法' : '详细分析') + '</p>' +
+          '<h2 class="section-title">' + (isFallback ? '整首练法' : '全部难点顺序') + '</h2>' +
           '<p class="result-summary">' + summary + '</p>' +
         '</div>' +
         '<div class="result-actions">' +
@@ -3098,7 +3110,7 @@
       '<details class="advanced-data method-details">' +
         '<summary>高级数据与算法说明</summary>' +
         '<p class="table-hint">匹配程度来自目标难点段与候选谱各段中最佳一段的局部比较；不是整首歌的相似程度。表格中的“练的是哪一段”就是候选谱里被选中的那一小段。</p>' +
-        '<p class="path-method-note">每条顺序只约束定数递增和相邻难度升幅，不因整首谱的 NPS 更低而排除局部相似段；所以一首难谱可以拆成多条不同难点段的练习顺序。' +
+        '<p class="path-method-note">每条顺序只约束定数递增和相邻难度升幅，不因为整首的每秒音符数（NPS）更低就排除局部相似段；所以一首难谱可以拆成多条不同难点段的练习顺序。' +
         (requested ? ' 本次目标：' + requested + ' 首（含目标）。' : '') + '</p>' +
       '</details>' + posterCta;
 
@@ -3109,7 +3121,7 @@
     if (copyBtn) {
       copyBtn.addEventListener('click', function () {
         copyText(text).then(function (ok) {
-          showToast(ok ? '已复制全部难点链文本' : '复制失败，请长按选择文本');
+          showToast(ok ? '已复制全部难点顺序' : '复制失败，请长按选择文本');
         });
       });
     }
@@ -3131,7 +3143,7 @@
     function generateTreeImage() {
       if (treeBusy) return;
       if (!window.MaimaiChainTree || typeof window.MaimaiChainTree.render !== 'function') {
-        showToast('图片模块未加载，请刷新页面');
+        showToast('图片组件没加载，刷新页面再试');
         return;
       }
       treeBusy = true;
@@ -3142,9 +3154,9 @@
         button.textContent = '生成中…';
       });
       window.MaimaiChainTree.render(target, data).then(function (blob) {
-        showImagePreview(blob, 'maimai-chain-tree-' + target.chart_id + '.png', '技术树图已生成');
+        showImagePreview(blob, 'maimai-chain-tree-' + target.chart_id + '.png', '难点树图已生成');
       }).catch(function (err) {
-        showToast('技术树图生成失败：' + ((err && err.message) || err));
+        showToast('难点树图生成失败：' + ((err && err.message) || err));
       }).then(function () {
         treeBusy = false;
         buttons.forEach(function (button, index) {
@@ -3276,7 +3288,7 @@
     lines.push('');
     lines.push('> 目标：`' + target.title + '`，' + target.difficulty_name + ' ' +
       levelText(target) + '，chart_id `' + target.chart_id + '`。');
-    lines.push('> 路径为**从简单到难**，最后一步是目标曲；由 舞萌链路 PWA 的本地算法生成。');
+    lines.push('> 路径为**从简单到难**，最后一步是目标曲；由舞萌链路的本地算法生成。');
     lines.push('');
     lines.push('## 1. 目标诊断');
     lines.push('');
@@ -3290,14 +3302,14 @@
     lines.push('| 物量 | ' + target.total_notes + ' |');
     lines.push('| 时长 / notes/sec | ' + fmtFixed(target.duration, 1) + ' 秒 / ' +
       fmtFixed(target.notes_per_sec, 2) + ' |');
-    lines.push('| 峰值密度（2秒窗） | ' + target.peak_density_2s + ' |');
-    lines.push('| 粗类 | ' + target.coarse_class + ' |');
+    lines.push('| 2 秒内最多音符 | ' + target.peak_density_2s + ' |');
+    lines.push('| 大致类型 | ' + target.coarse_class + ' |');
     lines.push('| tap/hold/slide/touch/break | ' + target.tap + ' / ' + target.hold +
       ' / ' + target.slide + ' / ' + target.touch + ' / ' + target.break + ' |');
     lines.push('');
-    lines.push('### 细标签 Top 15');
+    lines.push('### 具体难点 Top 15');
     lines.push('');
-    lines.push('| 细标签 | 强度 |');
+    lines.push('| 具体难点 | 强度 |');
     lines.push('|---|---:|');
     engine.topFineTags(target, 15).forEach(function (entry) {
       lines.push('| ' + mdEscape(entry.name) + ' | ' + fmtFixed(entry.value, 3) + ' |');
@@ -3312,7 +3324,7 @@
       var isTarget = chart === target;
       var sim = isTarget ? 1.0 : (chart._sim || 0);
       var relation = isTarget ? '目标' :
-        (chart.coarse_class === target.coarse_class ? '同粗类' : '共享细标签');
+        (chart.coarse_class === target.coarse_class ? '同大致类型' : '有相同难点');
       lines.push('| ' + (i + 1) + ' | ' + mdEscape(chart.title) + ' | ' +
         chart.difficulty_name + ' / ' + levelText(chart) + ' | ' +
         (prev ? signedFixed(chart.level_num - prev.level_num, 2) : '—') + ' | ' +
@@ -3337,19 +3349,19 @@
         lines.push('- 与目标相似度：' + fmtFixed(chart._sim || 0, 3) + '；与目标 Δ定数：' +
           signedFixed(target.level_num - chart.level_num, 2) + '。');
       } else {
-        lines.push('- 这是目标谱，前面各步的主配置均围绕它建立。');
+        lines.push('- 这是目标谱，前面各步的主要难点都围绕它。');
       }
       lines.push('- common tags：' + (tags.common.length ? tags.common.join('、') : '—'));
       lines.push('- 缺失/较弱 tags：' + (tags.missing.length ? tags.missing.join('、') : '—'));
-      lines.push('- 粗类：' + chart.coarse_class + '；与目标同粗类：' +
-        (chart.coarse_class === target.coarse_class ? '是' : '否（靠细标签关联）'));
+      lines.push('- 大致类型：' + chart.coarse_class + '；和目标同一大类：' +
+        (chart.coarse_class === target.coarse_class ? '是' : '否（靠具体难点关联）'));
       lines.push('');
     });
     lines.push('## 4. 说明');
     lines.push('');
-    lines.push('- 目标首数：' + settings.steps + ' 首，实际 ' + result.steps + ' 首（含目标）。');
+    lines.push('- 练几首：' + settings.steps + ' 首，实际 ' + result.steps + ' 首（含目标）。');
     lines.push('- 最低定数：' + settings.minLevel + '。');
-    lines.push('- 数据来源：analysis/features.jsonl；谱面与音乐版权归 SEGA 所有，本工具仅供个人学习。');
+    lines.push('- 数据来源：本地谱面数据；谱面与音乐版权归 SEGA 所有，本工具仅供个人学习。');
     lines.push('');
     return lines.join('\n');
   }
@@ -3357,11 +3369,11 @@
   function buildMultiChainText(target, data, settings) {
     var chains = Array.isArray(data.chains) ? data.chains : [];
     var lines = [];
-    lines.push('# 拆配置多链：' + mdEscape(target.title));
+    lines.push('# 拆难点分段练法：' + mdEscape(target.title));
     lines.push('');
     lines.push('> 目标：`' + target.title + '`，' + target.difficulty_name + ' ' +
       levelText(target) + '，chart_id `' + target.chart_id + '`。');
-    lines.push('> 先把目标拆成不同配置段，再到更简单的谱面里匹配局部相似段；每条链都从简到难，最后回到目标。');
+    lines.push('> 先把目标拆成不相近难点段，再到更简单的谱面里匹配局部相似段；每条链都从简到难，最后回到目标。');
     lines.push('');
     chains.forEach(function (chain, ci) {
       var path = Array.isArray(chain.path) ? chain.path : [];
@@ -3369,21 +3381,21 @@
       var ranges = (chain.segments || []).map(function (seg) {
         return fmtSegRange(seg.t0, seg.t1);
       }).join(' / ');
-      lines.push('## 配置 ' + (ci + 1) + '：' + mdEscape(chain.label || '配置'));
+      lines.push('## 难点 ' + (ci + 1) + '：' + mdEscape(chain.label || '难点'));
       lines.push('');
       if (chain.tags && chain.tags.length) {
-        lines.push('- 配置标签：' + chain.tags.map(function (tag) {
+        lines.push('- 难点：' + chain.tags.map(function (tag) {
           return mdEscape(tag.name) + ' ' + fmtFixed(tag.value, 2);
         }).join('、'));
       }
-      lines.push('- 代表段：' + fmtSegRange(rep.t0, rep.t1) +
-        (rep.nps !== undefined ? '，NPS ' + fmtFixed(rep.nps, 2) : '') +
+      lines.push('- 代表片段：' + fmtSegRange(rep.t0, rep.t1) +
+        (rep.nps !== undefined ? '，每秒音符数（NPS）' + fmtFixed(rep.nps, 2) : '') +
         (rep.peak !== undefined ? '，2s 峰值 ' + rep.peak : ''));
-      lines.push('- 同配置目标段：' + (ranges || '—'));
-      lines.push('- 实际首数：' + (chain.steps || path.length) + '（含目标）；配置匹配程度：' +
+      lines.push('- 相近难点目标段：' + (ranges || '—'));
+      lines.push('- 实际首数：' + (chain.steps || path.length) + '（含目标）；相似程度：' +
         fmtFixed(chain.average_similarity, 3));
       lines.push('');
-      lines.push('| # | 曲名 | 难度 / 定数 | 与上一步 Δ定数 | 与目标 Δ定数 | 配置相似度 | 匹配段 |');
+      lines.push('| # | 曲名 | 难度 / 定数 | 与上一步 Δ定数 | 与目标 Δ定数 | 相似程度 | 匹配段 |');
       lines.push('|---:|---|---|---:|---:|---:|---|');
       path.forEach(function (step, i) {
         var prev = i > 0 ? path[i - 1] : null;
@@ -3401,13 +3413,13 @@
     });
     lines.push('## 说明');
     lines.push('');
-    lines.push('- 相似度：目标配置段与候选谱 8 个等分段中最佳一段的 fine-tag 加权余弦；' +
-      '它不是整谱相似度。');
-    lines.push('- 每条链只约束定数递增和相邻 gap，不因候选谱整谱 BPM / NPS 更低而剔除局部相似段。');
-    lines.push('- 生成参数：目标首数 ' + (settings && settings.steps) + '，最低定数 ' +
+    lines.push('- 相似度：目标难点段和候选谱 8 个等分段里最像的一段，按具体难点的强度加权计算；' +
+      '它不是整首的相似度。');
+    lines.push('- 每条链只约束定数递增和相邻 gap，不因为候选谱整首的 BPM / 每秒音符数更低就剔除局部相似段。');
+    lines.push('- 生成参数：练几首 ' + (settings && settings.steps) + '，最低定数 ' +
       (settings && settings.minLevel) + '，gap ' + (settings && settings.minGap) + '–' +
       (settings && settings.maxGap) + '。');
-    lines.push('- 数据来源：本地 features 与分段索引；谱面与音乐版权归 SEGA 所有，仅供个人学习。');
+    lines.push('- 数据来源：本地谱面数据和分段索引；谱面与音乐版权归 SEGA 所有，仅供个人学习。');
     lines.push('');
     return lines.join('\n');
   }
@@ -3457,7 +3469,7 @@
     return '<div class="segment-table-wrap">' +
       '<table class="segment-table">' +
         '<thead><tr>' +
-          '<th>时间</th><th class="seg-nps">NPS</th><th class="seg-peak">峰值</th>' +
+          '<th>时间</th><th class="seg-nps">每秒音符数</th><th class="seg-peak">2 秒最多音符</th>' +
           '<th>Top 标签</th>' +
         '</tr></thead>' +
         '<tbody>' + rows + '</tbody>' +
@@ -3557,9 +3569,9 @@
       '<div class="focus-controls">' +
         '<p class="focus-selected" id="focusSelected">' + esc(selectedText) + '</p>' +
         '<div class="focus-control-fields">' +
-          '<label class="field"><span class="field-label">建议起点（0=按能力带）</span>' +
+          '<label class="field"><span class="field-label">建议起点（0=自动）</span>' +
             '<select id="focusFloor">' + floorOptions + '</select></label>' +
-          '<label class="field"><span class="field-label">每首最多难多少</span>' +
+          '<label class="field"><span class="field-label">每首最多高多少</span>' +
             '<select id="focusMaxDrop">' + maxDropOptions + '</select></label>' +
         '</div>' +
         '<button type="button" class="primary-btn wide" id="focusBtn"' +
@@ -3607,7 +3619,7 @@
       if (row) {
         var chartForRow = chartFromRowElement(row);
         if (!chartForRow) {
-          showToast('不在谱面库');
+          showToast('谱面库里找不到');
           return;
         }
         location.hash = chartLink(chartForRow.index);
@@ -3620,7 +3632,7 @@
       event.preventDefault();
       var chartForRow = chartFromRowElement(row);
       if (!chartForRow) {
-        showToast('不在谱面库');
+        showToast('谱面库里找不到');
         return;
       }
       location.hash = chartLink(chartForRow.index);
@@ -3724,8 +3736,8 @@
       '<div class="service-need-card">' +
       '<h2>暂无分析数据</h2>' +
       '<p class="b50-notice">' + esc(message) + '</p>' +
-      '<p class="muted">请先在 B50 页绑定当前账号并同步成绩，再回来查看分析。</p>' +
-      '<p><a class="ghost-btn compact" href="#/b50">去 B50 绑定</a></p>' +
+      '<p class="muted">先到 B50 页扫码绑定，再回来看分析。</p>' +
+      '<p><a class="ghost-btn compact" href="#/b50">去绑定 B50</a></p>' +
     '</div>';
   }
 
@@ -3733,10 +3745,10 @@
     var scopeCount = Number(data.tag_scope_count) || 0;
     var eligible = Number(data.tag_eligible) || 0;
     var minSamples = Number(data.tag_min_samples) || 5;
-    if (!scopeCount) return '样本不足：当前范围内没有可统计的谱面。';
-    if (!eligible) return '样本不足：当前范围内没有标签达到 ' + fmtInt(minSamples) + ' 首样本。';
-    if (kind === 'weak') return '当前范围内没有相对偏低的标签；所有标签都高于或等于全服同谱面平均。';
-    return '当前范围内没有相对偏高的标签；所有标签都低于或等于全服同谱面平均。';
+    if (!scopeCount) return '这个筛选里没有可统计的谱面。';
+    if (!eligible) return '这个筛选里，没有哪个难点达到 ' + fmtInt(minSamples) + ' 首成绩。';
+    if (kind === 'weak') return '这个筛选里没有明显弱项；每个难点都不低于同谱面全服平均。';
+    return '这个筛选里没有明显强项；每个难点都不高于同谱面全服平均。';
   }
 
   function analysisTagRowHtml(item) {
@@ -3746,12 +3758,12 @@
     return '<div class="tag-stat-row">' +
       '<div class="tag-stat-head">' +
         '<span class="tag-stat-name">' + esc(item.tag) + '</span>' +
-        '<span class="tag-stat-res ' + tone + '">相对 ' + signedFixed(item.res, 2) + '</span>' +
+        '<span class="tag-stat-res ' + tone + '">差值 ' + signedFixed(item.res, 2) + '</span>' +
       '</div>' +
       '<div class="tag-stat-detail">' +
         '<span>平均 ' + esc(avgText) + '</span>' +
-        '<span>权重 ' + fmtFixed(item.weight, 1) + '</span>' +
-        '<span>样本 ' + fmtInt(item.count) + ' 首</span>' +
+        '<span>影响力 ' + fmtFixed(item.weight, 1) + '</span>' +
+        '<span>首数 ' + fmtInt(item.count) + '</span>' +
       '</div>' +
     '</div>';
   }
@@ -3762,7 +3774,7 @@
     var rest = list.slice(8);
     var html = '<div class="tag-stat-list">' + top.map(analysisTagRowHtml).join('') + '</div>';
     if (rest.length) {
-      html += '<details class="analysis-tag-more"><summary>展开其余 ' + fmtInt(rest.length) + ' 个标签</summary>' +
+      html += '<details class="analysis-tag-more"><summary>展开其余 ' + fmtInt(rest.length) + ' 个难点</summary>' +
         '<div class="tag-stat-list">' + rest.map(analysisTagRowHtml).join('') + '</div></details>';
     }
     return html;
@@ -3778,8 +3790,8 @@
       '<span class="analysis-account-badge">当前账号</span>' +
       (name
         ? '<strong class="analysis-player-name">' + esc(name) + '</strong>'
-        : '<span class="analysis-player-name missing">玩家名未读取</span>') +
-      '<span class="analysis-account-note">以下数字只来自这个账号</span>' +
+        : '<span class="analysis-player-name missing">还没读到玩家名</span>') +
+      '<span class="analysis-account-note">只统计当前账号</span>' +
     '</div>';
   }
 
@@ -3791,26 +3803,26 @@
     var tagCount = Number(data.tag_scope_count) || 0;
     var minSamples = Number(data.tag_min_samples) || 5;
     var lowSample = Number(data.tag_low_sample) || 0;
-    var lowText = lowSample ? '；本次有 ' + fmtInt(lowSample) + ' 个标签样本不足，未参与排序' : '';
+    var lowText = lowSample ? '；这次有 ' + fmtInt(lowSample) + ' 个难点不够 ' + fmtInt(minSamples) + ' 首，没参与排名' : '';
     return '<div class="analysis-scope-grid">' +
       '<div class="analysis-scope-card">' +
-        '<span class="analysis-scope-kicker">全成绩</span>' +
+        '<span class="analysis-scope-kicker">全部成绩</span>' +
         '<b>' + fmtInt(total) + ' 条</b>' +
-        '<small>分析可用成绩</small>' +
+        '<small>未按定数筛选</small>' +
       '</div>' +
       '<div class="analysis-scope-card">' +
         '<span class="analysis-scope-kicker">定数 ≥' + esc(level) + '</span>' +
         '<b>' + fmtInt(filtered) + ' 条</b>' +
-        '<small>用于四象限</small>' +
+        '<small>用于成绩分类</small>' +
       '</div>' +
       '<div class="analysis-scope-card analysis-scope-card-switch">' +
-        '<span class="analysis-scope-kicker">标签范围 ' +
+        '<span class="analysis-scope-kicker">强弱项范围 ' +
           '<button type="button" class="analysis-term-help" data-analysis-term="tag_scope" ' +
-            'aria-label="解释：标签范围" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
+            'aria-label="解释：强弱项范围" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
         '<div class="analysis-scope-toggle" role="group" aria-label="弱项和强项的统计范围">' +
           '<button type="button" class="analysis-scope-btn' + (tagScope === 'filtered' ? ' active' : '') +
             '" data-analysis-tag-scope="filtered" aria-pressed="' + (tagScope === 'filtered' ? 'true' : 'false') +
-            '">与四象限一致</button>' +
+            '">和成绩分类一致</button>' +
           '<button type="button" class="analysis-scope-btn' + (tagScope === 'all' ? ' active' : '') +
             '" data-analysis-tag-scope="all" aria-pressed="' + (tagScope === 'all' ? 'true' : 'false') +
             '">全成绩</button>' +
@@ -3819,7 +3831,7 @@
       '</div>' +
     '</div>' +
     '<div class="analysis-scope-note">' +
-      '<span>每个标签至少 ' + fmtInt(minSamples) + ' 首样本才参与排序' + esc(lowText) + '。</span>' +
+      '<span>每个难点至少 ' + fmtInt(minSamples) + ' 首成绩才参与排名' + esc(lowText) + '。</span>' +
       '<button type="button" class="ghost-btn compact analysis-terms-btn" data-analysis-terms ' +
         'aria-haspopup="dialog">这些词是什么意思？</button>' +
     '</div>';
@@ -3850,7 +3862,7 @@
         '</span>' +
         '<span class="stuck-metrics">' +
           '<span class="stuck-metric">达成 <b>' + esc(achText) + '</b></span>' +
-          '<span class="stuck-metric' + relClass + '">相对参考 <b>' + esc(relText) + '</b></span>' +
+          '<span class="stuck-metric' + relClass + '">比全服平均 <b>' + esc(relText) + '</b></span>' +
           '<span class="stuck-metric">PC <b>' + esc(dashValue(row.pc)) + '</b></span>' +
         '</span>' +
       '</span>' +
@@ -3859,7 +3871,7 @@
 
   function analysisPracticeLinksHtml(chart) {
     if (!chart) return '';
-    return '<a class="practice-link" href="' + chartLink(chart.index) + '">曲库</a>' +
+    return '<a class="practice-link" href="' + chartLink(chart.index) + '">谱面</a>' +
       '<a class="practice-link" href="#/path/' + chart.index + '">练法</a>';
   }
 
@@ -3874,8 +3886,8 @@
       ? '<a href="' + chartLink(chart.index) + '">' + esc(item.title) + '</a>'
       : esc(item.title);
     var shared = Array.isArray(item.shared_tags) ? item.shared_tags : [];
-    var sharedText = shared.length ? shared.slice(0, 3).join(' / ') : '相近配置';
-    var reason = (mode === 'config' ? '匹配配置：' : '同配置：') + sharedText;
+    var sharedText = shared.length ? shared.slice(0, 3).join(' / ') : '相近难点';
+    var reason = (mode === 'config' ? '匹配难点：' : '相近难点：') + sharedText;
     if (mode !== 'config' && item.level_gap !== undefined && item.level_gap !== null) {
       reason += '；低 ' + fmtFixed(item.level_gap, 1) + ' 定数';
     }
@@ -3907,7 +3919,7 @@
     var practiceHtml = practice.map(function (item) {
       return analysisPracticeChartHtml(item, 'target');
     }).join('');
-    var note = row.practice_note || (practice.length ? '' : '暂无合适下位');
+    var note = row.practice_note || (practice.length ? '' : '暂时没有合适的下位谱');
     var achText = row.ach === null || row.ach === undefined ? '—' : fmtFixed(row.ach, 2) + '%';
     var relText = row.rel_ach === null || row.rel_ach === undefined ? '—' : signedFixed(row.rel_ach, 2);
     return '<article class="practice-target-card">' +
@@ -3920,10 +3932,10 @@
           '</div>' +
         '</div>' +
         '<div class="practice-target-metrics">达成 ' + esc(achText) +
-          ' · 相对参考 ' + esc(relText) + ' · PC ' + esc(dashValue(row.pc)) + '</div>' +
+          ' · 比全服平均 ' + esc(relText) + ' · PC ' + esc(dashValue(row.pc)) + '</div>' +
       '</div>' +
       (topTags.length
-        ? '<div class="practice-target-config"><span>目标主要配置</span>' +
+        ? '<div class="practice-target-config"><span>目标主要难点</span>' +
             topTags.map(function (tag) { return '<em>' + esc(tag) + '</em>'; }).join('') +
           '</div>'
         : '') +
@@ -3940,17 +3952,17 @@
     var title = kind === 'true' ? '真卡点 · 下位练习' : '没练 · 下位练习';
     var anchor = kind === 'true' ? 'analysisGuideTrue' : 'analysisGuideNoPractice';
     var subtitle = kind === 'true'
-      ? '达成低于同谱面参考、PC 高于参考。先补目标主要配置的下位 CN 谱面；由现有练法 V2 选出，不承诺分数。'
-      : '达成和 PC 都低于同谱面参考。先用同配置、低一档的 CN 谱面建立手感；由现有练法 V2 选出，不承诺分数。';
+      ? '达成率低于同谱面全服平均，PC 也比全服平均高。先补目标主要难点相近、低一档的国服谱面；按推荐练法挑的，不保证涨分。'
+      : '达成和 PC 都低于同谱面全服平均。先用难点相近、低一档的国服谱面找手感；按推荐练法挑的，不保证涨分。';
     var countText = '共 ' + fmtInt(total) + ' 首';
     if (list.length > 5) countText += ' · 先看 5 首';
-    if (total > list.length) countText += ' · 当前展示前 ' + fmtInt(list.length) + ' 首';
+    if (total > list.length) countText += ' · 先显示前 ' + fmtInt(list.length) + ' 首';
     var cards = top.map(analysisTargetGuideCardHtml).join('');
     var restCards = rest.map(analysisTargetGuideCardHtml).join('');
     var details = '';
     if (rest.length) {
       var summary = list.length < total
-        ? '展开其余 ' + fmtInt(rest.length) + ' 首（共 ' + fmtInt(total) + ' 首，取前 ' + fmtInt(list.length) + ' 首）'
+        ? '再看 ' + fmtInt(rest.length) + ' 首（共 ' + fmtInt(total) + ' 首，先显示 ' + fmtInt(list.length) + ' 首）'
         : '查看全部 ' + fmtInt(list.length) + ' 首';
       details = '<details class="analysis-guide-more"><summary>' + esc(summary) + '</summary>' +
         '<div class="analysis-guide-grid">' + restCards + '</div></details>';
@@ -3966,7 +3978,7 @@
       '</div>' +
       '<p class="analysis-panel-sub">' + esc(subtitle) + '</p>' +
       (cards ? '<div class="analysis-guide-grid">' + cards + '</div>' : '<p class="muted analysis-empty">当前没有' +
-        (kind === 'true' ? '真卡点' : '没练') + '谱面。</p>') +
+        (kind === 'true' ? '真卡点' : '没练') + '。</p>') +
       details +
     '</section>';
   }
@@ -3983,7 +3995,7 @@
           '<span class="weak-config-label">' + esc(config.label) + '</span>' +
           '<span class="weak-config-group">' + esc(config.group) + '</span>' +
         '</div>' +
-        '<span class="weak-config-res">相对 ' + signedFixed(config.res, 2) + '</span>' +
+        '<span class="weak-config-res">差值 ' + signedFixed(config.res, 2) + '</span>' +
       '</div>' +
       '<p class="weak-config-summary">' + esc(config.summary || '') + '</p>' +
       (tags.length
@@ -4008,20 +4020,20 @@
     } else {
       var empty = analysisTagEmptyText(data, 'weak');
       if (empty.indexOf('没有相对偏低') >= 0) {
-        empty = '当前范围没有相对偏低的配置；可切到全成绩对照，或先看上面的真卡点/没练下位练习。';
+        empty = '这个范围没有明显弱项；可以切到全成绩对照，或先练上面的真卡点/没练。';
       }
       body = '<p class="muted analysis-empty">' + esc(empty) + '</p>';
     }
     return '<section class="panel analysis-panel analysis-weak-panel">' +
       '<div class="analysis-section-head">' +
         '<div class="analysis-panel-title">' +
-          '<h2 class="section-title">弱项配置</h2>' +
+          '<h2 class="section-title">弱项类型</h2>' +
           '<button type="button" class="analysis-term-help" data-analysis-term="tag_table" ' +
             'aria-label="解释：弱项/强项、平均和权重" aria-haspopup="dialog" aria-expanded="false">?</button>' +
         '</div>' +
         '<span class="analysis-count">' + esc(scopeLabel) + ' · ' + fmtInt(tagCount) + ' 首</span>' +
       '</div>' +
-      '<p class="analysis-panel-sub">按相对全服同谱面平均的差值归并；最多 3 个配置</p>' +
+      '<p class="analysis-panel-sub">把低于同谱面全服平均的难点合并成最多 3 组。</p>' +
       body +
     '</section>';
   }
@@ -4089,9 +4101,9 @@
       analysisScopeHtml(data) +
       '<div class="analysis-section-head analysis-quadrant-head">' +
         '<div class="analysis-panel-title">' +
-          '<h2 class="section-title">四象限</h2>' +
+          '<h2 class="section-title">成绩分类</h2>' +
           '<button type="button" class="analysis-term-help" data-analysis-term="quadrants" ' +
-            'aria-label="解释：四象限" aria-haspopup="dialog" aria-expanded="false">?</button>' +
+            'aria-label="解释：成绩分类" aria-haspopup="dialog" aria-expanded="false">?</button>' +
         '</div>' +
         '<span class="analysis-count">定数 ≥' + fmtFixed(data.level_min, 1) +
           ' · 合计 ' + fmtInt(quadrantTotal) + ' 首</span>' +
@@ -4157,12 +4169,12 @@
           '<div class="analysis-head-row">' +
             '<div>' +
               '<h1 class="analysis-title">分析</h1>' +
-              '<p class="analysis-sub">用全成绩和定数筛选找出真正的卡点、没练和强项。</p>' +
+              '<p class="analysis-sub">用全部成绩，找出打了很多却没涨的、还没怎么练的，以及已经会打的谱。</p>' +
             '</div>' +
             '<div class="analysis-level">' +
-              '<span class="field-label analysis-field-label" id="analysisLevelLabel">定数下限 ' +
+              '<span class="field-label analysis-field-label" id="analysisLevelLabel">只看定数 ' +
                 '<button type="button" class="analysis-term-help" data-analysis-term="level_min" ' +
-                  'aria-label="解释：定数下限" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
+                  'aria-label="解释：只看定数" aria-haspopup="dialog" aria-expanded="false">?</button></span>' +
               '<select id="analysisLevel" aria-labelledby="analysisLevelLabel">' + options + '</select>' +
             '</div>' +
           '</div>' +
@@ -4233,7 +4245,7 @@
       if (!row) return;
       var chart = chartFromRowElement(row);
       if (!chart) {
-        showToast('不在谱面库');
+        showToast('谱面库里找不到');
         return;
       }
       location.hash = chartLink(chart.index);
@@ -4295,7 +4307,7 @@
 
   function termHelpText(term) {
     var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
-    var noteText = term.note || (term.key === '手' ? '数据键仍为「手」，只改显示名；统计不变。' : '');
+    var noteText = term.note || (term.key === '手' ? '旧名「手」只在页面上改叫「手序」，分数和统计都没变。' : '');
     var note = noteText ? '<p class="ability-help-key">' + esc(noteText) + '</p>' : '';
     return '<h3>' + esc(term.label) + old + '</h3><p>' + esc(term.desc) + '</p>' + note;
   }
@@ -4381,7 +4393,7 @@
       var old = term.old ? ' <small>旧称：' + esc(term.old) + '</small>' : '';
       var note = term.note ? '<p class="ability-term-key">' + esc(term.note) + '</p>' : '';
       if (!note && term.key === '手') {
-        note = '<p class="ability-term-key">数据键仍为「手」，只改显示名；统计不变。</p>';
+        note = '<p class="ability-term-key">旧名「手」只在页面上改叫「手序」，分数和统计都没变。</p>';
       }
       return '<article class="ability-term-card">' +
         '<h3>' + esc(term.label) + old + '</h3>' +
@@ -4413,12 +4425,12 @@
 
   function openAbilityTermsModal() {
     openTermListModal(ABILITY_TERMS, '这些词是什么意思？',
-      '用玩家话解释 8 个能力组；旧称「手」只改显示。', 'ABILITY TERMS', ABILITY_TERMS_NOTE);
+      '8 个能力组，马上看懂是什么意思。', 'ABILITY TERMS', ABILITY_TERMS_NOTE);
   }
 
   function openAnalysisTermsModal() {
     openTermListModal(ANALYSIS_TERMS, '这些词是什么意思？',
-      '用玩家话解释分析页的四象限、标签和统计范围。', 'ANALYSIS TERMS', ANALYSIS_TERMS_NOTE);
+      '看懂成绩分类、强弱项和这些数字怎么算。', 'ANALYSIS TERMS', ANALYSIS_TERMS_NOTE);
   }
 
   function abilityRadarSvg(groups) {
@@ -4518,7 +4530,7 @@
   function abilityTagChipsHtml(list, tone, emptyText) {
     if (!list || !list.length) return '<p class="muted">' + esc(emptyText || '暂无足够数据。') + '</p>';
     return '<div class="ability-chip-row">' + list.slice(0, 8).map(function (item) {
-      return '<span class="ability-chip ' + tone + '" title="权重 ' +
+      return '<span class="ability-chip ' + tone + '" title="影响力 ' +
         fmtFixed(item.weight, 1) + '">' + esc(abilityGroupLabel(item.tag)) + ' <b>' +
         signedFixed(item.res, 2) + '</b></span>';
     }).join('') + '</div>';
@@ -4537,10 +4549,10 @@
         evaluation.b35_avg_rating !== undefined && evaluation.b15_avg_rating !== undefined) {
       var gap = Number(evaluation.b35_avg_rating) - Number(evaluation.b15_avg_rating);
       var gapText = Math.abs(gap).toFixed(1);
-      pieces.push('B35 平均单曲 ' + fmtFixed(evaluation.b35_avg_rating, 1) + '，B15 ' +
+      pieces.push('B35 平均单曲 Rating ' + fmtFixed(evaluation.b35_avg_rating, 1) + '，B15 平均单曲 Rating ' +
         fmtFixed(evaluation.b15_avg_rating, 1) + '，' +
         (gap > 0.05 ? 'B15 低 ' + gapText + '。' :
-          (gap < -0.05 ? 'B15 反而高 ' + gapText + '。' : '两边接近。')));
+          (gap < -0.05 ? 'B15 反而更高 ' + gapText + '。' : '两边接近。')));
     }
     if (evaluation.high_144) {
       pieces.push('14.4+ 共 ' + evaluation.high_144 + ' 首' +
@@ -4563,7 +4575,7 @@
     var gain = Number(row.gain);
     var gainText = Number.isFinite(gain) ? (Math.abs(gain - Math.round(gain)) < 0.005 ? String(Math.round(gain)) : gain.toFixed(1)) : '—';
     var nextGap = Number(row.next) - Number(row.ach);
-    var bucketText = (row.bucket === 'b15' ? 'B15' : 'B35') + (row.inb ? ' 内' : ' 可进');
+    var bucketText = (row.bucket === 'b15' ? '在 B15' : '在 B35') + (row.inb ? '' : ' 能进');
     return '<button type="button" class="ability-rec-row" ' +
       'data-chart-id="' + esc(row.chart_id) + '" ' +
       'data-song-id="' + esc(row.song_id) + '" ' +
@@ -4575,8 +4587,8 @@
         '<span class="ability-rec-meta">' + difficultyBadgeHtml(row.difficulty_name) +
           '<span class="ability-rec-level">' + fmtFixed(row.ds, 1) + '</span>' +
           regionChipsHtml(row.regions, 'region-chips-inline') +
-          '<span>达成 ' + fmtFixed(row.ach, 4) + '% → ' + fmtFixed(row.next, 1) + '%</span>' +
-          (nextGap > 0 ? '<span class="ability-rec-gap">差 ' + fmtFixed(nextGap, 2) + '%</span>' : '') +
+          '<span>达成率 ' + fmtFixed(row.ach, 4) + '% → ' + fmtFixed(row.next, 1) + '%</span>' +
+          (nextGap > 0 ? '<span class="ability-rec-gap">还差 ' + fmtFixed(nextGap, 2) + '%</span>' : '') +
         '</span>' +
         '<span class="ability-rec-metrics">' +
           '<span class="ability-rec-gain">+' + esc(gainText) + ' rating</span>' +
@@ -4609,7 +4621,7 @@
     var floor = chain.floor === null || chain.floor === undefined ? '—' : fmtFixed(chain.floor, 1);
     var gain = Number(chain.gain);
     var gainText = Number.isFinite(gain) ? (Math.abs(gain - Math.round(gain)) < 0.005 ? String(Math.round(gain)) : gain.toFixed(1)) : '—';
-    var bucketText = (chain.bucket === 'b15' ? 'B15' : 'B35') + (chain.inb ? ' 内' : ' 可进');
+    var bucketText = (chain.bucket === 'b15' ? '在 B15' : '在 B35') + (chain.inb ? '' : ' 能进');
     return '<article class="ability-chain-card">' +
       '<button type="button" class="ability-chain-head" ' +
         'data-chart-id="' + esc(chain.chart_id) + '" ' +
@@ -4657,30 +4669,30 @@
   function abilityCoverageNote(data) {
     var c = abilityCoverage(data);
     if (c.stat === null || c.total === null) return '';
-    return '<p class="ability-note">仅统计有全服同谱平均的谱面：纳入 ' + c.stat + ' / ' + c.total +
-      ' 条，未纳入 ' + esc(dashValue(c.excluded)) +
-      ' 条。强/弱项是相对全服同谱平均的残差，不代表没有绝对弱项。</p>';
+    return '<p class="ability-note">只统计有同谱面全服平均的成绩：算入 ' + c.stat + ' / ' + c.total +
+      ' 条，没算入 ' + esc(dashValue(c.excluded)) +
+      ' 条。这里的高低是和同谱面全服平均比，不代表绝对水平。</p>';
   }
 
   function abilityCoverageDetailsHtml(data) {
     var c = abilityCoverage(data);
     if (c.total === null || c.stat === null) return '';
     var reasons = [];
-    if (c.unmatched !== null) reasons.push('谱面未匹配 ' + c.unmatched + ' 条');
-    if (c.missing !== null) reasons.push('缺全服同谱均值 ' + c.missing + ' 条');
-    if (c.below > 0) reasons.push('低于纳入阈值 ' + c.below + ' 条');
-    var reasonText = reasons.length ? reasons.join(' + ') : '未提供拆分';
+    if (c.unmatched !== null) reasons.push('找不到对应谱面 ' + c.unmatched + ' 条');
+    if (c.missing !== null) reasons.push('暂无同谱面全服平均 ' + c.missing + ' 条');
+    if (c.below > 0) reasons.push('低于最低达成率门槛 ' + c.below + ' 条');
+    var reasonText = reasons.length ? reasons.join(' + ') : '没写原因';
     var summaryReasons = reasons.length ? '：' + reasonText : '';
     return '<details class="ability-coverage">' +
-      '<summary>数据覆盖：纳入 ' + c.stat + ' / ' + c.total + '，未纳入 ' +
-        esc(dashValue(c.excluded)) + ' 条' + summaryReasons + '（查看原因）</summary>' +
+      '<summary>统计范围：算入 ' + c.stat + ' / ' + c.total + '，没算入 ' +
+        esc(dashValue(c.excluded)) + ' 条' + summaryReasons + '（看原因）</summary>' +
       '<ul>' +
-        '<li>成绩总数：' + c.total + ' 条</li>' +
-        '<li>曲库特征能定位的谱面：' + (c.feature === null ? '—' : c.feature) + ' 条</li>' +
-        '<li>有全服同谱均值、纳入能力分析：' + c.stat + ' 条</li>' +
-        '<li>未纳入：' + esc(dashValue(c.excluded)) + ' 条（' + reasonText + '）</li>' +
+        '<li>全部成绩：' + c.total + ' 条</li>' +
+        '<li>找得到对应谱面的：' + (c.feature === null ? '—' : c.feature) + ' 条</li>' +
+        '<li>有同谱面全服平均、已分析：' + c.stat + ' 条</li>' +
+        '<li>没算进来：' + esc(dashValue(c.excluded)) + ' 条（' + reasonText + '）</li>' +
       '</ul>' +
-      '<p>谱面未匹配通常为宴/旧谱或 features 尚未收录的曲目；缺全服同谱均值表示 chart_stats 没有该谱面的 avg。只有纳入项参与雷达、强/弱项和残差。</p>' +
+      '<p>找不到对应谱面，通常是宴、旧谱，或谱面资料还没收录；没有同谱面全服平均，就是全服平均数据里没有这张谱。只有算进来的成绩参与雷达、强弱项和差值。</p>' +
     '</details>';
   }
 
@@ -4693,10 +4705,10 @@
     var user = data.user || {};
     var coverage = abilityCoverage(data);
     var recHtml = recs.length ? recs.map(abilityRecRowHtml).join('') :
-      '<p class="muted">当前没有可以通过下一档获得 rating 的曲目。</p>';
+      '<p class="muted">现在没有能靠升下一档涨分的谱。</p>';
     var chainHtml = chains.length ? '<div class="ability-chain-grid">' +
       chains.map(abilityChainCardHtml).join('') + '</div>' :
-      '<p class="muted">暂无可用的紫谱练习顺序。</p>';
+      '<p class="muted">暂时没有可用的 Master 谱练习顺序。</p>';
     var rates = b50.rates || {};
     var metaText = dataMetaText(data.meta);
     var chips = '<span>SSS+ <b>' + (rates['SSS+'] || 0) + '</b></span>' +
@@ -4705,10 +4717,10 @@
       '<span>平均定数 <b>' + fmtFixed(b50.avg_ds, 2) + '</b></span>' +
       '<span>14.4+ <b>' + (b50.high_144 || 0) + ' 首</b></span>';
     var rankPrefix = (data.national_top_percent !== null && data.national_top_percent !== undefined)
-      ? '全国前 ' + fmtFixed(data.national_top_percent, 1) + '% · ' : '';
+      ? 'Rating 全国前 ' + fmtFixed(data.national_top_percent, 1) + '% · ' : '';
     return '<p class="analysis-summary">' + rankPrefix + esc(user.name || '') + ' · Rating ' +
         fmtRating(data.rating) + '（B35 ' + fmtRating(data.rating_b35) + ' + B15 ' +
-        fmtRating(data.rating_b15) + '）· 纳入能力分析 ' + esc(dashValue(coverage.stat)) + ' / ' +
+        fmtRating(data.rating_b15) + '）· 已分析 ' + esc(dashValue(coverage.stat)) + ' / ' +
         esc(dashValue(coverage.total)) + ' 条成绩</p>' +
       (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
       '<div class="ability-top-grid">' +
@@ -4716,38 +4728,38 @@
           '<div class="analysis-section-head ability-radar-head">' +
             '<h2 class="section-title">能力雷达</h2>' +
             '<div class="ability-radar-actions">' +
-              '<span class="analysis-count">相对全服同谱平均</span>' +
+              '<span class="analysis-count">和同谱面全服平均比</span>' +
               '<button type="button" class="ghost-btn compact ability-terms-btn" data-ability-terms ' +
                 'aria-haspopup="dialog">这些词是什么意思？</button>' +
             '</div>' +
           '</div>' +
           abilityRadarSvg(groups) +
           abilityGroupBarsHtml(groups) +
-          '<p class="ability-note">残差 = 你的达成率 − 全服同谱平均，按标签强度加权；单位：百分点。</p>' +
+          '<p class="ability-note">差值 = 你的达成率 − 同谱面全服平均（按这个难点在谱里的强度加权），单位是百分点。</p>' +
           abilityCoverageDetailsHtml(data) +
         '</section>' +
         '<div class="ability-side">' +
           '<section class="panel ability-tags-panel">' +
             '<div class="ability-tag-block">' +
               '<div class="analysis-section-head">' +
-                '<h2 class="section-title">短板标签</h2>' +
-                '<span class="analysis-count">负值越多越弱</span>' +
+                '<h2 class="section-title">弱项标签</h2>' +
+                '<span class="analysis-count">负得越多越弱</span>' +
               '</div>' +
-              abilityTagChipsHtml(data.weak_tags, 'weak', '没有明显的短板标签（各标签相对全服同谱平均不低于 0；不代表没有绝对弱项）。') +
+              abilityTagChipsHtml(data.weak_tags, 'weak', '没有明显弱项（每个难点都不低于同谱面全服平均；不代表绝对水平）。') +
             '</div>' +
             '<div class="ability-tag-block">' +
               '<div class="analysis-section-head">' +
                 '<h2 class="section-title">强项标签</h2>' +
-                '<span class="analysis-count">正值越多越强</span>' +
+                '<span class="analysis-count">正得越多越强</span>' +
               '</div>' +
-              abilityTagChipsHtml(data.strong_tags, 'strong', '没有明显的强项标签（各标签相对全服同谱平均不高于 0）。') +
+              abilityTagChipsHtml(data.strong_tags, 'strong', '没有明显强项（每个难点都不高于同谱面全服平均）。') +
             '</div>' +
             abilityCoverageNote(data) +
           '</section>' +
           '<section class="panel ability-b50-panel">' +
             '<div class="analysis-section-head">' +
               '<h2 class="section-title">B50 评价</h2>' +
-              '<span class="analysis-count">当前版本 B35 + B15</span>' +
+              '<span class="analysis-count">B35 旧谱 + B15 新谱</span>' +
             '</div>' +
             '<div class="ability-b50-chips">' + chips + '</div>' +
             '<p class="ability-b50-text">' + esc(abilityB50Text(b50)) + '</p>' +
@@ -4757,17 +4769,17 @@
       '<section class="panel ability-rec-panel">' +
         '<div class="analysis-section-head">' +
           '<h2 class="section-title">吃分推荐</h2>' +
-          '<span class="analysis-count">按下一档 rating 增量排序 · Top ' + recs.length + '</span>' +
+          '<span class="analysis-count">离下一档还差多少 · 前 ' + recs.length + '</span>' +
         '</div>' +
-        '<p class="ability-note">每首只看“下一档”：已在榜的算涨分差，不在榜的要超过所在 B35/B15 的最低线才算收益。</p>' +
+        '<p class="ability-note">只看下一档：已经在 B50 里，冲上去就涨分；不在 B50 里，要超过 B35/B15 的门槛才进榜。</p>' +
         '<div class="ability-rec-list">' + recHtml + '</div>' +
       '</section>' +
       '<section class="panel ability-chain-panel">' +
         '<div class="analysis-section-head">' +
-          '<h2 class="section-title">紫谱推荐 &amp; 练习顺序</h2>' +
+          '<h2 class="section-title">Master 谱推荐和练习顺序</h2>' +
           '<span class="analysis-count">练习起点 ' + (floor === null || floor === undefined ? '—' : fmtFixed(floor, 1)) + '</span>' +
         '</div>' +
-        '<p class="ability-note">目标取吃分推荐中的 Master 谱；从练习起点往上，每一步找最相似且定数更高的谱。起点按 B50 均定自动估算，也可在上方调整。</p>' +
+        '<p class="ability-note">从上面的吃分推荐里选 Master 谱当目标；从练习起点往上，每一步找最像且更难的谱。起点会按 B50 平均定数自动定，也能在上方改。</p>' +
         chainHtml +
       '</section>';
   }
@@ -4827,7 +4839,7 @@
           '<div class="analysis-head-row">' +
             '<div>' +
               '<h1 class="analysis-title">能力</h1>' +
-              '<p class="analysis-sub">相对全服同谱平均的强弱项、B50 评价、吃分推荐与紫谱练习顺序。</p>' +
+              '<p class="analysis-sub">看你的强项和弱项、B50 表现、哪些谱最容易涨分，以及一首首怎么练。</p>' +
             '</div>' +
             '<div class="ability-controls">' +
               '<label class="analysis-level ability-floor">' +
@@ -4852,7 +4864,7 @@
     poster.addEventListener('click', function () {
       if (!abilityData) return;
       if (!window.MaimaiPoster || typeof window.MaimaiPoster.render !== 'function') {
-        showToast('海报模块未加载');
+        showToast('海报组件没加载');
         return;
       }
       poster.disabled = true;
@@ -4884,7 +4896,7 @@
       if (!row) return;
       var chart = chartFromRowElement(row);
       if (!chart) {
-        showToast('不在谱面库');
+        showToast('谱面库里找不到');
         return;
       }
       location.hash = chartLink(chart.index);
@@ -4959,9 +4971,9 @@
 
   function scoreChartActionsHtml(score, includePath) {
     var chart = scoreChart(score);
-    if (!chart) return '<span class="score-unlinked">本地谱面库未收录</span>';
+    if (!chart) return '<span class="score-unlinked">谱面库未收录</span>';
     return '<a class="ghost-btn compact" href="' + chartLink(chart.index) + '">详情</a>' +
-      (includePath ? '<a class="ghost-btn compact" href="#/path/' + chart.index + '">链路</a>' : '');
+      (includePath ? '<a class="ghost-btn compact" href="#/path/' + chart.index + '">练法</a>' : '');
   }
 
   function fmtDateTimeSeconds(value) {
@@ -5009,7 +5021,7 @@
       if (row.average_achievement !== null && row.average_achievement !== undefined) {
         parts.push('均 ' + fmtFixed(row.average_achievement, 2) + '%');
       }
-      if (row.excluded_from_rating) parts.push('不计入总达成率/rating');
+      if (row.excluded_from_rating) parts.push('不计入总达成率 / Rating');
       return esc(parts.join(' · '));
     });
   }
@@ -5033,7 +5045,7 @@
       '<summary><span>总达成率 <b>' + (rate === null || rate === undefined ? '—' : fmtFixed(rate, 2) + '%') + '</b></span>' +
         '<span>不含宴 · ' + esc(fmtInt(s.rated_count)) + ' 首 · 按难度展开</span></summary>' +
       '<div class="tag-bars review-bars">' + bars + '</div>' +
-      '<p class="review-note">总达成率取 GetUserDataApi 当前汇总；平均值不含宴。PC / FC / FS 来自最近完整扫码。</p>' +
+      '<p class="review-note">总达成率用账号当前的汇总；平均不含宴。PC、FC、FS 来自最近一次扫码同步。</p>' +
     '</details>';
   }
 
@@ -5058,10 +5070,10 @@
       var current = item.current;
       var currentHtml = current
         ? '<b>' + fmtAchievement(current.achievement) + '</b>' +
-          '<span>当前最佳 · PC ' + esc(fmtInt(current.play_count)) +
+          '<span>当前最佳成绩 · PC ' + esc(fmtInt(current.play_count)) +
             (current.rating !== null && current.rating !== undefined ? ' · 单曲 Rating ' + esc(fmtInt(current.rating)) : '') +
           '</span>'
-        : '<span>当前全成绩中未找到这张谱</span>';
+        : '<span>当前成绩里找不到这张谱</span>';
       return '<div class="review-activity-row">' +
         '<div class="review-activity-cover">' + coverHtml(item.song_id, item.title, 'cover-sm') + '</div>' +
         '<div class="review-activity-main">' +
@@ -5070,13 +5082,13 @@
             (item.level_text ? ' <span class="score-level">' + esc(item.level_text) + '</span>' : '') +
           '</div>' +
           '<div class="review-activity-meta">' + esc(item.time_text || '时间未知') +
-            (item.is_utage ? ' · 宴不计入 rating' : '') + '</div>' +
+            (item.is_utage ? ' · 宴不计入 Rating' : '') + '</div>' +
         '</div>' +
         '<div class="review-activity-score">' + currentHtml + '</div>' +
       '</div>';
     }).join('');
     return '<p class="review-note">' + esc(note) +
-      (meta.filtered_count ? ' 已过滤 ' + esc(meta.filtered_count) + ' 条非游玩活动。' : '') + '</p>' +
+      (meta.filtered_count ? '（去掉了 ' + esc(meta.filtered_count) + ' 条不是游玩的活动）' : '') + '</p>' +
       '<div class="review-activity-list">' + rows + '</div>';
   }
 
@@ -5094,7 +5106,7 @@
             (item.mapped ? ' <span class="review-id">#' + esc(item.course_id) + '</span>' : '') + '</div>' +
           '<div class="review-course-meta">最佳 ' + fmtAchievement(item.best_achievement) +
             ' · PC ' + esc(fmtInt(item.play_count)) +
-            ' · 最近通过 ' + (item.is_last_clear ? '是' : '否') + '</div>' +
+            ' · 最近一次通过：' + (item.is_last_clear ? '是' : '否') + '</div>' +
         '</div>' +
         '<div class="review-course-date">' + esc(dates.join(' / ') || '日期未知') + '</div>' +
       '</div>';
@@ -5115,7 +5127,7 @@
           '<div class="review-top-title">' + title +
             ' <span class="badge diff-' + diffClass(item.difficulty) + '">' + esc(item.difficulty) + '</span>' +
             (item.level ? ' <span class="score-level">' + esc(item.level) + '</span>' : '') + '</div>' +
-          '<div class="review-top-meta">达成 ' + fmtAchievement(item.achievement) +
+          '<div class="review-top-meta">达成率 ' + fmtAchievement(item.achievement) +
             (item.rating !== null && item.rating !== undefined ? ' · 单曲 Rating ' + esc(fmtInt(item.rating)) : '') + '</div>' +
         '</div>' +
         '<b class="review-top-pc">PC ' + esc(fmtInt(item.play_count)) + '</b>' +
@@ -5148,9 +5160,9 @@
         '<div><h3 class="review-subhead">评级分布</h3>' +
           reviewBarListHtml(data.rank_distribution || [], 'rank', 'count', null) + '</div>' +
       '</div>' +
-      '<details class="review-details"><summary><span>按等级（定数段）</span><span>展开分布</span></summary>' +
-        levelBars + '<p class="review-note">按定数整数分段；未收录谱面单列。“宴”不计入总达成率。</p></details>' +
-      '<h3 class="review-subhead">PC 最高的常玩曲</h3>' + reviewTopPlayedHtml(data) +
+      '<details class="review-details"><summary><span>按定数段</span><span>展开分布</span></summary>' +
+        levelBars + '<p class="review-note">按定数整数分段；没收录的谱面单独列出；宴不计入总达成率。</p></details>' +
+      '<h3 class="review-subhead">玩得最多的曲</h3>' + reviewTopPlayedHtml(data) +
       '<h3 class="review-subhead">FC / FS / AP <button type="button" class="ghost-btn compact review-fc-link" data-scores-view="fc">FC/AP 细分 →</button></h3>' + reviewStatusPillsHtml(data) +
     '</section>';
   }
@@ -5164,11 +5176,11 @@
   function reviewHistoryHtml(data) {
     var count = Number(data.history_count) || 0;
     var entries = data.history || [];
-    var note = '<p class="review-note">历史快照从现在开始，每次完整绑定或自动/手动刷新追加一条；无法回填过去的 Rating/B50。</p>';
+    var note = '<p class="review-note">历史记录从现在开始：每次扫码绑定、自动或手动刷新会记一条；过去的 Rating / B50 补不回来。</p>';
     if (!count) {
-      return '<section class="panel review-panel"><div class="review-section-head"><h2>历史快照</h2>' +
+      return '<section class="panel review-panel"><div class="review-section-head"><h2>历史记录</h2>' +
         '<span class="review-section-meta">0 条</span></div>' +
-        '<p class="muted">当前还没有历史快照。下一次完整绑定或成绩刷新后开始记录。</p>' + note + '</section>';
+        '<p class="muted">还没有历史记录。下次扫码绑定或刷新成绩后开始记录。</p>' + note + '</section>';
     }
     var latest = entries[entries.length - 1];
     var previous = entries.length >= 2 ? entries[entries.length - 2] : null;
@@ -5179,7 +5191,7 @@
         '<span>PC ' + historyDelta(Number(latest.total_pc) - Number(previous.total_pc)) + '</span>' +
         '<span>最近 ' + esc(fmtDateTimeSeconds(latest.at)) + '</span></div>';
     } else {
-      delta = '<p class="review-note">已有 1 条快照；至少 2 条后显示 Rating / PC 变化。</p>';
+      delta = '<p class="review-note">现在只有 1 条记录；有 2 条后才会显示 Rating / PC 变化。</p>';
     }
     var rows = entries.slice().reverse().map(function (item) {
       return '<div class="review-history-row">' +
@@ -5189,7 +5201,7 @@
         '<span>段位 ' + esc(fmtInt(item.course_rank)) + '</span>' +
       '</div>';
     }).join('');
-    return '<section class="panel review-panel"><div class="review-section-head"><h2>历史快照</h2>' +
+    return '<section class="panel review-panel"><div class="review-section-head"><h2>历史记录</h2>' +
       '<span class="review-section-meta">' + esc(fmtInt(count)) + ' 条</span></div>' + delta +
       '<div class="review-history-list">' + rows + '</div>' + note + '</section>';
   }
@@ -5228,17 +5240,17 @@
     var favoriteMeta = data.favorite_meta || {};
     var recMeta = data.recommendation_meta || {};
     return '<section class="panel review-panel"><div class="review-section-head"><h2>收藏 / 官方推荐</h2>' +
-      '<span class="review-section-meta">轻量展示</span></div>' +
+      '<span class="review-section-meta">先看这里</span></div>' +
       '<h3 class="review-subhead">收藏 · ' + esc(fmtInt(favoriteMeta.song_count || 0)) + ' 首</h3>' +
       reviewFavoriteCardsHtml(data) +
-      (favoriteMeta.item_count ? '<p class="review-note">另有 ' + esc(fmtInt(favoriteMeta.item_count)) + ' 个非曲目收藏项，本页未展开。</p>' : '') +
+      (favoriteMeta.item_count ? '<p class="review-note">另有 ' + esc(fmtInt(favoriteMeta.item_count)) + ' 个不是歌曲的收藏，这里没展开。</p>' : '') +
       reviewRecommendationsHtml(data) + '</section>';
   }
 
   function reviewBoundariesHtml(data) {
     var items = data.boundaries || [];
     if (!items.length) return '';
-    return '<section class="panel review-boundaries"><h2>数据边界</h2><ul>' +
+    return '<section class="panel review-boundaries"><h2>数据说明</h2><ul>' +
       items.map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') +
     '</ul></section>';
   }
@@ -5247,12 +5259,12 @@
     if (!meta) return '';
     var parts = [];
     if (meta.pc_stale) {
-      if (meta.full_scan_at) parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 完整扫码');
-      if (meta.last_updated_at) parts.push('自动更新 ' + fmtDateTime(meta.last_updated_at));
+      if (meta.full_scan_at) parts.push('PC / FC / FS 来自 ' + fmtDateTime(meta.full_scan_at) + ' 的扫码同步');
+      if (meta.last_updated_at) parts.push('达成率 / B50 自动更新于 ' + fmtDateTime(meta.last_updated_at));
     } else if (meta.last_updated_at) {
-      parts.push('完整同步于 ' + fmtDateTime(meta.last_updated_at));
+      parts.push('扫码同步于 ' + fmtDateTime(meta.last_updated_at));
     }
-    if (meta.auto_refresh_available === false) parts.push('自动更新组件未安装');
+    if (meta.auto_refresh_available === false) parts.push('自动更新暂不可用');
     else if (meta.auto_refresh_last_error) parts.push('自动更新失效，请重新启用');
     else if (meta.auto_refresh_enabled === true) parts.push('自动更新已启用');
     else if (meta.auto_refresh_enabled === false) parts.push('自动更新暂未启用');
@@ -5268,7 +5280,7 @@
         '<p class="eyebrow">PC REVIEW</p>' +
         '<div class="review-head-row"><div>' +
           '<h1>回顾</h1>' +
-          '<p class="review-sub">当前绑定账号' + (data.user_name ? ' · ' + esc(data.user_name) : '') +
+          '<p class="review-sub">当前账号' + (data.user_name ? ' · ' + esc(data.user_name) : '') +
             ' · ' + esc(s.course_rank_name || '—') + '</p>' +
           (metaText ? '<p class="data-meta">' + esc(metaText) + '</p>' : '') +
         '</div><a class="ghost-btn compact" href="#/scores">全成绩 →</a></div>' +
@@ -5277,22 +5289,22 @@
       '<div class="review-summary-grid">' +
         reviewStatCardHtml('Rating', fmtRating(s.rating),
           '最高 ' + fmtRating(s.highest_rating) + ' · B35 ' + fmtRating(s.b35) + ' + B15 ' + fmtRating(s.b15)) +
-        reviewStatCardHtml('段位 / Class', (s.course_rank_name || '—') + ' / ' + (s.class_rank_name || '—'),
-          'courseRank ' + fmtInt(s.course_rank) + ' · classRank ' + fmtInt(s.class_rank)) +
+        reviewStatCardHtml('段位', (s.course_rank_name || '—') + ' / ' + (s.class_rank_name || '—'),
+          '课程段位 ' + fmtInt(s.course_rank) + ' · 等级 ' + fmtInt(s.class_rank)) +
         reviewStatCardHtml('总 PC', fmtInt(s.total_pc),
           '全成绩 ' + fmtInt(s.score_count) + ' 首 · 宴 ' + fmtInt(s.utage_count) + ' 首') +
-        reviewStatCardHtml('总 Sync / 总 DX', fmtInt(s.total_sync) + ' / ' + fmtInt(s.total_dx),
-          '总 Sync · 总 DX 分') +
+        reviewStatCardHtml('总 Sync / 总 DX 分', fmtInt(s.total_sync) + ' / ' + fmtInt(s.total_dx),
+          'Sync 总数 · DX 总分') +
       '</div>' +
       '<p class="review-date-line">' + dateLine + '</p>' +
       reviewRateDetailsHtml(data) +
       '<section class="panel review-panel">' +
         '<div class="review-section-head"><h2>最近游玩</h2>' +
-          '<span class="review-section-meta">' + esc(fmtInt(data.activity_meta && data.activity_meta.source_count)) + ' 条活动源</span></div>' +
+          '<span class="review-section-meta">' + esc(fmtInt(data.activity_meta && data.activity_meta.source_count)) + ' 条活动</span></div>' +
         reviewActivityListHtml(data) +
       '</section>' +
       '<section class="panel review-panel">' +
-        '<div class="review-section-head"><h2>段位 / 课程回顾</h2>' +
+        '<div class="review-section-head"><h2>段位和课程记录</h2>' +
           '<span class="review-section-meta">' + esc(fmtInt(data.course_meta && data.course_meta.count)) + ' 条课程记录</span></div>' +
         reviewCourseListHtml(data) +
       '</section>' +
@@ -5305,7 +5317,7 @@
   function reviewErrorHtml(message) {
     return '<header class="review-head"><p class="eyebrow">PC REVIEW</p><h1>回顾</h1></header>' +
       '<div class="b50-state-card"><h2>回顾暂不可用</h2><p class="b50-notice">' + esc(message) + '</p>' +
-      '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+      '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去绑定 B50</a></div></div>';
   }
 
   function renderReview() {
@@ -5393,7 +5405,7 @@
           '<div class="score-card-meta">' +
             '评级 ' + esc(score.rate || '—') +
             ' · 定数 ' + esc(scoreLevelText(score)) +
-            ' · ' + (score.is_utage ? '宴不参与 Rating' : (score.featured ? '本地谱面库' : '本地谱面库未收录')) +
+            ' · ' + (score.is_utage ? '宴不参与 Rating' : (score.featured ? '谱面库' : '谱面库未收录')) +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -5459,9 +5471,9 @@
     }).join('');
     return '<header class="scores-head"><p class="eyebrow">ALL SCORES</p>' +
         '<div class="scores-head-row"><div><h1>全成绩</h1>' +
-        '<p class="scores-sub">当前绑定账号 · ' + esc(fmtInt(data.score_count)) + ' 首 · 总 PC ' +
+        '<p class="scores-sub">当前账号 · ' + esc(fmtInt(data.score_count)) + ' 首 · 总 PC ' +
           esc(fmtInt(data.total_pc)) + ' · Rating ' + fmtRating(data.rating) + '</p>' +
-        '<p class="data-meta">来自当前 raw 成绩；未打过的谱不在本页。宴不参与单曲 Rating。</p></div>' +
+        '<p class="data-meta">来自当前账号已同步的成绩；没打过的歌不在本页。宴不计入单曲 Rating。</p></div>' +
         '<a class="ghost-btn compact" href="#/review">回顾 →</a></div></header>' +
       '<section class="panel scores-filters">' +
         '<div class="scores-filter-grid">' +
@@ -5486,7 +5498,7 @@
           '</select></label>' +
           '<label class="field"><span class="field-label">排序</span><select id="scoreSort">' + sortOptions + '</select></label>' +
         '</div>' +
-        '<div class="scores-filter-foot"><span class="muted">本页只读当前绑定账号；筛选在浏览器本地完成。</span>' +
+        '<div class="scores-filter-foot"><span class="muted">本页只读当前账号；筛选在浏览器本地完成。</span>' +
           '<button type="button" class="ghost-btn compact" id="scoreReset">清空筛选</button></div>' +
       '</section>' +
       '<section class="scores-results-wrap" id="scoresResults"></section>' +
@@ -5516,23 +5528,23 @@
   function progressCoverageHtml(summary) {
     var c = summary.coverage;
     var extra = [];
-    if (c.utage) extra.push('宴 ' + fmtInt(c.utage) + ' 首另列');
-    if (c.missing_features) extra.push('features 缺失 ' + fmtInt(c.missing_features) + ' 首');
+    if (c.utage) extra.push('宴 ' + fmtInt(c.utage) + ' 首单独列');
+    if (c.missing_features) extra.push('谱面资料缺失 ' + fmtInt(c.missing_features) + ' 首');
     if (c.other_region) extra.push('其他区域 ' + fmtInt(c.other_region) + ' 首');
-    if (c.unknown_region) extra.push('区域未确认 ' + fmtInt(c.unknown_region) + ' 首');
-    if (c.duplicate_chart_ids_ignored) extra.push('去重 ' + fmtInt(c.duplicate_chart_ids_ignored) + ' 个重复 chart ID');
-    if (c.stats_missing) extra.push('缺全服均值 ' + fmtInt(c.stats_missing) + ' 张');
+    if (c.unknown_region) extra.push('区域不明 ' + fmtInt(c.unknown_region) + ' 首');
+    if (c.duplicate_chart_ids_ignored) extra.push('去掉 ' + fmtInt(c.duplicate_chart_ids_ignored) + ' 个重复谱面');
+    if (c.stats_missing) extra.push('暂无全服平均 ' + fmtInt(c.stats_missing) + ' 张');
     return '<section class="panel scores-coverage">' +
       '<div class="scores-coverage-grid">' +
-        '<div><span>CN 定数表分母</span><b>' + fmtInt(c.cn_library) + '</b><small>唯一 chart ID</small></div>' +
+        '<div><span>国服定数表</span><b>' + fmtInt(c.cn_library) + '</b><small>不重复谱面</small></div>' +
         '<div><span>完成（≥80%）</span><b>' + fmtInt(c.complete) + '</b><small>有成绩且达成率达标</small></div>' +
         '<div><span>未完成（<80%）</span><b>' + fmtInt(c.incomplete) + '</b><small>有成绩但未到 80%</small></div>' +
-        '<div><span>未游玩</span><b>' + fmtInt(c.unplayed) + '</b><small>CN 曲库无成绩</small></div>' +
+        '<div><span>未游玩</span><b>' + fmtInt(c.unplayed) + '</b><small>国服曲库无成绩</small></div>' +
       '</div>' +
-      '<p class="scores-coverage-note">当前账号 raw 成绩 ' + fmtInt(c.raw_scores) + ' 首：CN 匹配 ' + fmtInt(c.cn_matched) +
+      '<p class="scores-coverage-note">当前账号已同步的成绩 ' + fmtInt(c.raw_scores) + ' 首：国服匹配 ' + fmtInt(c.cn_matched) +
         ' 首；' + esc(extra.join('、') || '无额外缺口') +
-        '。完成/未完成/未游玩分母为 ' + fmtInt(c.cn_library) + ' 个 CN 唯一谱面；宴不参与该分母。' +
-        'CN 行数 ' + fmtInt(c.cn_rows) + '（含重复 chart ID  ' + fmtInt(c.duplicate_chart_ids_ignored) + '）。</p>' +
+        '。完成/未完成/未游玩分母为 ' + fmtInt(c.cn_library) + ' 张不重复的国服谱面；宴不算在内。' +
+        '国服行数 ' + fmtInt(c.cn_rows) + '（有 ' + fmtInt(c.duplicate_chart_ids_ignored) + ' 个重复谱面）。</p>' +
     '</section>';
   }
 
@@ -5585,35 +5597,35 @@
     var metaNote = data.meta ? dataMetaText(data.meta) : '';
     return '<header class="scores-head"><p class="eyebrow">FC / AP STATS</p>' +
         '<div class="scores-head-row"><div><h1>FC / AP 统计</h1>' +
-          '<p class="scores-sub">与全成绩、回顾使用同一套当前 raw 成绩；宴、其他区域和 feature 缺失分数单独列出。</p>' +
+          '<p class="scores-sub">和全成绩、回顾用同一份当前成绩；宴、其他区域和谱面资料缺失分数单独列出。</p>' +
           (metaNote ? '<p class="data-meta">' + esc(metaNote) + '</p>' : '') +
         '</div><a class="ghost-btn compact" href="#/review">回顾 →</a></div></header>' +
       progressCoverageHtml(p) +
-      '<section class="panel progress-panel"><div class="review-section-head"><h2>全成绩 FC / AP（含宴/其他区域/未收录）</h2>' +
-        '<span class="review-section-meta">与回顾 combo_distribution 一致</span></div>' +
+      '<section class="panel progress-panel"><div class="review-section-head"><h2>全成绩 FC / AP（含宴、其他区域、未收录）</h2>' +
+        '<span class="review-section-meta">和回顾的连击统计一致</span></div>' +
         '<div class="progress-fc-grid">' +
-          fcCountGridHtml('全成绩', p.fc && p.fc.all, 'raw 全部 ' + fmtInt(c.raw_scores) + ' 首；包含宴与非 CN。') +
-          fcCountGridHtml('CN 非宴', p.fc && p.fc.cn, '只算 CN 唯一谱面且有成绩的行。') +
-          fcCountGridHtml('宴（单独）', p.fc && p.fc.utage, '宴不计入 CN 定数表分母。') +
+          fcCountGridHtml('全成绩', p.fc && p.fc.all, '全部 ' + fmtInt(c.raw_scores) + ' 首；包含宴和非国服。') +
+          fcCountGridHtml('国服非宴', p.fc && p.fc.cn, '只算国服不重复、且你有成绩的谱面。') +
+          fcCountGridHtml('宴（单独）', p.fc && p.fc.utage, '宴不算进国服定数表的分母。') +
         '</div>' +
         '<div class="progress-fc-grid progress-sync-grid">' +
           syncCountGridHtml('全成绩 FS / SYNC', p.sync && p.sync.all) +
-          syncCountGridHtml('CN 非宴 FS / SYNC', p.sync && p.sync.cn) +
+          syncCountGridHtml('国服非宴 FS / SYNC', p.sync && p.sync.cn) +
           syncCountGridHtml('宴 FS / SYNC', p.sync && p.sync.utage) +
         '</div>' +
-        '<p class="review-note">PC / FC / FS 来自最近一次完整扫码；自动更新只刷达成率/DX/B50，可能陈旧。' +
-          '全成绩口径含宴、其他区域与 feature 缺失成绩；CN 口径只含 ' + fmtInt(c.cn_library) + ' 个唯一谱面。</p>' +
+        '<p class="review-note">PC / FC / FS 来自最近一次扫码同步；自动更新只刷达成率/DX/B50，可能陈旧。' +
+          '全成绩包含宴、其他区域、谱面资料缺失的分数；国服只算 ' + fmtInt(c.cn_library) + ' 张不重复谱面。</p>' +
       '</section>' +
       '<section class="panel progress-panel"><div class="review-section-head"><h2>细分</h2>' +
         '<span class="review-section-meta">FC/FC+/AP/AP+ 按难度 / 等级 / 完成状态</span></div>' +
         progressMatrixHtml('按难度', p.fc && p.fc.by_difficulty, difficultyOrder) +
         progressMatrixHtml('按等级（向下取整）', p.fc && p.fc.by_level, levelOrder) +
         progressMatrixHtml('按完成状态', p.fc && p.fc.by_status, statusOrder) +
-        '<p class="review-note">完成 = 有成绩且达成率 ≥80%；未完成 = 有成绩但 <80%；未游玩 = 无成绩。' +
-          '分母仅 CN 唯一谱面；8 个重复 chart ID 已忽略。缺全服均值 ' + fmtInt(c.stats_missing) + ' 张；' +
-          'SSS+ ' + fmtInt((p.ranks && p.ranks.sss_plus && p.ranks.sss_plus.all) || 0) + ' / CN ' +
+        '<p class="review-note">完成：有成绩且达成率 ≥80%；未完成：有成绩但低于 80%；未游玩：没有成绩。' +
+          '分母只算不重复的国服谱面；已忽略 ' + fmtInt(c.duplicate_chart_ids_ignored) + ' 个重复谱面。暂无全服平均 ' + fmtInt(c.stats_missing) + ' 张；' +
+          'SSS+ ' + fmtInt((p.ranks && p.ranks.sss_plus && p.ranks.sss_plus.all) || 0) + ' / 国服 ' +
           fmtInt((p.ranks && p.ranks.sss_plus && p.ranks.sss_plus.cn) || 0) + '；SSS ' +
-          fmtInt((p.ranks && p.ranks.sss && p.ranks.sss.all) || 0) + ' / CN ' +
+          fmtInt((p.ranks && p.ranks.sss && p.ranks.sss.all) || 0) + ' / 国服 ' +
           fmtInt((p.ranks && p.ranks.sss && p.ranks.sss.cn) || 0) + '。</p>' +
       '</section>';
   }
@@ -5646,7 +5658,7 @@
         }).join('') + '</select></label>' +
         '<button type="button" class="ghost-btn compact" id="tableReset">清空筛选</button>' +
       '</div>' +
-      '<div class="scores-filter-foot"><span class="muted">服务端筛选 · 口径：完成 ≥80% / 未完成 <80% / 未游玩 无成绩；' + esc(scoresViewTitle(view)) + '。</span></div>' +
+      '<div class="scores-filter-foot"><span class="muted">按条件筛选 · 怎么算：完成 ≥80% / 未完成 <80% / 未游玩：没有成绩；' + esc(scoresViewTitle(view)) + '。</span></div>' +
     '</section>';
   }
 
@@ -5661,10 +5673,10 @@
           ' · ' + esc(row.version || '版本未收录') + '</span>' +
         '<span class="progress-row-note">' + (score.achievement !== null && score.achievement !== undefined
           ? '达成率 ' + fmtAchievement(score.achievement) + ' · 评级 ' + esc(score.rate || '—') + ' · FC ' + esc(score.fc || '—') + ' · FS ' + esc(score.fs || '—')
-          : '没有成绩') + (row.stats_missing ? ' · 全服均值未收录' : '') + '</span>' +
+          : '没有成绩') + (row.stats_missing ? ' · 暂无全服平均' : '') + '</span>' +
       '</span>' +
       '<span class="progress-row-side"><span class="progress-status ' + esc(row.status) + '">' + statusLabel + '</span>' +
-        '<small>' + (row.stats_missing ? '缺 chart_stats' : '') + '</small></span>';
+        '<small>' + (row.stats_missing ? '缺全服平均数据' : '') + '</small></span>';
     if (index === null || index === undefined) return '<div class="progress-row">' + inner + '</div>';
     return '<a class="progress-row" href="' + chartLink(index) + '">' + inner + '</a>';
   }
@@ -5672,11 +5684,11 @@
   function scoreTablePageHtml(data, view) {
     var subtitle = view === 'complete' ? '完成 = 有成绩且达成率 ≥80%' :
       (view === 'incomplete' ? '未完成 = 有成绩但达成率 <80%' :
-        (view === 'unplayed' ? '未游玩 = CN 曲库中没有成绩' : '定数表 = 全部 CN 唯一谱面及我的状态'));
+        (view === 'unplayed' ? '未游玩 = 国服曲库里没有成绩' : '定数表 = 全部国服不重复谱面，以及我的状态'));
     var metaNote = data.meta ? dataMetaText(data.meta) : '';
     return '<header class="scores-head"><p class="eyebrow">SCORES TABLES</p>' +
         '<div class="scores-head-row"><div><h1>' + esc(scoresViewTitle(view)) + '</h1>' +
-          '<p class="scores-sub">' + esc(subtitle) + ' · CN 曲库唯一谱面 ' + fmtInt(((data.summary || {}).coverage || {}).cn_library) + ' 张</p>' +
+          '<p class="scores-sub">' + esc(subtitle) + ' · 国服曲库不重复谱面 ' + fmtInt(((data.summary || {}).coverage || {}).cn_library) + ' 张</p>' +
           (metaNote ? '<p class="data-meta">' + esc(metaNote) + '</p>' : '') +
         '</div><a class="ghost-btn compact" href="#/review">回顾 →</a></div></header>' +
       progressCoverageHtml(data.summary || {}) +
@@ -5695,8 +5707,8 @@
     return scoresTabsHtml(view) +
       '<header class="scores-head"><p class="eyebrow">SCORES</p><h1>' + esc(scoresViewTitle(view)) + '</h1></header>' +
       '<div class="b50-state-card"><h2>' + esc(scoresViewTitle(view)) + ' 暂不可用</h2>' +
-      '<p class="b50-notice">' + esc(message || '请先在 B50 页绑定当前账号') + '</p>' +
-      '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+      '<p class="b50-notice">' + esc(message || '请先请先到 B50 页扫码绑定') + '</p>' +
+      '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去绑定 B50</a></div></div>';
   }
 
   function renderScoreTable(page, view) {
@@ -5812,7 +5824,7 @@
         page.innerHTML = scoresTabsHtml('all') + '<header class="scores-head"><p class="eyebrow">ALL SCORES</p><h1>全成绩</h1></header>' +
           '<div class="b50-state-card"><h2>全成绩暂不可用</h2><p class="b50-notice">' +
           esc((data && data.error) || '全成绩读取失败，请稍后重试') + '</p>' +
-          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去绑定 B50</a></div></div>';
         return;
       }
       if (!data.scores || !data.scores.length) {
@@ -5867,7 +5879,7 @@
       if (pageAlive(page)) {
         page.innerHTML = scoresTabsHtml('all') + '<header class="scores-head"><p class="eyebrow">ALL SCORES</p><h1>全成绩</h1></header>' +
           '<div class="b50-state-card"><h2>全成绩暂不可用</h2><p class="b50-notice">全成绩读取失败，请稍后重试。</p>' +
-          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去 B50 页</a></div></div>';
+          '<div class="b50-state-actions"><a class="primary-btn compact" href="#/b50">去绑定 B50</a></div></div>';
       }
     });
   }
@@ -5888,7 +5900,7 @@
         if (String(data.scores[i].chart_id) === String(chart.chart_id)) { score = data.scores[i]; break; }
       }
       if (!score) {
-        body.innerHTML = '<p class="my-score-empty">未游玩</p><p class="review-note">当前绑定账号没有这张谱面的成绩。</p>';
+        body.innerHTML = '<p class="my-score-empty">未游玩</p><p class="review-note">当前账号没有这张谱面的成绩。</p>';
         return;
       }
       var rating = score.rating === null || score.rating === undefined ? '不参与' : fmtInt(score.rating);
@@ -5900,7 +5912,7 @@
         '<div><span>评级</span><b>' + esc(score.rate || '—') + '</b></div>' +
         '<div><span>FC / FS / AP</span><b>' + esc((score.fc || '—') + ' / ' + (score.fs || '—')) + '</b></div>' +
       '</div>' +
-      '<p class="review-note">与当前绑定账号的全成绩数据一致。' +
+      '<p class="review-note">与当前账号的全成绩数据一致。' +
         (score.is_utage ? ' 宴不参与 Rating。' : '') + '</p>';
     }).catch(function () {
       if (seq === detailScoreRequestSeq && pageAlive(body)) {
@@ -5930,11 +5942,11 @@
     page.innerHTML =
       '<div class="b50-state-card">' +
         '<p class="eyebrow">LOCAL SERVICE</p>' +
-        '<h2>B50 需要本地服务</h2>' +
-        '<p class="muted">B50 会读取本机绑定信息，必须和 <code>api_server.py</code> 一起运行。' +
-          '纯静态托管（GitHub Pages 等）没有 <code>/api/b50</code>，因此无法读取 B50。</p>' +
+        '<h2>B50 要连接本机服务</h2>' +
+        '<p class="muted">B50 会从本机服务读取你的绑定和成绩，必须连接本机服务。' +
+          '只打开静态网页（比如 GitHub Pages）是读不到 B50 的。</p>' +
         (detail ? '<p class="b50-notice error">' + esc(detail) + '</p>' : '') +
-        '<p class="muted">启动示例：</p>' +
+        '<p class="muted">自己部署时，先启动服务：</p>' +
         '<pre class="b50-command">python3 web/api_server.py 8765</pre>' +
         '<div class="b50-state-actions">' +
           '<button type="button" class="ghost-btn" id="b50Retry">重新检测</button>' +
@@ -5950,7 +5962,7 @@
   function decodeQrImageFile(file) {
     return new Promise(function (resolve, reject) {
       if (!window.jsQR) {
-        reject(new Error('二维码图片解析模块未加载，请刷新页面'));
+        reject(new Error('二维码识别组件没加载，刷新页面再试'));
         return;
       }
       if (!file || (file.type && file.type.indexOf('image/') !== 0)) {
@@ -5995,9 +6007,9 @@
     if (!pageAlive(page)) return;
     var title = rebind ? '重新扫码更新' : '绑定玩家二维码';
     var desc = rebind
-      ? '当前已绑定。重新扫码会更新全部数据（全成绩 / PC / FC / FS / 收藏等）；绑定/完整重扫不会自动捕获自动更新凭据，自动更新请在 B50 页用一张新码单独点「启用自动更新」。可粘贴二维码文本或机台/微信链接（会自动转换）。通常约 5–10 秒返回结果；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。'
-      : '尚未绑定。首次扫码只登录并抓取全部数据（全成绩 / PC / FC / FS 等），不会自动捕获自动更新凭据。绑定完成后可在 B50 页用一张新码点「启用自动更新」；之后更新成绩/B50 不再需要传二维码。请把以 <code>SGWCMAID</code> 开头的二维码文本，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘贴到下面（链接会自动转换）。提交后通常约 5–10 秒返回全部数据；官方会话的安全登出仍会在后台继续约 62 秒，期间请不要上机或重复绑定同一账号。';
-    var submitLabel = rebind ? '重新扫码更新' : '绑定并提取全部数据';
+      ? '当前已绑定。重新扫码会更新全成绩、PC、FC、FS、收藏等数据；这次不会开启自动更新，要自动更新请回 B50 页用一张新码开启。把二维码文字或机台/微信里的链接粘到下面就行；一般 5–10 秒出结果，之后后台安全退出约 62 秒，期间别上机或重复绑定。'
+      : '还没绑定。第一次扫码会读取全成绩、PC、FC、FS 等数据；这次不会开启自动更新，绑定后可回 B50 页用一张新码开启。把以 <code>SGWCMAID</code> 开头的二维码文字，或机台/微信里的 <code>.../qrcode/req/MAID...</code> 链接粘到下面（链接会自动转换）。一般 5–10 秒出结果，之后后台安全退出约 62 秒，期间别上机或重复绑定。';
+    var submitLabel = rebind ? '重新扫码更新' : '扫码绑定并读取全部数据';
     page.innerHTML =
       '<div class="b50-bind-card">' +
         '<p class="eyebrow">' + (rebind ? 'RE-SCAN' : 'BIND PLAYER') + '</p>' +
@@ -6012,21 +6024,21 @@
           esc(notice) + '</p>' : '') +
         '<form id="b50BindForm" novalidate>' +
           '<label class="field">' +
-            '<span class="field-label">二维码文本 / 链接</span>' +
+            '<span class="field-label">二维码文字 / 链接</span>' +
             '<textarea id="b50Qr" rows="4" autocomplete="off" autocapitalize="off" ' +
               'spellcheck="false" placeholder="SGWCMAID... 或 https://.../MAID..."></textarea>' +
           '</label>' +
           '<label class="ghost-btn wide qr-file-btn" for="b50QrFile">读取二维码图片' +
             '<input id="b50QrFile" type="file" accept="image/*" hidden>' +
           '</label>' +
-          '<p class="form-hint">也可以把二维码截图直接粘贴到文本框；图片只在本机浏览器解析，不上传。</p>' +
+          '<p class="form-hint">也可以直接粘贴二维码截图；图片只在这个浏览器里识别，不会上传。</p>' +
           '<label class="field" id="b50InviteWrap" hidden>' +
-            '<span class="field-label">邀请码（测试服需要时填写）</span>' +
+            '<span class="field-label">邀请码（只有测试服需要才填）</span>' +
             '<input id="b50Invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="向分享链接的人要">' +
           '</label>' +
-          '<p class="form-hint" id="b50BindConcurrencyHint">正在读取并发配置；返回结果后槽位仍会保留到后台约 62 秒安全登出完成。满员时新请求会排队。二维码通常几分钟内过期，过期请重新获取。</p>' +
+          '<p class="form-hint" id="b50BindConcurrencyHint">正在查询同时能处理多少人的绑定。返回后还要在后台退出登录约 62 秒；人多时会排队。二维码通常几分钟就过期，过期请重新获取。</p>' +
           '<div class="form-error" id="b50BindError" role="alert"></div>' +
-          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并提取全部数据（约 5–10 秒；若前面有人，需等待绑定槽位）…</p>' +
+          '<p class="form-hint" id="b50BindProgress" hidden>正在登录并读取全部数据（约 5–10 秒；前面有人时会排队）…</p>' +
           '<button type="submit" class="primary-btn wide" id="b50BindBtn">' + submitLabel + '</button>' +
         '</form>' +
       '</div>';
@@ -6082,8 +6094,8 @@
     fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.invite_required && inviteWrap) inviteWrap.hidden = false;
       if (cfg && cfg.bind_concurrency && concurrencyHint) {
-        concurrencyHint.textContent = '最多同时处理 ' + cfg.bind_concurrency +
-          ' 人的绑定/安全登出；返回结果后槽位仍会保留到后台约 62 秒安全登出完成。满员时新请求会排队。二维码通常几分钟内过期，过期请重新获取。';
+        concurrencyHint.textContent = '最多同时绑定 ' + cfg.bind_concurrency +
+          ' 人；每次绑定后还要在后台安全退出登录约 62 秒，人多时新请求会排队。二维码通常几分钟就过期，过期请重新生成。';
       }
     }).catch(function () {});
 
@@ -6092,19 +6104,19 @@
       errorEl.textContent = '';
       var qr = qrEl.value.trim();
       if (!qr) {
-        errorEl.textContent = '请先粘贴二维码文本';
+        errorEl.textContent = '请先粘贴二维码文字';
         qrEl.focus();
         return;
       }
       button.disabled = true;
-      button.textContent = '提取中…';
+      button.textContent = '正在绑定…';
       if (progressEl) {
         progressEl.hidden = false;
-        progressEl.textContent = '正在登录并提取全部数据（约 5–10 秒；若前面有人，需等待绑定槽位）…';
+        progressEl.textContent = '正在登录并读取全部数据（约 5–10 秒；前面有人时会排队）…';
       }
       var slowTimer = setTimeout(function () {
         if (progressEl) {
-          progressEl.textContent = '仍在处理，可能在等待绑定槽位/前一批后台安全登出；二维码通常几分钟内过期，请留意有效期。';
+          progressEl.textContent = '还在处理，可能在排队或等上一批后台退出登录；二维码几分钟就会过期，请留意。';
         }
       }, 80000);
 
@@ -6138,7 +6150,7 @@
         } else if (data) {
           errorEl.textContent = 'HTTP ' + response.status;
         } else {
-          errorEl.textContent = 'B50 需要本地服务（/api/b50 没有返回 JSON）';
+          errorEl.textContent = 'B50 要连接本机服务（没有返回数据）';
         }
         button.disabled = false;
         button.textContent = submitLabel;
@@ -6146,7 +6158,7 @@
       }).catch(function () {
         clearTimeout(slowTimer);
         if (!pageAlive(page)) return;
-        errorEl.textContent = '无法连接本地 B50 服务';
+        errorEl.textContent = '连不上本机服务';
         button.disabled = false;
         button.textContent = submitLabel;
         if (progressEl) progressEl.hidden = true;
@@ -6162,22 +6174,22 @@
       '<div class="b50-bind-card">' +
         '<p class="eyebrow">ENABLE AUTO REFRESH</p>' +
         '<h2>启用自动更新</h2>' +
-        '<p class="muted">当前已绑定。请使用一张<strong>全新的二维码</strong>（首绑/完整重扫的二维码已消耗）。这一步只调用只读凭据接口 ' +
-          '<code>get_uid_encrypted</code>，并拉取一次成绩做账号一致性校验；<strong>不做标题登录，也不需要等待 62 秒安全登出</strong>。' +
-          '校验通过后保存长期凭据并启用自动更新，之后后台和手动同步都不再传码。二维码只在内存中使用，不落盘。</p>' +
+        '<p class="muted">当前账号已绑定。请用一张<strong>新的二维码</strong>（第一次绑定或重新扫码用的那张不要再用）。这一步会换一个只读的更新凭据，' +
+          '并读一次成绩，确认还是同一个账号；<strong>不用再等 62 秒退出登录</strong>。确认后会自动更新达成率和 B50，' +
+          '后台和手动同步都不用再扫码。二维码只在内存里用，不会保存。PC、FC、FS 仍来自上次扫码同步。</p>' +
         previousError +
         '<form id="b50EnableForm" novalidate>' +
           '<label class="field">' +
-            '<span class="field-label">新二维码文本 / 链接</span>' +
+            '<span class="field-label">新二维码文字 / 链接</span>' +
             '<textarea id="b50EnableQr" rows="4" autocomplete="off" autocapitalize="off" ' +
               'spellcheck="false" placeholder="SGWCMAID... 或 https://.../MAID..."></textarea>' +
           '</label>' +
           '<label class="ghost-btn wide qr-file-btn" for="b50EnableQrFile">读取二维码图片' +
             '<input id="b50EnableQrFile" type="file" accept="image/*" hidden>' +
           '</label>' +
-          '<p class="form-hint">也可以把二维码截图直接粘贴到文本框；图片只在本机浏览器解析，不上传。</p>' +
+          '<p class="form-hint">也可以直接粘贴二维码截图；图片只在这个浏览器里识别，不会上传。</p>' +
           '<div class="form-error" id="b50EnableError" role="alert"></div>' +
-          '<p class="form-hint" id="b50EnableProgress" hidden>正在获取长期凭据并校验成绩指纹（不需要等待 62 秒）…</p>' +
+          '<p class="form-hint" id="b50EnableProgress" hidden>正在换自动更新凭据，并核对是不是同一个账号（不用等 62 秒）…</p>' +
           '<div class="b50-state-actions">' +
             '<button type="submit" class="primary-btn wide" id="b50EnableBtn">启用自动更新</button>' +
             '<button type="button" class="ghost-btn" id="b50EnableCancel">返回 B50</button>' +
@@ -6250,7 +6262,7 @@
       if (progressEl) progressEl.hidden = false;
       var slowTimer = setTimeout(function () {
         if (progressEl) {
-          progressEl.textContent = '仍在获取凭据/校验成绩；第三方接口可能较慢，请稍候…';
+          progressEl.textContent = '还在换自动更新凭据、核对账号；服务器可能有点慢，请稍候…';
         }
       }, 30000);
       fetch('/api/auto-refresh/enable', {
@@ -6280,7 +6292,7 @@
         } else if (data) {
           errorEl.textContent = 'HTTP ' + response.status;
         } else {
-          errorEl.textContent = '本地服务没有返回 JSON';
+          errorEl.textContent = '本机服务没有返回数据';
         }
         button.disabled = false;
         button.textContent = '启用自动更新';
@@ -6288,7 +6300,7 @@
       }).catch(function () {
         clearTimeout(slowTimer);
         if (!pageAlive(page)) return;
-        errorEl.textContent = '无法连接本地服务';
+        errorEl.textContent = '连不上本机服务';
         button.disabled = false;
         button.textContent = '启用自动更新';
         if (progressEl) progressEl.hidden = true;
@@ -6333,7 +6345,7 @@
       handleB50Get(page, result.response, result.data);
     }).catch(function () {
       if (!pageAlive(page) || seq !== b50RequestSeq) return;
-      showB50NoService(page, '无法连接本地 B50 服务');
+      showB50NoService(page, '连不上本机服务');
     });
   }
 
@@ -6386,7 +6398,7 @@
         '<span class="badge badge-missing">还没有 B50 玩家数据</span>' +
         '<h3>先完成 B50 二维码绑定</h3>' +
         '<p>QQ 绑定对象是当前浏览器会话对应的网站玩家。请先关闭本面板，在 B50 页完成一次二维码绑定，再回来生成绑定码。</p>' +
-        '<a class="primary-btn wide" href="#/b50" data-qq-close>去 B50 绑定</a>' +
+        '<a class="primary-btn wide" href="#/b50" data-qq-close>去绑定 B50</a>' +
       '</div>';
   }
 
@@ -6535,7 +6547,7 @@
       }
       qqBindServiceError((data && data.error) || 'QQ 绑定服务暂不可用，请稍后重试');
     }).catch(function () {
-      if (body && qqBindOverlay) qqBindServiceError('无法连接本地服务');
+      if (body && qqBindOverlay) qqBindServiceError('连不上本机服务');
     });
   }
 
@@ -6589,10 +6601,10 @@
     }).catch(function () {
       if (!qqBindOverlay) return;
       if (qqBindCode && document.getElementById('qqBindTimer')) {
-        qqBindSetError('无法连接本地服务，请稍后重试');
+        qqBindSetError('连不上本机服务，请稍后重试');
         qqBindEnableActions();
       } else {
-        qqBindServiceError('无法连接本地服务');
+        qqBindServiceError('连不上本机服务');
       }
     });
   }
@@ -6640,7 +6652,7 @@
       }
       qqBindLoadStatus((data && data.error) || '解绑失败，请稍后重试');
     }).catch(function () {
-      if (qqBindOverlay) qqBindLoadStatus('无法连接本地服务，请稍后重试');
+      if (qqBindOverlay) qqBindLoadStatus('连不上本机服务，请稍后重试');
     });
   }
 
@@ -6755,7 +6767,7 @@
     };
     var chart = b50Matcher ? b50Matcher(score) : null;
     if (!chart) {
-      showToast('不在谱面库');
+      showToast('谱面库里找不到');
       return;
     }
     location.hash = chartLink(chart.index);
@@ -6792,7 +6804,7 @@
       })
       .catch(function () {
         if (!pageAlive(page)) return;
-        showToast('无法连接本地服务');
+        showToast('连不上本机服务');
         button.disabled = false;
         button.textContent = label;
       });
@@ -6805,7 +6817,7 @@
     var metaText = dataMetaText(data.meta);
     var poolParts = [];
     if (data.national_top_percent !== null && data.national_top_percent !== undefined) {
-      poolParts.push('全国前 ' + fmtFixed(data.national_top_percent, 1) + '%');
+      poolParts.push('Rating 全国前 ' + fmtFixed(data.national_top_percent, 1) + '%');
     }
     if (data.score_count !== null && data.score_count !== undefined) {
       poolParts.push('全成绩 ' + data.score_count + ' 首');
@@ -6823,7 +6835,7 @@
     var enableButton = enableNeeded
       ? '<button type="button" class="primary-btn compact" id="b50EnableAuto">' + enableLabel + '</button>'
       : '';
-    var scanLabel = '完整扫码';
+    var scanLabel = '扫码更新全成绩';
     var autoNotice = autoRefreshFallbackHtml(data.meta);
     var fortuneSeed = ((data.user && data.user.name) || '') + '|' + ((data.user && data.user.rating) || '');
     var fortune = fortuneCardHtml(fortuneSeed, (data.user && data.user.name) || '今日签');
@@ -6833,7 +6845,7 @@
         '<div class="b50-head-row">' +
           '<div>' +
             '<h1 class="b50-title">B50</h1>' +
-            '<p class="b50-sub">来自本机 api_server.py' +
+            '<p class="b50-sub">B50 = B35 旧谱 + B15 新谱' +
               (data.user && data.user.name ? ' · ' + esc(data.user.name) : '') + '</p>' +
             (metaLine ? '<p class="data-meta">' + esc(metaLine) + '</p>' : '') +
             autoNotice +
@@ -6864,7 +6876,7 @@
           '<b class="rating-value">' + esc(fmtRating(data.rating_b15)) + '</b>' +
         '</div>' +
       '</div>' +
-      '<p class="table-hint">按单曲 rating 降序 · 点击任意一行，按标题 + 定数匹配谱面库；左右滑动可查看全部列。</p>' +
+      '<p class="table-hint">按单曲 Rating 从高到低排。点一行会按曲名和定数找到谱面详情；左右滑动查看全部列。</p>' +
       '<div id="b50Tables">' +
         '<section class="b50-section">' +
           '<div class="b50-section-head">' +
@@ -6885,7 +6897,7 @@
         '<div class="chain-poster-copy">' +
           '<p class="eyebrow">COMPLETE PLAYER PROFILE</p>' +
           '<h3>生成完整版玩家画像</h3>' +
-          '<p>头像、昵称、段位与 Rating、能力雷达、结论与强弱项、4 张吃分推荐、Best 50 全部 50 首、个人能力详情和 B50 评价。点击时按需读取 /api/ability 与分析数据，全部在浏览器本地绘制并保存 PNG。</p>' +
+          '<p>头像、昵称、段位和 Rating、能力雷达、强项/弱项、4 条吃分推荐、B50 全部 50 首、能力详情和 B50 评价。生图时才读取能力与分析数据，全部在浏览器里画，可以保存成 PNG。</p>' +
         '</div>' +
         '<button type="button" class="primary-btn" id="b50ProfileBottom">生成完整版画像 →</button>' +
       '</div>' +
@@ -6893,7 +6905,7 @@
         '<div class="chain-poster-copy">' +
           '<p class="eyebrow">BEST 50 POSTER</p>' +
           '<h3>把这 50 首生成一张图片</h3>' +
-          '<p>包含玩家名、Rating、B35 / B15 全部曲目、封面、达成率与单曲 rating；生成后可预览并保存 PNG 到本机。</p>' +
+          '<p>把这 50 首生成一张图。包含玩家名、Rating、B35 / B15 全部曲目、封面、达成率和单曲 Rating；生成后可以预览并保存成 PNG。</p>' +
         '</div>' +
         '<button type="button" class="primary-btn" id="b50ImageBottom">生成 B50 图片 →</button>' +
       '</div>';
@@ -6924,7 +6936,7 @@
     function generateB50Image() {
       if (b50ImageBusy) return;
       if (!window.MaimaiB50Poster || typeof window.MaimaiB50Poster.render !== 'function') {
-        showToast('B50 图片模块未加载，请刷新页面');
+        showToast('B50 图片组件没加载，刷新页面再试');
         return;
       }
       b50ImageBusy = true;
@@ -6958,7 +6970,7 @@
     function generateFullProfileImage() {
       if (profileImageBusy) return;
       if (!window.MaimaiB50Poster || typeof window.MaimaiB50Poster.renderFull !== 'function') {
-        showToast('完整版画像模块未加载，请刷新页面');
+        showToast('完整版画像组件没加载，刷新页面再试');
         return;
       }
       profileImageBusy = true;
@@ -7049,7 +7061,7 @@
     if (!window.MaimaiArcades || typeof window.MaimaiArcades.render !== 'function') {
       setTitle('机厅 / 工具');
       appEl.innerHTML = '<div class="service-need-card"><p class="eyebrow">ARCADE MAP</p>' +
-        '<h2>机厅模块未加载</h2><p class="muted">请确认 arcades.js 与 Leaflet 随包发布后刷新。</p></div>';
+        '<h2>机厅地图没加载</h2><p class="muted">机厅地图组件没加载，刷新页面再试。</p></div>';
       return;
     }
     window.MaimaiArcades.render(appEl, { setTitle: setTitle, query: query || '' });
@@ -7116,11 +7128,11 @@
     var secure = location.protocol === 'https:' || location.hostname === 'localhost' ||
       location.hostname === '127.0.0.1';
     if (!('serviceWorker' in navigator) || !secure) {
-      badgeEl.textContent = '需 HTTPS 才能离线';
+      badgeEl.textContent = '离线缓存要用 HTTPS';
       badgeEl.classList.remove('ready');
       return;
     }
-    badgeEl.textContent = '离线缓存中';
+    badgeEl.textContent = '正在缓存离线内容';
     var hadController = !!navigator.serviceWorker.controller;
     var reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
@@ -7134,7 +7146,7 @@
       badgeEl.textContent = '离线就绪';
       badgeEl.classList.add('ready');
     }).catch(function () {
-      badgeEl.textContent = '离线不可用';
+      badgeEl.textContent = '离线缓存不可用';
     });
   }
 
@@ -7196,7 +7208,7 @@
       '<div class="fatal-card">' +
         '<h2>加载失败</h2>' +
         '<p>' + esc(message) + '</p>' +
-        '<p class="muted">请通过本地 HTTP 服务器或 HTTPS 打开，例如：</p>' +
+        '<p class="muted">请通过本机服务或 HTTPS 打开，例如：</p>' +
         '<pre>python3 -m http.server 8080 -d web</pre>' +
       '</div>';
     setTitle('加载失败');
@@ -7204,7 +7216,7 @@
 
   function boot() {
     if (!window.MAIMAI_TAXONOMY || !window.MaimaiPath || !window.MaimaiB50) {
-      showFatal('页面缺少算法、标签或 B50 辅助文件。请确认 data/taxonomy.js、path.js 与 b50.js 已随包发布。');
+      showFatal('页面缺少曲库或练习数据。请刷新重试；还不行就检查部署时有没有漏文件。');
       return;
     }
     engine = window.MaimaiPath.createEngine(window.MAIMAI_TAXONOMY);
@@ -7305,7 +7317,7 @@
       checkAccess();
       setupServiceWorker();
     }).catch(function (err) {
-      showFatal('无法读取 data/charts.json：' + ((err && err.message) || err));
+      showFatal('曲库数据加载失败：' + ((err && err.message) || err));
     });
   }
 

@@ -348,7 +348,7 @@ def meta() -> dict:
         "machines": machines,
         "provinces": province_list,
         "cities": city_list,
-        "map_note": "地图只叠加 coord_system=gcj02 的门店（中国大陆/港澳）；台湾、海外 WGS-84 与无坐标门店在列表/详情中保留，不直接叠加到 GCJ-02 瓦片。",
+        "map_note": "地图只显示能准确定位的门店；其他门店仍在列表和详情里。",
         "attribution": {
             "dataset": "Arcadegent merged arcade dataset · MPL-2.0",
             "repository": "https://github.com/Vorest3679/Arcadegent",
@@ -433,7 +433,7 @@ def map_payload(*, q: str = "", province: str = "", city: str = "", machine: str
             "ok": True, "scope": "stores" if city else "cities", "city": city,
             "total": len(filtered), "map_eligible": 0, "items": [],
             "map_filter": "list",
-            "note": "当前筛选为仅列表，地图不显示点位；WGS-84/无坐标门店仍在列表。",
+            "note": "当前只看「仅列表」门店，所以地图上没有点；这些门店仍在列表里。",
         }
     if city:
         points = []
@@ -450,7 +450,7 @@ def map_payload(*, q: str = "", province: str = "", city: str = "", machine: str
             "ok": True, "scope": "stores", "city": city,
             "total": len(filtered), "map_eligible": len(points), "items": points,
             "map_filter": map_filter,
-            "note": "只返回 GCJ-02 点位；WGS-84/无坐标门店在列表和详情中。",
+            "note": "只显示地图能定位的门店；不能定位的门店在列表和详情里。",
         }
     buckets = defaultdict(list)
     for s in filtered:
@@ -471,7 +471,7 @@ def map_payload(*, q: str = "", province: str = "", city: str = "", machine: str
         "ok": True, "scope": "cities", "items": items,
         "total": len(filtered), "map_eligible": sum(len(v) for v in buckets.values()),
         "map_filter": map_filter,
-        "note": "城市级聚合；点击城市再按城市加载 GCJ-02 门店点位。",
+        "note": "按城市汇总；点一个城市，再显示这个城市能在地图上定位的门店。",
     }
 
 
@@ -504,7 +504,7 @@ def detail(store_id: int) -> dict | None:
             quantity = maimai_quantity_info(store)
             state = opening_status(store)
             out["map_eligible"] = _coord(store) is not None
-            out["coord_label"] = {"gcj02": "GCJ-02（高德/腾讯）", "wgs84": "WGS-84（GPS）"}.get(
+            out["coord_label"] = {"gcj02": "地图可定位", "wgs84": "仅列表（坐标不同）"}.get(
                 out.get("coord_system") or "", "无坐标")
             out["maimai_quantity"] = quantity["quantity"]
             out["maimai_quantity_known"] = quantity["known"]
