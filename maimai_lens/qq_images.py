@@ -34,7 +34,7 @@ from . import ability, player, qq_bridge
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v9"
+CARD_VERSION = "qqcards-v10"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -145,7 +145,7 @@ def _song_rows(chart_id=None, song_id=None):
     return sorted(rows, key=lambda r: (int(r.get("difficulty") or 0), str(r.get("chart_id") or "")))
 
 
-def _difficulty_rings(rows, selected_chart_ids=None):
+def _difficulty_rings(rows, selected_chart_ids=None, compact=False):
     """Four/five colored difficulty circles, each with its constant beside it."""
     selected = {str(x) for x in (selected_chart_ids or []) if x}
     parts = []
@@ -166,7 +166,7 @@ def _difficulty_rings(rows, selected_chart_ids=None):
                 chosen, _e(name), _e(level), cls, label, _e(level)))
     if not parts:
         return ""
-    return '<div class="diff-rings">%s</div>' % "".join(parts)
+    return '<div class="diff-rings%s">%s</div>' % (" compact" if compact else "", "".join(parts))
 
 
 def _footer(note, link, generated_at=None):
@@ -230,16 +230,18 @@ def _pill(label, value):
 
 def _b50_row(entry, rank):
     difficulty = entry.get("level_index") or "难度未知"
+    chart_id = entry.get("chart_id")
+    rings = _difficulty_rings(_song_rows(chart_id=chart_id), [chart_id], compact=True)
+    if not rings:
+        rings = '<span class="diff %s">%s</span><span class="level">%s</span>' % (
+            _diff_class(difficulty), _e(difficulty), _e(_level(entry.get("level_value"))))
     return ('<div class="b50-row">'
             '<span class="rank">%d</span>%s'
-            '<span class="row-title">%s</span>'
-            '<span class="diff %s">%s</span>'
-            '<span class="level">%s</span>'
+            '<span class="b50-main"><span class="row-title">%s</span>%s</span>'
             '<span class="ach">%s</span>'
             '<span class="rating-col">%s</span></div>') % (
         rank, _b50_cover(entry), _e(entry.get("title") or "—"),
-        _diff_class(difficulty), _e(difficulty), _e(_level(entry.get("level_value"))),
-        _e(_ach(entry.get("achievements"))), _e(_num(entry.get("dx_rating"))))
+        rings, _e(_ach(entry.get("achievements"))), _e(_num(entry.get("dx_rating"))))
 
 
 def _b50_card(card, bridge):

@@ -167,6 +167,13 @@ class QQImagesTest(unittest.TestCase):
         self.assertEqual(width, 1080)
         self.assertGreaterEqual(height, 1200)
         self.assertGreater(Path(b50["images"][0]).stat().st_size, 100000)
+        # B50 的每首歌也要使用和搜歌/查成绩同一套全难度圈 + 定数，
+        # 不能用旧的 Master 标签。
+        b50_raw = qq_commands.dispatch(self.bridge, self.openid117, "B50")
+        b50_html = qq_images.build_html(b50_raw["card"], self.bridge)
+        self.assertIn("diff-rings compact", b50_html)
+        self.assertIn("diff-circle master", b50_html)
+        self.assertGreaterEqual(b50_html.count("diff-pair"), 200)
 
     def test_portrait_payload_uses_current_player_data(self):
         payload = qq_portrait.build_payload("11753521", self.root)
