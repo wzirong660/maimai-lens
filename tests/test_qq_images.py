@@ -69,7 +69,7 @@ class QQImagesTest(unittest.TestCase):
         self.assertEqual(len(result["images"]), 1)
         image = Path(result["images"][0])
         self.assertTrue(image.is_file())
-        self.assertEqual(image.suffix, ".jpg")
+        self.assertIn(image.suffix, (".jpg", ".png"))
         self.assertTrue(str(image.resolve()).startswith(str(self.outbox.resolve())))
         actual_width, height = png_size(image)
         self.assertEqual(actual_width, width)
@@ -87,11 +87,11 @@ class QQImagesTest(unittest.TestCase):
 
     def test_priority_cards_117(self):
         expectations = [
-            ("B50", "#/b50", 1080),
+            ("B50", "#/b50", 1200),
             ("最近", "#/review", 1080),
             ("查成绩 raputa", "#/chart/1975", 1080),
             ("回顾", "#/review", 1080),
-            ("能力", "#/ability", 1080),
+            ("能力", "#/ability", 1200),
         ]
         for command, link, width in expectations:
             result = qq_commands.dispatch_rich(self.bridge, self.openid117, command)
@@ -100,7 +100,7 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("9 条", recent["caption"])
 
     def test_b50_recent_score_106(self):
-        for command, link, width in (("B50", "#/b50", 1080), ("最近", "#/review", 1080),
+        for command, link, width in (("B50", "#/b50", 1200), ("最近", "#/review", 1080),
                                      ("查成绩 弱虫モンブラン", "#/chart/3955", 1080)):
             result = qq_commands.dispatch_rich(self.bridge, self.openid106, command)
             self.assert_card(result, self.openid106, "10667199", link, width=width)
@@ -151,29 +151,22 @@ class QQImagesTest(unittest.TestCase):
         self.assertIn("这首歌的全难度定数", score_html)
         self.assertIn("diff-circle master", score_html)
 
-    def test_b50_and_ability_use_focused_cards(self):
+    def test_b50_and_ability_share_full_portrait(self):
         b50 = qq_commands.dispatch_rich(self.bridge, self.openid117, "B50")
         ability = qq_commands.dispatch_rich(self.bridge, self.openid117, "能力")
-        self.assertNotEqual(b50["images"], ability["images"])
+        self.assertEqual(b50["images"], ability["images"])
         self.assertEqual(len(b50["images"]), 1)
         self.assertEqual(len(ability["images"]), 1)
         self.assertEqual(b50["caption"], "B50 · １＋１＝３ · Rating 15296")
         self.assertEqual(ability["caption"], "能力 · １＋１＝３ · Rating 15296")
         self.assertIn("#/b50", b50["link"])
         self.assertIn("#/ability", ability["link"])
-        self.assertTrue(b50["images"][0].endswith(".jpg"))
-        self.assertTrue(ability["images"][0].endswith(".jpg"))
+        self.assertTrue(b50["images"][0].endswith(".png"))
+        self.assertTrue(ability["images"][0].endswith(".png"))
         width, height = png_size(b50["images"][0])
-        self.assertEqual(width, 1080)
-        self.assertGreaterEqual(height, 1200)
-        self.assertGreater(Path(b50["images"][0]).stat().st_size, 100000)
-        # B50 的每首歌也要使用和搜歌/查成绩同一套全难度圈 + 定数，
-        # 不能用旧的 Master 标签。
-        b50_raw = qq_commands.dispatch(self.bridge, self.openid117, "B50")
-        b50_html = qq_images.build_html(b50_raw["card"], self.bridge)
-        self.assertIn("diff-rings compact", b50_html)
-        self.assertIn("diff-circle master", b50_html)
-        self.assertGreaterEqual(b50_html.count("diff-pair"), 200)
+        self.assertEqual(width, 1200)
+        self.assertEqual(height, 3458)
+        self.assertGreater(Path(b50["images"][0]).stat().st_size, 1000000)
 
     def test_portrait_payload_uses_current_player_data(self):
         payload = qq_portrait.build_payload("11753521", self.root)
@@ -189,13 +182,13 @@ class QQImagesTest(unittest.TestCase):
         self.assertNotIn("咕咕嘎嘎", (ROOT / "maimai_lens" / "qq_portrait.py").read_text(encoding="utf-8"))
         self.assertNotIn("咕咕嘎嘎", (ROOT / "web" / "b50poster.js").read_text(encoding="utf-8"))
 
-    def test_ability_106_compact_card(self):
+    def test_ability_106_full_portrait(self):
         result = qq_commands.dispatch_rich(self.bridge, self.openid106, "能力")
-        self.assertTrue(result["images"][0].split("/")[-1].startswith("qq-ability-"))
+        self.assertTrue(result["images"][0].split("/")[-1].startswith("qq-portrait-"))
         self.assertIn("能力 · ＳＣｌｕＴｅｒ† · Rating 15249", result["caption"])
         width, height = png_size(result["images"][0])
-        self.assertEqual(width, 1080)
-        self.assertGreaterEqual(height, 300)
+        self.assertEqual(width, 1200)
+        self.assertEqual(height, 3458)
         payload = qq_portrait.build_payload("10667199", self.root)
         self.assertEqual(payload["data"]["score_count"], 2277)
         self.assertEqual(payload["data"]["total_pc"], 11008)

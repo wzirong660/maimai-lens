@@ -91,7 +91,7 @@ class QQBridgeCliTest(unittest.TestCase):
                                env={"MAIMAI_LENS_QQ_OUTBOX": outbox})
             self.assertEqual(ability.returncode, 0, ability.stderr)
             ability_payload = json.loads(ability.stdout)
-            self.assertNotEqual(ability_payload["images"], payload["images"])
+            self.assertEqual(ability_payload["images"], payload["images"])
             self.assertIn("能力", ability_payload["caption"])
             self.assertTrue(ability_payload["link"].endswith("#/ability"))
             for value in (openid, "11753521", self.bridge.internal_token()):
