@@ -38,7 +38,7 @@ data/                     # 玩家/本地游戏数据被 .gitignore 忽略；dat
     arcade_credential.json # 长期只读加密 userId（自动更新用；勿分享）
     auto_refresh_state.json # 最近一次自动更新失败状态；成功后删除
     history.jsonl         # 回顾历史快照（追加式；600；上线后开始）
-    portrait.jpg          # 官方玩家头像
+    icon.png              # 游戏账号头像（iconId；公开游戏图标，不保存真人玩家肖像）
     profile.json          # 归一化后的玩家档案（后续生成）
     snapshots/            # 每周成绩快照（后续生成）
   features.jsonl          # 从 simai 生成的谱面特征
@@ -110,7 +110,7 @@ MAIMAI_LENS_CHARTS=/path/to/charts .venv311/bin/python scripts/build_segments.py
 - 后台登出可观测性：`data/players/<uid>/pending_logout.json` 只在后台安全登出未确认期间存在，不包含二维码或 token；成功确认后删除，失败保留并记录错误。sdgb_client 本次清理内部有 3 次“登出+验证”尝试；最终失败后体验版不持久化 token，无法安全手动重试，只能等官方会话释放或重新扫码。服务启动时会打印残留 marker（含 uid），`GET /api/health` 返回 `pending_logout_count` / `pending_logout_error_count`。因此进程重启后不要把 HTTP 已返回当成已完成官方登出；维护者应检查这些 marker/账号。
 - 当前没有账号体系、密码找回或删除接口；公开大规模使用前需要补上账号、真正的鉴权、删除与审计。API 已加按 IP 滑动窗口限流（`/api/chains` 60/分钟、`POST /api/b50` 30/10 分钟、`POST /api/refresh` 20/分钟、`POST /api/auto-refresh/enable` 20/10 分钟等）和邀请码错误尝试限制（10 次/10 分钟）；限流是内存态、重启用重置，且不是鉴权。当前 8 位固定邀请码建议在公开分享前换长随机码。
 - 手动备份/恢复：`scripts/backup_data.py` 生成 `data/backups/maimai-lens-backup-*.tar.gz`（chmod 600，未加密），包含 `players/`、`sessions.json`、`national_ranks.json`；`scripts/restore_data.py <archive> --dry-run`，停服务后 `--yes` 恢复，恢复前默认再存 `maimai-lens-pre-restore-*.tar.gz`。恢复是 overlay，不删除当前比备份更新的玩家目录；自动备份/离机备份尚未实现。详情见 [EXPERIENCE_LIMITS.md](EXPERIENCE_LIMITS.md)。
-- B50 完整版画像使用当前玩家数据：B50/能力/分析接口 + 头像 `GET /api/avatar`（需要会话 cookie，读取 `data/players/<uid>/portrait*.jpg`）。图像在浏览器本地 Canvas 生成，头像不进入公开静态目录。全国排名百分比读取手工维护的 `data/national_ranks.json`（当前账号按用户给定记录 15.2%）；它不是官方实时排名源，需自行更新，缺失时画像回退为 Rating 段位色标。
+- B50 完整版画像使用当前玩家数据：B50/能力/分析接口 + 头像 `GET /api/avatar`（需要会话 cookie，读取 `data/players/<uid>/icon.png`）。头像是游戏账号的 `iconId` 图标（来自公开 lxns 头像资源，缓存在本地）；`GetUserPortraitApi` 的真人玩家肖像不抓取、不落盘、不展示，历史 `portrait*.jpg` 与 raw 中的肖像字段已清除。图像在浏览器本地 Canvas 生成，头像不进入公开静态目录。全国排名百分比读取手工维护的 `data/national_ranks.json`（当前账号按用户给定记录 15.2%）；它不是官方实时排名源，需自行更新，缺失时画像回退为 Rating 段位色标。
 
 ## 删除自己的数据
 

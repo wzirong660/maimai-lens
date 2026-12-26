@@ -24,13 +24,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import concurrency, history, pending_logout
+from . import avatar, concurrency, history, pending_logout
 from .paths import DATA_DIR
 
 USER_ENDPOINTS = [
     "UserExtend", "UserOption", "UserRating", "UserActivity", "UserCharge",
     "UserRegion", "UserCharacter", "UserCourse", "UserMap", "UserFavorite",
-    "UserPortrait", "UserGhost", "UserLoginBonus", "UserRecommendRateMusic",
+    "UserGhost", "UserLoginBonus", "UserRecommendRateMusic",
     "UserRecommendSelectMusic", "UserScoreRanking", "UserFriendSeasonRanking",
     "UserCard",
 ]
@@ -438,6 +438,9 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
     player_dir.mkdir(parents=True, exist_ok=True)
     raw_path = player_dir / "raw.json"
     result.pop("_arcade_credential", None)
+    # Privacy: GetUserPortraitApi is a real player photo; never persist it.
+    avatar.scrub_raw(result)
+    avatar.remove_portraits(player_dir)
     fetched = result.get("fetched_at")
     result["data_meta"] = {
         "full_scan_at": fetched,
@@ -459,22 +462,14 @@ def save_raw(result: dict, data_dir: str | Path | None = None) -> tuple[Path, li
     except Exception:
         pass
 
-    portraits: list[Path] = []
-    portrait = result["api"].get("GetUserPortraitApi") or {}
-    plist = portrait.get("userPortraitList") or []
-    for i, item in enumerate(plist):
-        b64 = item.get("divData")
-        if not b64:
-            continue
-        try:
-            data = base64.b64decode(b64)
-        except Exception:
-            continue
-        name = "portrait.jpg" if len(plist) == 1 else f"portrait_{i}.jpg"
-        target = player_dir / name
-        target.write_bytes(data)
-        portraits.append(target)
-    return raw_path, portraits
+    icons: list[Path] = []
+    try:
+        icon = avatar.ensure_icon(result["user_id"], root, raw=result)
+        if icon is not None:
+            icons.append(icon)
+    except Exception:
+        pass
+    return raw_path, icons
 
 
 def bind_sync(qr: str, data_dir: str | Path | None = None) -> dict:

@@ -21,9 +21,10 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import avatar as avatar_store
 from . import player
 
-PORTRAIT_VERSION = "portrait-v1"
+PORTRAIT_VERSION = "portrait-v2"
 PORTRAIT_WIDTH = 1200
 # The current website full portrait is about 1200x3458.  Guard against a
 # broken/blank capture without pinning the height forever.
@@ -38,16 +39,15 @@ def _api():
 
 
 def _avatar_url(uid, data_dir):
-    player_dir = Path(data_dir) / "players" / str(uid)
-    candidates = [player_dir / "portrait.jpg"]
-    candidates.extend(sorted(player_dir.glob("portrait_*.jpg")))
-    for path in candidates:
+    path = avatar_store.avatar_path(uid, data_dir)
+    if path is not None:
         try:
             data = path.read_bytes()
         except OSError:
-            continue
+            data = b""
         if data:
-            return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+            mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+            return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii"))
     # Deliberately invalid data URL: loadImage() resolves null and the poster
     # draws its normal initial-letter avatar fallback.
     return "data:image/png;base64,AAAA"
@@ -132,8 +132,8 @@ def _cache_key(card, bridge):
     ):
         parts.append("%s:%s" % (path.name, path.stat().st_mtime_ns if path.is_file() else 0))
     player_dir = data_dir / "players" / uid
-    for avatar in [player_dir / "portrait.jpg"] + sorted(player_dir.glob("portrait_*.jpg")):
-        parts.append("avatar:%s" % (avatar.stat().st_mtime_ns if avatar.is_file() else 0))
+    for icon_path in (player_dir / avatar_store.ICON_NAME, player_dir / "icon.id"):
+        parts.append("avatar:%s" % (icon_path.stat().st_mtime_ns if icon_path.is_file() else 0))
     return hmac.new(bridge.secret().encode("utf-8"), "\n".join(parts).encode("utf-8"),
                     hashlib.sha256).hexdigest()[:20]
 

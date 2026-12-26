@@ -29,7 +29,7 @@ REPO_ROOT = os.path.dirname(HERE)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from maimai_lens import arcade_queue, arcades, chartsearch, pending_logout, player, progress, qq_bridge, recommend, regions  # noqa: E402
+from maimai_lens import arcade_queue, arcades, avatar, chartsearch, pending_logout, player, progress, qq_bridge, recommend, regions  # noqa: E402
 from maimai_lens.concurrency import PlayerBusyError, parse_bind_concurrency  # noqa: E402
 from maimai_lens.paths import DATA_DIR  # noqa: E402
 
@@ -646,21 +646,25 @@ class Handler(SimpleHTTPRequestHandler):
             uid = _uid_from_cookie(self)
             if not uid:
                 return self._json(404, {"ok": False, "error": "未绑定：先到 B50 页扫码绑定，再回来。"})
-            player_dir = PLAYERS_DIR / str(uid)
-            candidates = [player_dir / "portrait.jpg"]
-            candidates.extend(sorted(player_dir.glob("portrait_*.jpg")))
-            for image_path in candidates:
+            icon_path = avatar.avatar_path(uid, DATA_DIR)
+            if icon_path is None:
                 try:
-                    data = image_path.read_bytes()
+                    icon_path = avatar.ensure_icon(uid, DATA_DIR)
+                except Exception:
+                    icon_path = None
+            if icon_path is not None:
+                try:
+                    data = icon_path.read_bytes()
                 except OSError:
-                    continue
-                self.send_response(200)
-                self.send_header("Content-Type", "image/jpeg")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "private, no-cache")
-                self.end_headers()
-                self.wfile.write(data)
-                return
+                    data = b""
+                if data:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "private, no-cache")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
             return self._json(404, {"ok": False, "error": "这个账号没有头像。"})
 
         if raw == "/api/me":

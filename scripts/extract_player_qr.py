@@ -38,7 +38,6 @@ USER_ENDPOINTS = [
     "UserCourse",
     "UserMap",
     "UserFavorite",
-    "UserPortrait",
     "UserGhost",
     "UserLoginBonus",
     "UserRecommendRateMusic",
@@ -158,23 +157,12 @@ async def main():
     else:
         out_path = Path("data") / "players" / str(result["user_id"]) / "raw.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Privacy: never write the real-person portrait returned by
+    # GetUserPortraitApi; the site uses the game account icon instead.
+    result.get("api", {}).pop("GetUserPortraitApi", None)
+    result.get("payload_used", {}).pop("GetUserPortraitApi", None)
+    result.get("errors", {}).pop("GetUserPortraitApi", None)
     out_path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-
-    # Official player portrait: save next to raw.json for local use only.
-    portrait = result["api"].get("GetUserPortraitApi") or {}
-    plist = portrait.get("userPortraitList") or []
-    saved_portraits = 0
-    for i, item in enumerate(plist):
-        b64 = item.get("divData")
-        if not b64:
-            continue
-        try:
-            data = base64.b64decode(b64)
-        except Exception:
-            continue
-        name = "portrait.jpg" if len(plist) == 1 else f"portrait_{i}.jpg"
-        (out_path.parent / name).write_bytes(data)
-        saved_portraits += 1
 
     ok = [k for k, v in result["api"].items() if v is not None]
     bad = result["errors"]
