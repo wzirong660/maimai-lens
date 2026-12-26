@@ -47,23 +47,51 @@ class QQBridgeCoreTest(unittest.TestCase):
             with self.assertRaises(QQBridgeError) as ctx:
                 bridge.bind(first["code"], "fake-openid-other")
             self.assertEqual(ctx.exception.code, "invalid_code")
-            with self.assertRaises(QQBridgeError) as ctx:
-                bridge.generate_code("11753521")
-            self.assertEqual(ctx.exception.code, "already_bound")
+            # 同一网站账号可再生成一个码，把另一个机器人入口（不同
+            # openid）追加到同一个账号；两个入口都能查分。
+            alias_code = bridge.generate_code("11753521")
+            self.assertRegex(alias_code["code"], r"^[0-9]{6}$")
+            alias_bound = bridge.bind(alias_code["code"], "fake-openid-117-alias", nickname="奶萌")
+            self.assertTrue(alias_bound["ok"])
+            self.assertFalse(alias_bound["already_bound"])
+            self.assertEqual(bridge.uid_for_openid("fake-openid-117-alias"), "11753521")
+            self.assertTrue(bridge.status_by_openid("fake-openid-117-alias")["bound"])
+            self.assertEqual(bridge.status_by_uid("11753521")["nickname"], "测试QQ")
             # A different player's code cannot steal an openid already bound
             # to another player.
             other = bridge.generate_code("10667199")
             with self.assertRaises(QQBridgeError) as ctx:
                 bridge.bind(other["code"], "fake-openid-117")
             self.assertEqual(ctx.exception.code, "qq_bound_other")
+            with self.assertRaises(QQBridgeError) as ctx:
+                bridge.bind(other["code"], "fake-openid-117-alias")
+            self.assertEqual(ctx.exception.code, "qq_bound_other")
             result = bridge.unbind_by_uid("11753521")
             self.assertTrue(result["unbound"])
             self.assertFalse(bridge.status_by_uid("11753521")["bound"])
+            self.assertFalse(bridge.status_by_openid("fake-openid-117-alias")["bound"])
+            self.assertFalse(bridge.status_by_openid("fake-openid-117")["bound"])
             # After unbinding, a fresh code can bind a different QQ.
             again = bridge.generate_code("11753521")
             bound2 = bridge.bind(again["code"], "fake-openid-117b", nickname="新QQ")
             self.assertTrue(bound2["ok"])
             self.assertEqual(bridge.status_by_openid("fake-openid-117b")["nickname"], "新QQ")
+
+    def test_alias_unbind_by_openid_removes_all_entries(self):
+        with tempfile.TemporaryDirectory() as td:
+            bridge = make_bridge(td)
+            first = bridge.generate_code("11753521")
+            bridge.bind(first["code"], "fake-primary", nickname="美咕噜")
+            again = bridge.generate_code("11753521")
+            alias = bridge.bind(again["code"], "fake-alias", nickname="奶萌")
+            self.assertTrue(alias["ok"])
+            self.assertEqual(bridge.uid_for_openid("fake-primary"), "11753521")
+            self.assertEqual(bridge.uid_for_openid("fake-alias"), "11753521")
+            result = bridge.unbind_by_openid("fake-alias")
+            self.assertTrue(result["unbound"])
+            self.assertFalse(bridge.status_by_uid("11753521")["bound"])
+            self.assertFalse(bridge.status_by_openid("fake-primary")["bound"])
+            self.assertFalse(bridge.status_by_openid("fake-alias")["bound"])
 
     def test_code_expiry_and_regeneration(self):
         with tempfile.TemporaryDirectory() as td:

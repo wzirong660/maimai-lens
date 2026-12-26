@@ -239,6 +239,19 @@ class QQBridge:
                     bound_at REAL NOT NULL
                 )
             """)
+            # 同一网站账号可以绑定多个 QQ 入口（美咕噜 / 奶萌是不同的
+            # AppID，同一个 QQ 用户会拿到不同的 openid）。bindings 保留
+            # 第一条主绑定，额外的 robot/入口放在这里；解绑时一起清掉。
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS binding_aliases (
+                    openid_hash TEXT PRIMARY KEY,
+                    uid TEXT NOT NULL,
+                    nickname TEXT NOT NULL DEFAULT '',
+                    group_hash TEXT NOT NULL DEFAULT '',
+                    bound_at REAL NOT NULL
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_binding_aliases_uid ON binding_aliases(uid)")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS code_requests (
                     uid TEXT NOT NULL,
@@ -339,10 +352,6 @@ class QQBridge:
         try:
             conn.execute("BEGIN IMMEDIATE")
             self._cleanup(conn, now)
-            row = conn.execute("SELECT 1 FROM bindings WHERE uid=?", (uid,)).fetchone()
-            if row:
-                conn.execute("ROLLBACK")
-                raise QQBridgeError("already_bound", "当前网站账号已绑定 QQ，请先解绑后再生成绑定码")
             rows = conn.execute(
                 "SELECT requested_at FROM code_requests WHERE uid=? AND requested_at>?",
                 (uid, now - CODE_GENERATE_WINDOW),
@@ -429,6 +438,13 @@ class QQBridge:
                 "SELECT uid, openid_hash, nickname, bound_at FROM bindings WHERE openid_hash=?",
                 (openid_digest,),
             ).fetchone()
+            by_openid_alias = False
+            if by_openid is None:
+                by_openid = conn.execute(
+                    "SELECT uid, openid_hash, nickname, bound_at FROM binding_aliases WHERE openid_hash=?",
+                    (openid_digest,),
+                ).fetchone()
+                by_openid_alias = by_openid is not None
             by_uid = conn.execute(
                 "SELECT uid, openid_hash FROM bindings WHERE uid=?",
                 (uid,),
@@ -440,19 +456,26 @@ class QQBridge:
                     "qq_bound_other",
                     "该 QQ 已绑定其他网站账号，请先在原网站账号解绑后再生成绑定码",
                 )
-            if by_uid is not None and str(by_uid["openid_hash"]) != openid_digest:
-                self._record_attempt(conn, openid_digest, now)
-                conn.execute("COMMIT")
-                raise QQBridgeError(
-                    "player_bound_other",
-                    "当前网站账号已绑定其他 QQ，请先在网站解绑后再生成绑定码",
-                )
+            if by_uid is None and by_openid_alias:
+                # Defensive: a stale alias without a primary row is promoted
+                # to a normal binding below.
+                conn.execute("DELETE FROM binding_aliases WHERE openid_hash=?", (openid_digest,))
+                by_openid = None
             already = by_openid is not None
-            if not already:
+            alias_added = False
+            if by_uid is None:
                 conn.execute(
                     "INSERT INTO bindings(uid, openid_hash, nickname, group_hash, bound_at) VALUES(?,?,?,?,?)",
                     (uid, openid_digest, _clean_nickname(nickname), self.group_hash(group_openid), now),
                 )
+            elif by_openid is None:
+                # 网站账号已有主绑定（例如美咕噜），把另一个机器人/入口
+                # 的 openid 作为别名挂到同一账号；两个 bot 都能查分。
+                conn.execute(
+                    "INSERT INTO binding_aliases(openid_hash, uid, nickname, group_hash, bound_at) VALUES(?,?,?,?,?)",
+                    (openid_digest, uid, _clean_nickname(nickname), self.group_hash(group_openid), now),
+                )
+                alias_added = True
             conn.execute(
                 "UPDATE codes SET used_at=?, used_by_hash=? WHERE code_hash=?",
                 (now, openid_digest, self.code_hash(code)),
@@ -462,12 +485,16 @@ class QQBridge:
             conn.execute("DELETE FROM short_states WHERE openid_hash=?", (openid_digest,))
             conn.execute("COMMIT")
             binding = self.status_by_uid(uid)
-            message = (
-                "该 QQ 已绑定当前网站账号（绑定码已使用）"
-                if already
-                else "绑定成功：%s 已关联到当前网站账号，现在在群里直接发“B50”即可查询" %
-                (binding.get("nickname") or "QQ 用户")
-            )
+            if alias_added:
+                message = "绑定成功：%s 已追加到当前网站账号，可同时用多个 QQ 机器人查询" % (
+                    _clean_nickname(nickname) or "QQ 用户"
+                )
+            elif already:
+                message = "该 QQ 已绑定当前网站账号（绑定码已使用）"
+            else:
+                message = "绑定成功：%s 已关联到当前网站账号，现在在群里直接发“B50”即可查询" % (
+                    binding.get("nickname") or "QQ 用户"
+                )
             return {
                 "ok": True,
                 "already_bound": already,
@@ -500,8 +527,9 @@ class QQBridge:
             return None
         with closing(self._connect()) as conn:
             row = conn.execute(
-                "SELECT uid FROM bindings WHERE openid_hash=?",
-                (self.openid_hash(openid),),
+                "SELECT uid FROM bindings WHERE openid_hash=? "
+                "UNION ALL SELECT uid FROM binding_aliases WHERE openid_hash=? LIMIT 1",
+                (self.openid_hash(openid), self.openid_hash(openid)),
             ).fetchone()
         return str(row["uid"]) if row else None
 
@@ -514,6 +542,11 @@ class QQBridge:
                 "SELECT uid, openid_hash, nickname, bound_at FROM bindings WHERE openid_hash=?",
                 (self.openid_hash(openid),),
             ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT uid, openid_hash, nickname, bound_at FROM binding_aliases WHERE openid_hash=?",
+                    (self.openid_hash(openid),),
+                ).fetchone()
         return self._binding_public(row)
 
     def unbind_by_uid(self, uid) -> dict:
@@ -521,15 +554,18 @@ class QQBridge:
         with closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT uid, openid_hash FROM bindings WHERE uid=?", (uid,)).fetchone()
-            if row:
-                conn.execute("DELETE FROM short_states WHERE openid_hash=?", (row["openid_hash"],))
+            aliases = conn.execute("SELECT openid_hash FROM binding_aliases WHERE uid=?", (uid,)).fetchall()
+            if row or aliases:
+                for item in ([row] if row else []) + aliases:
+                    conn.execute("DELETE FROM short_states WHERE openid_hash=?", (item["openid_hash"],))
+                conn.execute("DELETE FROM binding_aliases WHERE uid=?", (uid,))
                 conn.execute("DELETE FROM bindings WHERE uid=?", (uid,))
             conn.execute("DELETE FROM codes WHERE uid=? AND used_at IS NULL", (uid,))
             conn.execute("COMMIT")
         return {
             "ok": True,
-            "unbound": bool(row),
-            "message": "已解绑 QQ" if row else "尚未绑定 QQ",
+            "unbound": bool(row or aliases),
+            "message": "已解绑 QQ" if (row or aliases) else "尚未绑定 QQ",
         }
 
     def unbind_by_openid(self, openid) -> dict:
@@ -543,12 +579,26 @@ class QQBridge:
                 "SELECT uid FROM bindings WHERE openid_hash=?",
                 (digest,),
             ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT uid FROM binding_aliases WHERE openid_hash=?",
+                    (digest,),
+                ).fetchone()
             if row:
                 uid = str(row["uid"])
-                conn.execute("DELETE FROM bindings WHERE openid_hash=?", (digest,))
+                primary = conn.execute(
+                    "SELECT openid_hash FROM bindings WHERE uid=?", (uid,),
+                ).fetchone()
+                aliases = conn.execute(
+                    "SELECT openid_hash FROM binding_aliases WHERE uid=?", (uid,),
+                ).fetchall()
+                hashes = ([primary] if primary else []) + aliases
+                for item in hashes:
+                    conn.execute("DELETE FROM short_states WHERE openid_hash=?", (item["openid_hash"],))
+                    conn.execute("DELETE FROM bind_attempts WHERE openid_hash=?", (item["openid_hash"],))
+                conn.execute("DELETE FROM binding_aliases WHERE uid=?", (uid,))
+                conn.execute("DELETE FROM bindings WHERE uid=?", (uid,))
                 conn.execute("DELETE FROM codes WHERE uid=? AND used_at IS NULL", (uid,))
-                conn.execute("DELETE FROM bind_attempts WHERE openid_hash=?", (digest,))
-                conn.execute("DELETE FROM short_states WHERE openid_hash=?", (digest,))
             conn.execute("COMMIT")
         return {
             "ok": True,

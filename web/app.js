@@ -6443,6 +6443,8 @@
         '<p class="qq-bound-meta">' + esc(status.hint || '标识 —') + '</p>' +
         '<p class="qq-bound-time">绑定时间：' + esc(fmtDateTime(status.boundAt)) + '</p>' +
         '<p class="muted">在群里 @机器人 直接发 <code>B50</code> 即可查询 B50 摘要。网站不展示完整 QQ 标识或玩家 UID。</p>' +
+        '<p class="muted">还要用另一个 QQ 机器人（比如奶萌）？点下面生成一个绑定码，在那个机器人里发 <code>绑定 码</code>，两个入口会共用这个网站账号。</p>' +
+        '<button type="button" class="ghost-btn wide" data-qq-action="generate">再绑一个 QQ / 机器人</button>' +
         '<button type="button" class="ghost-btn wide" data-qq-action="unbind">解绑 QQ</button>' +
         '<div class="qq-bind-error" id="qqBindError" role="alert"></div>' +
       '</div>';
@@ -6494,10 +6496,10 @@
           '<button type="button" class="ghost-btn" data-qq-action="generate">重新生成</button>' +
         '</div>' +
         '<div class="qq-bind-error" id="qqCodeError" role="alert"></div>' +
-        '<p class="qq-code-command">在 QQ 群里 @机器人 直接发：<code>绑定 ' + esc(code) + '</code></p>' +
+        '<p class="qq-code-command">在要绑定的 QQ 机器人里发：<code>绑定 ' + esc(code) + '</code></p>' +
         '<ul class="qq-bind-rules">' +
           '<li>6 位数字，约 10 分钟内有效，一次性；关闭后不显示，重新生成会让旧码立即作废。</li>' +
-          '<li>只用于把 QQ 与当前网站玩家关联；不要发到公开群。</li>' +
+          '<li>只用于把 QQ 与当前网站玩家关联；已绑定多个入口时也共用同一个账号。</li>' +
         '</ul>' +
       '</div>';
     qqBindExpired = false;
@@ -6584,10 +6586,6 @@
       }
       if (result.response.status === 404 && data && /找不到玩家数据|未绑定/.test(String(data.error || ''))) {
         qqBindNoPlayer();
-        return;
-      }
-      if (data && data.code === 'already_bound') {
-        qqBindLoadStatus('当前网站账号已绑定 QQ，请先解绑后再生成绑定码。');
         return;
       }
       var message = (data && data.error) || '生成绑定码失败，请稍后重试';
