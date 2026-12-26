@@ -608,16 +608,18 @@ class Handler(SimpleHTTPRequestHandler):
         raw = self.path.split("?")[0]
         if not self._rate_limit_allowed():
             return
-        # serve precompressed charts.json for mobile networks
-        if raw.endswith(".json") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+        # serve precompressed static assets for mobile networks
+        if raw.endswith((".json", ".js", ".css")) and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             gz = os.path.join(HERE, raw.lstrip("/") + ".gz")
             if os.path.exists(gz):
                 data = open(gz, "rb").read()
+                ctype = {"json": "application/json; charset=utf-8", "js": "text/javascript; charset=utf-8",
+                         "css": "text/css; charset=utf-8"}[raw.rsplit(".", 1)[-1]]
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Type", ctype)
                 self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Cache-Control", "public, max-age=600" if raw == "/data/charts.json" else "no-cache")
                 self.end_headers()
                 self.wfile.write(data)
                 return

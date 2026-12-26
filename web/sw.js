@@ -27,7 +27,6 @@ const APP_SHELL = [
   './audio.js',
   './app.js',
   './manifest.webmanifest',
-  './data/charts.json',
   './data/aliases.json',
   './data/taxonomy.js',
   './data/version.js',
