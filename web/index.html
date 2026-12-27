@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f8f6fd">
+  <meta name="description" content="舞萌：查 B50、看强弱项和吃分推荐，按顺序练。曲库和练法可以离线看，成绩分析要连接本机服务。">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="舞萌链路">
+  <title>舞萌链路</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient-depth ambient-depth-a" data-depth="1">
+      <span class="ambient-blob ambient-blob-a"></span>
+      <span class="ambient-ribbon ambient-ribbon-a"></span>
+    </div>
+    <div class="ambient-depth ambient-depth-b" data-depth="-0.7">
+      <span class="ambient-blob ambient-blob-b"></span>
+      <span class="ambient-ribbon ambient-ribbon-b"></span>
+    </div>
+    <div class="ambient-depth ambient-depth-c" data-depth="0.45">
+      <span class="ambient-blob ambient-blob-c"></span>
+      <span class="ambient-sheen"></span>
+    </div>
+    <span class="ambient-frost"></span>
+  </div>
+  <a class="skip-link" href="#app">跳到主要内容</a>
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="舞萌链路首页">舞萌<span>链路</span></a>
+    <nav class="topnav" aria-label="主导航">
+      <a href="#/charts" data-nav="charts">谱面</a>
+      <a href="#/b50" data-nav="b50">B50</a>
+      <a href="#/scores" data-nav="scores">全成绩</a>
+      <a href="#/review" data-nav="review">回顾</a>
+      <a href="#/ability" data-nav="ability">能力</a>
+      <a href="#/analysis" data-nav="analysis">分析</a>
+      <a href="#/arcades" data-nav="arcades" class="nav-aux" aria-label="机厅与工具">机厅</a>
+    </nav>
+    <span class="offline-badge" id="offlineBadge">纯本地</span>
+  </header>
+
+  <main class="main" id="app">
+    <div class="loading-page">
+      <span class="spinner"></span>
+      <p>正在加载曲库…</p>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p>谱面数据来自本地曲库 · 谱面与音乐版权归 SEGA 所有</p>
+    <p>曲库和练习顺序可以离线看；B50、能力、分析、单曲难点要连接本机服务。仅供个人学习研究。</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">这个页面需要开启 JavaScript 才能用。</div>
+  </noscript>
+
+  <script src="./data/taxonomy.js"></script>
+  <script src="./path.js"></script>
+  <script src="./pathsimple.js"></script>
+  <script src="./b50.js"></script>
+  <script src="./b50poster.js"></script>
+  <script src="./poster.js"></script>
+  <script src="./chaintree.js"></script>
+  <script src="./vendor/jsqr.js"></script>
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./arcadetools.js"></script>
+  <script src="./arcades.js"></script>
+  <script src="./audio.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

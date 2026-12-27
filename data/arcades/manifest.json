@@ -1,0 +1,232 @@
+{
+  "name": "maimai-lens arcade china subset",
+  "schema_version": 1,
+  "license": "MPL-2.0",
+  "scope": "CN",
+  "built_at": "2026-12-23T21:22:53+00:00",
+  "source": {
+    "name": "Arcadegent merged arcade dataset",
+    "repository": "https://github.com/Vorest3679/Arcadegent",
+    "data_url": "https://raw.githubusercontent.com/Vorest3679/Arcadegent/main/datasets/arcades/arcades.jsonl",
+    "upstream_manifest_generated_at": "2026-11-29T08:13:27Z",
+    "upstream_snapshot": "2026-11-29T08:13:27Z",
+    "upstream_sha256": "ad3a2ccd2d15d9258950d850f1d85d8da9f80795a17731f29d1a57bcd88154d9",
+    "upstream_rows": 7543,
+    "upstream_license": "MPL-2.0",
+    "attribution": [
+      {
+        "name": "BEMANICN 全国音游地图",
+        "url": "https://map.bemanicn.com"
+      },
+      {
+        "name": "nearcade",
+        "url": "https://nearcade.cn"
+      },
+      {
+        "name": "Zenius -I- vanisher.com",
+        "url": "https://zenius-i-vanisher.com/v5.2/arcades.php"
+      }
+    ],
+    "note": "中国 4,152 家；来源、许可与上游 manifest 随数据保留。"
+  },
+  "counts": {
+    "stores": 4152,
+    "maimai": 3531,
+    "coord": {
+      "gcj02": 4004,
+      "none": 60,
+      "wgs84": 88
+    },
+    "maimai_coord": {
+      "gcj02": 3410,
+      "none": 46,
+      "wgs84": 75
+    },
+    "machine_groups": [
+      [
+        "maimai",
+        3531
+      ],
+      [
+        "taiko",
+        1461
+      ],
+      [
+        "chunithm",
+        810
+      ],
+      [
+        "exact:头文字D",
+        577
+      ],
+      [
+        "exact:宝可梦明耀之星",
+        520
+      ],
+      [
+        "exact:湾岸MIDNIGHT",
+        268
+      ],
+      [
+        "jubeat",
+        216
+      ],
+      [
+        "wacca",
+        154
+      ],
+      [
+        "exact:舞立方EVO",
+        144
+      ],
+      [
+        "exact:鼓王",
+        142
+      ],
+      [
+        "exact:宝可梦加傲乐",
+        132
+      ],
+      [
+        "sdvx",
+        128
+      ],
+      [
+        "exact:炸弹少女",
+        106
+      ],
+      [
+        "exact:音击",
+        86
+      ],
+      [
+        "iidx",
+        72
+      ],
+      [
+        "exact:DANZBASE",
+        52
+      ],
+      [
+        "exact:GROOVE COASTER",
+        51
+      ],
+      [
+        "exact:GD DrumMania",
+        49
+      ],
+      [
+        "piu",
+        49
+      ],
+      [
+        "exact:DANCERUSH",
+        41
+      ],
+      [
+        "exact:星光",
+        39
+      ],
+      [
+        "exact:GD GuitarFreaks",
+        37
+      ],
+      [
+        "exact:Dance Dance Revolution",
+        31
+      ],
+      [
+        "exact:Project DIVA Arcade",
+        24
+      ],
+      [
+        "exact:Pop'n music",
+        24
+      ],
+      [
+        "exact:Nostalgia",
+        19
+      ],
+      [
+        "exact:DanceEvolution",
+        14
+      ],
+      [
+        "exact:Reflec beat",
+        9
+      ],
+      [
+        "exact:DJMAX Technika",
+        7
+      ],
+      [
+        "exact:DANCE aROUND",
+        3
+      ],
+      [
+        "exact:舞立方一代",
+        1
+      ],
+      [
+        "exact:舞立方秀",
+        1
+      ],
+      [
+        "exact:pop'n music",
+        1
+      ],
+      [
+        "exact:音击（手台）",
+        1
+      ],
+      [
+        "exact:DANCE³ EVO",
+        1
+      ],
+      [
+        "exact:0",
+        1
+      ],
+      [
+        "exact:O.N.G.E.K.I.",
+        1
+      ]
+    ]
+  },
+  "files": {
+    "arcades-cn.jsonl.gz": {
+      "rows": 4152,
+      "raw_bytes": 4982558,
+      "gz_bytes": 777401,
+      "sha256": "1bb004af3f1c197cf0d2097588f274823f5763c081d116f46adf95f5e85bbd2a"
+    }
+  },
+  "trimmed_fields": [
+    "name",
+    "name_pinyin",
+    "address",
+    "transport",
+    "province/city/county and codes",
+    "coord_system",
+    "longitude",
+    "latitude",
+    "opening_hours",
+    "start_time",
+    "end_time",
+    "price",
+    "updated_at",
+    "source",
+    "arcades[title_id,title_name,machine_group,quantity,version,coin]"
+  ],
+  "dropped_fields": [
+    "shop-level comments",
+    "raw source payloads",
+    "images",
+    "owners/claims",
+    "favorites",
+    "internal flags",
+    "machine comments",
+    "created_at",
+    "region_path"
+  ]
+}
