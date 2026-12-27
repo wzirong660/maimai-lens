@@ -22,6 +22,7 @@ needed by the optional loopback HTTP bridge.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -139,16 +140,33 @@ def _unbind(bridge, args) -> int:
 def _rich_command(bridge, args) -> int:
     """Full image-first structured reply for the QQ group agent."""
     from maimai_lens import qq_commands
-    result = qq_commands.dispatch_rich(
-        bridge,
-        _openid(args),
-        str(args.text or ""),
-        nickname=_nickname(args),
-        group_openid=_group_openid(args),
-        image_path=getattr(args, "image_path", None) or None,
-    )
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    # The full QR login pulls in vendor code whose logs/warnings may write to
+    # stdout. Keep stdout reserved for the single JSON payload the QQ tool reads.
+    with _stdout_to_stderr():
+        result = qq_commands.dispatch_rich(
+            bridge,
+            _openid(args),
+            str(args.text or ""),
+            nickname=_nickname(args),
+            group_openid=_group_openid(args),
+            image_path=getattr(args, "image_path", None) or None,
+        )
+    print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     return 0
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr():
+    """Route fd 1 (including child processes) to stderr while doing QR work."""
+    sys.stdout.flush()
+    saved = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(saved, 1)
+        os.close(saved)
 
 
 def _handle(bridge, args) -> int:
