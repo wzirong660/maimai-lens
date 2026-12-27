@@ -279,19 +279,20 @@ def _b50_card(card, bridge):
     return _page(body, _footer(note, _site("b50")))
 
 
-def _recent_rows(activities, limit=15):
+def _recent_rows(activities, limit=15, show_pc=True):
     rows = []
     for item in (activities or [])[:limit]:
         current = item.get("current") or {}
+        pc = ('<span class="recent-pc">PC %s</span>' % _e(_num(current.get("play_count")))) if show_pc else ''
         rows.append('<div class="recent-row">'
                     '<span class="recent-time">%s</span>%s'
                     '<span class="recent-title"><strong>%s</strong><small>%s %s</small></span>'
                     '<span class="recent-ach">%s</span>'
-                    '<span class="recent-pc">PC %s</span></div>' % (
+                    '%s</div>' % (
                         _e(item.get("time_text") or "—"), _recent_cover(item),
                         _e(item.get("title") or "—"), _e(item.get("difficulty") or "难度未知"),
                         _e(item.get("level_text") or "定数未知"),
-                        _e(_ach(current.get("achievement"))), _e(_num(current.get("play_count")))))
+                        _e(_ach(current.get("achievement"))), pc))
     return "".join(rows)
 
 
@@ -302,14 +303,14 @@ def _recent_card(card, bridge):
     name = data.get("user_name") or "当前玩家"
     meta = data.get("activity_meta") or {}
     body = _top("RECENT PLAY", "最近游玩",
-                "%s · 接口 %s 条 → 过滤后 %s 条 → 去重后 %d 条 · 不是逐局历史" % (
+                "%s · 接口 %s 条 → 过滤后 %s 条 · 取最近 %d 条（不合并）" % (
                     name, meta.get("source_count", "—"), meta.get("returned_count", "—"), len(activities)),
                 _top_right_rating("Rating", summary.get("rating")))
-    rows = _recent_rows(activities, 15)
+    rows = _recent_rows(activities, 5, show_pc=False)
     if not rows:
         rows = '<div class="note" style="padding:28px 8px;font-size:18px">最近活动接口暂无可展示的游玩记录。</div>'
     body += '<section class="panel" style="padding:10px 14px">%s</section>' % rows
-    body += '<p class="note">最近活动接口最多 15 条；这里已过滤登录/活动类非游玩记录，同一时刻重复活动行按 1 条展示。它不是每一局的历史。</p>'
+    body += '<p class="note">取最近 5 条游玩活动：同一首歌 / 同一难度也保留，不合并；已过滤登录/活动类非游玩记录。最近活动接口最多 15 条，它不是每一局的历史。</p>'
     note = "最近活动来自 GetUserActivityApi；数据更新 %s" % _fmt_meta_time(summary.get("last_play_date"))
     return _page(body, _footer(note, _site("review")))
 

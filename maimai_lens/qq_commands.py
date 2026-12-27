@@ -299,7 +299,9 @@ def _cmd_review(bridge, openid, kind="review"):
     if not data.get("ok"):
         return _out(data.get("error") or "回顾数据暂时读取失败。", _site("review"))
     summary = data.get("summary") or {}
-    activities = _unique_activities(data.get("activities") or [])
+    activities = data.get("activities") or []
+    if kind != "recent":
+        activities = _unique_activities(activities)
     lines = [
         "回顾：Rating %s（最高 %s）" % (summary.get("rating", "—"), summary.get("highest_rating", "—")),
         "B35 %s / B15 %s；PC %s；成绩 %s（纳入 %s，宴 %s）" % (
@@ -320,7 +322,8 @@ def _cmd_review(bridge, openid, kind="review"):
     else:
         lines.append("最近活动：暂无")
     card_data = dict(data)
-    card_data["activities"] = activities
+    # “最近游玩”固定展示最近 5 条游玩活动：同一首歌 / 同一难度也不合并。
+    card_data["activities"] = activities[:5] if kind == "recent" else activities
     return _out("\n".join(lines), _site("review"),
                 card={"type": kind, "uid": uid, "data": card_data})
 
