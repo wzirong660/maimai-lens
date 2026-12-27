@@ -41,7 +41,7 @@ REMOVED_QQ_WORDS = ("完成表", "未完成", "未完成表", "定数表", "FCAP
 HELP_LINES = [
     "QQ群精简版（直接发，不用 @，也不需要 ! 或 #）：",
     "成绩：B50 / 查分 / 最近 / 最近游玩 / 回顾 / 能力 / 分析",
-    "数据：更新 / 刷新（更新成绩和数据，需先启用自动更新）",
+    "数据：更新 / 刷新（只刷新达成率/DX/B50；最近游玩、PC、FC/FS 需重新扫码）",
     "查成绩：查成绩 曲名",
     "找歌：搜歌 关键词 / 搜歌 曲师 Kai / 搜歌 BPM 180-200 / 搜歌 定数 14-14.5",
     "机厅：机厅 城市或店名",
@@ -257,7 +257,7 @@ def _cmd_update(bridge, openid):
     if now - last < 20:
         return _out("刚刚已经更新过了，稍等 %d 秒再试。" % max(1, int(20 - (now - last))), _site("b50"))
     try:
-        arcade_sync.refresh_player_sync(uid, bridge.data_dir, rows=_rows(), wait=False)
+        result = arcade_sync.refresh_player_sync(uid, bridge.data_dir, rows=_rows(), wait=False)
     except Exception as exc:
         return _out("更新失败：" + (str(exc) or type(exc).__name__), _site("b50"), ok=False)
     try:
@@ -265,11 +265,13 @@ def _cmd_update(bridge, openid):
     except Exception:
         pass
     summary = bridge.b50_for_openid(openid) or {}
+    merge = (result or {}).get("merge") or {}
     text = "成绩已更新：Rating %s（B35 %s / B15 %s）。" % (
         summary.get("rating", "—"), summary.get("rating_b35", "—"), summary.get("rating_b15", "—"))
+    text += "\n本次合并：+%s 新、%s 条更新。" % (merge.get("added", 0), merge.get("updated", 0))
     if summary.get("last_updated_at"):
         text += "\n最近刷新：" + str(summary.get("last_updated_at"))
-    text += "\n再发 B50 或 最近 可看更新后的结果。"
+    text += "\n再发 B50 可看更新后的结果；“最近游玩 / PC / FC / FS”仍来自上次完整扫码，需重新扫码才会刷新。"
     return _out(text, _site("b50"))
 
 
