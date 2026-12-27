@@ -300,7 +300,7 @@ def _recent_qr_prompt():
     return _out(
         "最近游玩要看最新活动，需要一张新二维码：\n"
         "请发一张二维码截图（可配文“二维码”或 @奶萌），或复制 SGWCMAID 开头的二维码文字。\n"
-        "奶萌读完会撤回；读完直接给你看最近 5 条。\n"
+        "奶萌读完会撤回；读完直接给你看最近一个游玩日打的全部曲目（不合并）。\n"
         "（“更新/刷新”只刷新 B50/达成率，不更新最近游玩。）",
         _site("review"),
     )
@@ -335,9 +335,11 @@ def _cmd_review(bridge, openid, kind="review"):
     if not data.get("ok"):
         return _out(data.get("error") or "回顾数据暂时读取失败。", _site("review"))
     summary = data.get("summary") or {}
-    activities = data.get("activities") or []
-    if kind != "recent":
-        activities = _unique_activities(activities)
+    if kind == "recent":
+        # 最近一个游玩日：musicList + playList 合并，全部展示，不按歌/难度过滤。
+        activities = data.get("today_activities") or []
+    else:
+        activities = _unique_activities(data.get("activities") or [])
     lines = [
         "回顾：Rating %s（最高 %s）" % (summary.get("rating", "—"), summary.get("highest_rating", "—")),
         "B35 %s / B15 %s；PC %s；成绩 %s（纳入 %s，宴 %s）" % (
@@ -358,8 +360,10 @@ def _cmd_review(bridge, openid, kind="review"):
     else:
         lines.append("最近活动：暂无")
     card_data = dict(data)
-    # “最近游玩”固定展示最近 5 条游玩活动：同一首歌 / 同一难度也不合并。
-    card_data["activities"] = activities[:5] if kind == "recent" else activities
+    # “最近游玩”展示最近一个游玩日的全部记录：同一首歌 / 同一难度也不合并。
+    card_data["activities"] = activities
+    if kind == "recent":
+        card_data["activity_meta"] = data.get("today_meta") or {}
     return _out("\n".join(lines), _site("review"),
                 card={"type": kind, "uid": uid, "data": card_data})
 

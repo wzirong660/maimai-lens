@@ -131,6 +131,106 @@ def _activity_rows(raw, rows, index, score_by_key):
     }
 
 
+def _recent_day_rows(raw, rows, index, score_by_key):
+    """All known plays from the latest play day, without song/difficulty dedupe.
+
+    ``GetUserActivityApi.userActivity`` has two complementary lists:
+    ``playList`` carries individual activity rows (music + level + time) while
+    ``musicList`` carries the songs played (music + time; no level).  A player
+    can have several songs today that only appear in ``musicList``.  Union
+    them, take the latest day with any play, and don't cap or merge repeated
+    songs / difficulties.  For musicList-only rows, use the last known played
+    level for that song, otherwise its current best chart.
+    """
+    play_rows, _ = _activity_rows(raw, rows, index, score_by_key)
+    activity = (((raw or {}).get("api") or {}).get("GetUserActivityApi") or {}).get("userActivity") or {}
+    music_list = activity.get("musicList") or []
+
+    records_by_music = defaultdict(list)
+    for rec in ((raw or {}).get("api") or {}).get("GetUserMusicApi") or []:
+        if isinstance(rec, dict) and _int(rec.get("musicId")) > 0:
+            records_by_music[_int(rec.get("musicId"))].append(rec)
+
+    play_by_music = defaultdict(list)
+    for row in play_rows:
+        play_by_music[row.get("music_id")].append(row)
+
+    out = [dict(row, source="playList") for row in play_rows]
+    seen = {(row.get("time"), row.get("music_id"), row.get("level")) for row in out}
+
+    for item in music_list:
+        if not isinstance(item, dict):
+            continue
+        music_id = _int(item.get("id"))
+        ts = item.get("sortNumber")
+        if music_id <= 0 or not ts:
+            continue
+        level = None
+        candidates = play_by_music.get(music_id) or []
+        if candidates:
+            latest_play = max(candidates, key=lambda row: row.get("time") or 0)
+            level = _int(latest_play.get("level"), -1)
+        if level is None:
+            records = records_by_music.get(music_id) or []
+            if records:
+                best = max(records, key=lambda rec: (_int(rec.get("achievement")), _int(rec.get("level"))))
+                level = _int(best.get("level"), -1)
+        if level is None or not (0 <= level <= 4):
+            continue
+        key = (ts, music_id, level)
+        if key in seen:
+            continue
+        feature = scores.find_feature(index, music_id, level)
+        is_utage = bool(feature and feature.get("difficulty_name") == "宴") or level >= 10
+        title = (feature.get("title") if feature else None) or scores.TITLE_OVERRIDES.get(
+            music_id, "未收录曲目 #%s" % music_id)
+        difficulty_name = (feature.get("difficulty_name") if feature else None) or (
+            "宴" if is_utage else (player.LEVEL_NAMES[level] if level < len(player.LEVEL_NAMES) else str(level)))
+        current = score_by_key.get(_score_key(music_id, level))
+        parsed = _parse_cst(ts)
+        if not parsed:
+            continue
+        out.append({
+            "id": None,
+            "time": ts,
+            "time_text": parsed.strftime("%Y-%m-%d %H:%M:%S"),
+            "music_id": music_id,
+            "song_id": str(feature.get("song_id")) if feature else str(music_id),
+            "level": level,
+            "title": title,
+            "difficulty": difficulty_name,
+            "level_text": feature.get("level") if feature else None,
+            "chart_id": feature.get("chart_id") if feature else None,
+            "is_utage": bool(is_utage),
+            "current": ({"achievement": current.get("achievement"),
+                         "play_count": current.get("play_count"),
+                         "rating": current.get("rating")} if current else None),
+            "source": "musicList",
+        })
+        seen.add(key)
+
+    dated = [row for row in out if row.get("time") is not None]
+    if not dated:
+        return [], {
+            "date": None, "date_label": None, "returned_count": 0,
+            "music_list_count": 0, "play_list_count": 0,
+            "note": "最近一个有游玩记录的日子还没有记录。",
+        }
+    latest = max(_parse_cst(row["time"]).date() for row in dated)
+    today = [row for row in dated if _parse_cst(row["time"]).date() == latest]
+    today.sort(key=lambda row: row.get("time") or 0, reverse=True)
+    music_today = sum(1 for row in today if row.get("source") == "musicList")
+    play_today = sum(1 for row in today if row.get("source") == "playList")
+    return today, {
+        "date": latest.isoformat(),
+        "date_label": latest.strftime("%m-%d"),
+        "music_list_count": music_today,
+        "play_list_count": play_today,
+        "returned_count": len(today),
+        "note": "最近一个有游玩记录的日子；musicList + playList 合并，同歌/同难度不合并。",
+    }
+
+
 def _course_rows(raw):
     records = (((raw or {}).get("api") or {}).get("GetUserCourseApi") or {}).get("userCourseList") or []
     out = []
@@ -318,6 +418,7 @@ def build_review(raw, rows, uid=None, data_dir=None):
         reverse=True,
     )[:10]
     activities, activity_meta = _activity_rows(raw, rows, index, score_by_key)
+    today_activities, today_meta = _recent_day_rows(raw, rows, index, score_by_key)
     courses, course_meta = _course_rows(raw)
     favorites, favorite_meta = _favorite_rows(raw, index)
     recommendations, recommendation_meta = _recommend_rows(raw, index)
@@ -358,6 +459,8 @@ def build_review(raw, rows, uid=None, data_dir=None):
         "top_played": top_played,
         "activities": activities,
         "activity_meta": activity_meta,
+        "today_activities": today_activities,
+        "today_meta": today_meta,
         "courses": courses,
         "course_meta": course_meta,
         "favorites": favorites,

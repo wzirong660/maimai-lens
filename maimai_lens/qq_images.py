@@ -34,7 +34,7 @@ from . import ability, player, qq_bridge
 ROOT = Path(__file__).resolve().parent.parent
 COVERS = ROOT / "web" / "covers"
 CARD_CSS = ROOT / "web" / "qqcards.css"
-CARD_VERSION = "qqcards-v10"
+CARD_VERSION = "qqcards-v11"
 CARD_WIDTH = 1080
 OUTBOX = Path(os.environ.get("MAIMAI_LENS_QQ_OUTBOX") or
               (Path.home() / ".dsh-qqbot" / "workspace" / "qq-outbox")).expanduser()
@@ -303,14 +303,15 @@ def _recent_card(card, bridge):
     name = data.get("user_name") or "当前玩家"
     meta = data.get("activity_meta") or {}
     body = _top("RECENT PLAY", "最近游玩",
-                "%s · 接口 %s 条 → 过滤后 %s 条 · 取最近 %d 条（不合并）" % (
-                    name, meta.get("source_count", "—"), meta.get("returned_count", "—"), len(activities)),
+                "%s · %s · musicList %s + playList %s → %d 条（不合并）" % (
+                    name, meta.get("date") or "最近一个游玩日",
+                    meta.get("music_list_count", "—"), meta.get("play_list_count", "—"), len(activities)),
                 _top_right_rating("Rating", summary.get("rating")))
-    rows = _recent_rows(activities, 5, show_pc=False)
+    rows = _recent_rows(activities, len(activities), show_pc=False)
     if not rows:
-        rows = '<div class="note" style="padding:28px 8px;font-size:18px">最近活动接口暂无可展示的游玩记录。</div>'
+        rows = '<div class="note" style="padding:28px 8px;font-size:18px">最近一个游玩日还没有可展示的游玩记录。</div>'
     body += '<section class="panel" style="padding:10px 14px">%s</section>' % rows
-    body += '<p class="note">取最近 5 条游玩活动：同一首歌 / 同一难度也保留，不合并；已过滤登录/活动类非游玩记录。最近活动接口最多 15 条，它不是每一局的历史。</p>'
+    body += '<p class="note">只取最近一个有游玩记录的日子（%s）；musicList + playList 合并，同一首歌 / 同一难度也保留、不合并；成绩为当前最佳。不是逐局历史。</p>' % _e(meta.get("date") or "—")
     note = "最近活动来自 GetUserActivityApi；数据更新 %s" % _fmt_meta_time(summary.get("last_play_date"))
     return _page(body, _footer(note, _site("review")))
 
