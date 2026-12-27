@@ -30,9 +30,10 @@ from . import ability, arcade_queue, arcades, chartsearch, player, progress, qq_
 B50_WORDS = ("b50", "查分")
 REVIEW_WORDS = ("回顾", "最近")
 ABILITY_WORDS = ("能力", "分析")
+UPDATE_WORDS = ("更新", "刷新", "更新成绩", "更新数据", "刷新成绩", "刷新数据", "同步成绩", "同步数据")
 UNSUPPORTED_QQ_REPLY = "QQ群已精简，去网站用；发 帮助 看可用命令。"
 PUBLIC_WORDS = ("帮助", "菜单", "B50", "查分", "最近", "最近游玩", "回顾", "能力", "分析",
-                "查成绩", "搜歌", "机厅", "绑定", "解绑", "确认解绑", "我的绑定",
+                "更新", "刷新", "查成绩", "搜歌", "机厅", "绑定", "解绑", "确认解绑", "我的绑定",
                 "排队", "取消", "我的排队", "排队情况", "完成", "默认店")
 REMOVED_QQ_WORDS = ("完成表", "未完成", "未完成表", "定数表", "FCAP", "FC/AP", "FC", "AP",
                     "练法", "链法", "随机", "随机推分", "今日运势", "运势", "计算",
@@ -40,6 +41,7 @@ REMOVED_QQ_WORDS = ("完成表", "未完成", "未完成表", "定数表", "FCAP
 HELP_LINES = [
     "QQ群精简版（直接发，不用 @，也不需要 ! 或 #）：",
     "成绩：B50 / 查分 / 最近 / 最近游玩 / 回顾 / 能力 / 分析",
+    "数据：更新 / 刷新（更新成绩和数据，需先启用自动更新）",
     "查成绩：查成绩 曲名",
     "找歌：搜歌 关键词 / 搜歌 曲师 Kai / 搜歌 BPM 180-200 / 搜歌 定数 14-14.5",
     "机厅：机厅 城市或店名",
@@ -232,6 +234,43 @@ def _cmd_b50(bridge, openid):
     caption = "B50 · %s · Rating %s" % (summary.get("player_name") or "当前玩家", summary.get("rating", "—"))
     return _out(text, _site("b50"),
                 card={"type": "portrait", "uid": uid, "caption": caption} if uid else None)
+
+
+def _cmd_update(bridge, openid):
+    """Refresh this player's scores with the stored Arcade auto-refresh credential."""
+    uid, error = _personal(bridge, openid)
+    if error:
+        return error
+    from . import arcade_sync
+    if not arcade_sync.available():
+        return _out("自动更新组件未安装：请先在 B50 页扫码。", _site("b50"))
+    if not arcade_sync.has_credential(uid, bridge.data_dir):
+        return _out(
+            "还没启用自动更新：先到 B50 页用一张新二维码启用，之后再发“更新”。\n" + _site("b50")
+        )
+    state = bridge.get_state(openid, "update") or {}
+    now = time.time()
+    try:
+        last = float(state.get("at") or 0)
+    except (TypeError, ValueError):
+        last = 0
+    if now - last < 20:
+        return _out("刚刚已经更新过了，稍等 %d 秒再试。" % max(1, int(20 - (now - last))), _site("b50"))
+    try:
+        arcade_sync.refresh_player_sync(uid, bridge.data_dir, rows=_rows(), wait=False)
+    except Exception as exc:
+        return _out("更新失败：" + (str(exc) or type(exc).__name__), _site("b50"), ok=False)
+    try:
+        bridge.set_state(openid, "update", {"at": time.time()}, ttl=120)
+    except Exception:
+        pass
+    summary = bridge.b50_for_openid(openid) or {}
+    text = "成绩已更新：Rating %s（B35 %s / B15 %s）。" % (
+        summary.get("rating", "—"), summary.get("rating_b35", "—"), summary.get("rating_b15", "—"))
+    if summary.get("last_updated_at"):
+        text += "\n最近刷新：" + str(summary.get("last_updated_at"))
+    text += "\n再发 B50 或 最近 可看更新后的结果。"
+    return _out(text, _site("b50"))
 
 
 def _unique_activities(activities):
@@ -1426,6 +1465,8 @@ def _fuzzy_dispatch(bridge, openid, raw, nickname="", group_openid=""):
         return _cmd_help()
     if hit(r"(?:怎么|如何|怎样|哪里|哪儿|从哪|在哪).{0,6}(?:绑定|绑qq)|(?:绑定码|绑定).{0,6}(?:怎么|如何|在哪|哪里|哪儿|从哪)"):
         return _cmd_bind(bridge, openid, "", nickname, group_openid)
+    if hit(r"^(?:帮我)?(?:更新|刷新|同步)(?:一下|下)?(?:我的)?(?:成绩|数据)?$"):
+        return _cmd_update(bridge, openid)
     if hit(r"(?:最近|近期|回顾|recent)") and not hit(r"(?:机厅|街机|排队|排卡|绑定|更新|版本|活动|新歌|新曲)"):
         return _cmd_review(bridge, openid, "recent")
     if hit(r"(?:b50|查分|rating|成绩|我.{0,4}打得(?:怎么样|如何|好吗|咋样))"):
@@ -1469,6 +1510,8 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
         if raw[0] in "!#/" or raw.startswith("／"):
             return _out("命令不需要 !、# 或 / 等特殊符号；请直接发 B50 或 帮助。")
         lower = raw.casefold()
+        if lower in UPDATE_WORDS:
+            return _cmd_update(bridge, openid)
         if lower == "最近游玩":
             return _cmd_review(bridge, openid, "recent")
         if lower in B50_WORDS:
