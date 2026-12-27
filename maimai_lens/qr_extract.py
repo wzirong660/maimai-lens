@@ -488,3 +488,45 @@ def bind_sync(qr: str, data_dir: str | Path | None = None) -> dict:
         return raw
     finally:
         concurrency.release_binding_lock()
+
+
+def decode_qr_image(path: str | Path) -> str:
+    """Decode a QR screenshot to a normalized SGWCMAID payload (best effort)."""
+    try:
+        from PIL import Image
+        import zxingcpp
+        with Image.open(path) as image:
+            result = zxingcpp.read_barcode(image)
+        if result is None:
+            return ""
+        texts = result if isinstance(result, (list, tuple)) else [result]
+        for item in texts:
+            found = normalize_qr(getattr(item, "text", ""))
+            if found:
+                return found
+    except Exception:
+        return ""
+    return ""
+
+
+def refresh_from_qr(qr: str, expected_uid: str, data_dir: str | Path | None = None) -> dict:
+    """Full QR login for the already-bound uid, saving fresh raw data.
+
+    The QR is a one-time full-login code.  It must belong to the same player
+    who asked for the refresh; a QR for another uid is rejected before save.
+    """
+    started = time.time()
+    try:
+        raw = asyncio.run(fetch_raw(qr, hold_lock=True))
+        actual = str(raw.get("user_id") or raw.get("userId") or "")
+        if actual != str(expected_uid):
+            raise ValueError("这个二维码不是当前绑定的账号")
+        raw_path, icons = save_raw(raw, data_dir)
+        raw["_saved"] = {
+            "raw": str(raw_path),
+            "portraits": [str(p) for p in icons],
+            "elapsed_seconds": round(time.time() - started, 1),
+        }
+        return raw
+    finally:
+        concurrency.release_binding_lock()

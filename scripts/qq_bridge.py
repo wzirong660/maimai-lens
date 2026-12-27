@@ -145,6 +145,7 @@ def _rich_command(bridge, args) -> int:
         str(args.text or ""),
         nickname=_nickname(args),
         group_openid=_group_openid(args),
+        image_path=getattr(args, "image_path", None) or None,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
@@ -262,6 +263,7 @@ def _parser() -> argparse.ArgumentParser:
 
     command = sub.add_parser("command", help="image-first structured JSON command for the QQ group agent")
     command.add_argument("--text", required=True)
+    command.add_argument("--image-path", default="", help="local QR screenshot path (optional)")
     command.add_argument("--openid", default="")
     command.add_argument("--nickname", default="")
     command.add_argument("--group-openid", default="")

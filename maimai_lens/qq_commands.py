@@ -288,6 +288,42 @@ def _unique_activities(activities):
     return out
 
 
+def _qr_from_text(text):
+    try:
+        from . import qr_extract
+        return qr_extract.normalize_qr(text)
+    except Exception:
+        return ""
+
+
+def _recent_qr_prompt():
+    return _out(
+        "最近游玩要看最新活动，需要一张新二维码：\n"
+        "请发一张二维码截图（可配文“二维码”或 @奶萌），或复制 SGWCMAID 开头的二维码文字。\n"
+        "奶萌读完会撤回；读完直接给你看最近 5 条。\n"
+        "（“更新/刷新”只刷新 B50/达成率，不更新最近游玩。）",
+        _site("review"),
+    )
+
+
+def _cmd_qr_refresh(bridge, openid, qr):
+    """Full QR scan for an already-bound player, then show the latest 5 plays."""
+    uid, error = _personal(bridge, openid)
+    if error:
+        error["qr_used"] = True
+        return error
+    from . import qr_extract
+    try:
+        qr_extract.refresh_from_qr(qr, uid, bridge.data_dir)
+    except Exception as exc:
+        result = _out("二维码读取失败：" + (str(exc) or type(exc).__name__), _site("review"), ok=False)
+        result["qr_used"] = True
+        return result
+    result = _cmd_review(bridge, openid, "recent")
+    result["qr_used"] = True
+    return result
+
+
 def _cmd_review(bridge, openid, kind="review"):
     uid, error = _personal(bridge, openid)
     if error:
@@ -1473,7 +1509,7 @@ def _fuzzy_dispatch(bridge, openid, raw, nickname="", group_openid=""):
     if hit(r"^(?:帮我)?(?:更新|刷新|同步)(?:一下|下)?(?:我的)?(?:成绩|数据)?$"):
         return _cmd_update(bridge, openid)
     if hit(r"(?:最近|近期|回顾|recent)") and not hit(r"(?:机厅|街机|排队|排卡|绑定|更新|版本|活动|新歌|新曲)"):
-        return _cmd_review(bridge, openid, "recent")
+        return _recent_qr_prompt()
     if hit(r"(?:b50|查分|rating|成绩|我.{0,4}打得(?:怎么样|如何|好吗|咋样))"):
         return _cmd_b50(bridge, openid)
     if hit(r"(?:能力|强弱|强项|弱项|什么水平|实力|强不强|厉害吗|擅长|分析(?:一下|下)?我|我.{0,2}分析|评价.{0,2}我)"):
@@ -1515,14 +1551,17 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
         if raw[0] in "!#/" or raw.startswith("／"):
             return _out("命令不需要 !、# 或 / 等特殊符号；请直接发 B50 或 帮助。")
         lower = raw.casefold()
+        qr = _qr_from_text(raw)
+        if qr:
+            return _cmd_qr_refresh(bridge, openid, qr)
         if lower in UPDATE_WORDS:
             return _cmd_update(bridge, openid)
         if lower == "最近游玩":
-            return _cmd_review(bridge, openid, "recent")
+            return _recent_qr_prompt()
         if lower in B50_WORDS:
             return _cmd_b50(bridge, openid)
         if lower in REVIEW_WORDS:
-            return _cmd_review(bridge, openid, "recent" if lower in ("最近", "最近游玩") else "review")
+            return _recent_qr_prompt() if lower in ("最近", "最近游玩") else _cmd_review(bridge, openid, "review")
         if lower in ABILITY_WORDS:
             return _cmd_ability(bridge, openid)
         match = re.fullmatch(r"排队情况(?:\s+(.*))?", raw, re.S)
@@ -1574,13 +1613,23 @@ def dispatch(bridge, openid, text, nickname="", group_openid="", now=None):
     except Exception:
         return _out("这条命令没处理成功，请稍后重试；其他命令不受影响。", _site(), ok=False)
 
-def dispatch_rich(bridge, openid, text, nickname="", group_openid="", now=None):
+def dispatch_rich(bridge, openid, text, nickname="", group_openid="", now=None, image_path=None):
     """Text command -> structured QQ reply with an image card when available.
 
     Successful image commands return {ok, caption, images, link, fallback_text}.
     If rendering fails, images=[] and caption/fallback_text contain the full
     text rather than silently losing the result.
     """
+    if image_path:
+        from . import qr_extract
+        decoded = qr_extract.decode_qr_image(image_path)
+        if decoded:
+            text = decoded
+        else:
+            result = _out("没认出二维码。请发一张清楚一点的二维码截图，或复制 SGWCMAID 开头的文字。",
+                          _site("review"), ok=False)
+            return {"ok": False, "caption": result["reply"], "images": [], "link": result.get("link", ""),
+                    "fallback_text": result["reply"]}
     result = dispatch(bridge, openid, text, nickname=nickname,
                       group_openid=group_openid, now=now)
     card = result.get("card")
@@ -1594,11 +1643,17 @@ def dispatch_rich(bridge, openid, text, nickname="", group_openid="", now=None):
         except Exception:
             images = []
         if images:
-            return {
+            out = {
                 "ok": True,
                 "caption": qq_images.caption(card),
                 "images": images,
                 "link": link,
                 "fallback_text": fallback,
             }
-    return {"ok": ok, "caption": fallback, "images": [], "link": link, "fallback_text": fallback}
+            if result.get("qr_used"):
+                out["qr_used"] = True
+            return out
+    out = {"ok": ok, "caption": fallback, "images": [], "link": link, "fallback_text": fallback}
+    if result.get("qr_used"):
+        out["qr_used"] = True
+    return out
